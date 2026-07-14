@@ -1,0 +1,1194 @@
+import { invoke } from "@tauri-apps/api/core";
+import { normalizeKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
+import { isMobileUserAgent, microphonePermissionGranted, requestMicrophonePermission } from "./runtime";
+import { mobileCaptureActive, mobileCaptureLevel, startMobileCapture, stopMobileCapture } from "./mobile-audio";
+
+export * from "./tauri-rewind";
+
+export type ChatMessage = {
+  sender: string;
+  text: string;
+  timestamp: string;
+};
+
+export type StoredChatThread = {
+  id: string;
+  title: string;
+  updated_at: string;
+  messages: ChatMessage[];
+};
+
+export type MemoryNode = {
+  id: string;
+  label: string;
+  node_type: string;
+};
+
+export type MemoryEdge = {
+  source: string;
+  target: string;
+  label: string;
+};
+
+export type OAuthStatus = "idle" | "pending" | "connected" | "failed";
+
+export type ReleaseReadiness = {
+  version: string;
+  automaticUpdatesConfigured: boolean;
+  message: string;
+  manualDownloadUrl: string;
+};
+
+export type PermissionStatus = {
+  microphone: boolean;
+  screen: boolean;
+  accessibility: boolean;
+  files: boolean;
+};
+
+export type LocalProfile = {
+  username: string;
+  full_name: string;
+  preferred_languages: string[];
+  display_names: string[];
+  name_suggestions: string[];
+  language_suggestions: string[];
+  scan: ScanSnapshot | null;
+};
+
+export type ScanSnapshot = {
+  file_count: number;
+  project_names: string[];
+  applications: string[];
+  technologies: string[];
+  folders: string[];
+  recent_files: string[];
+  status: string;
+};
+
+export type AppShortcut = {
+  path: string;
+  name: string;
+  exists: boolean;
+};
+
+export type Settings = {
+  name: string;
+  languages: string[];
+  provider: string;
+  apiKey: string;
+  endpoint: string;
+  notchMode: boolean;
+  notchEnabled: boolean;
+  oauth: Record<string, OAuthStatus>;
+  permissions: PermissionStatus;
+  scan?: ScanSnapshot | null;
+  providerKeys?: Record<string, { key: string; endpoint?: string; model?: string }>;
+  excludedApps?: string[];
+  transcriptionLanguage?: string;
+  transcriptionAutoDetect?: boolean;
+  listeningEnabled?: boolean;
+  captureEnabled?: boolean;
+  launchAtLogin?: boolean;
+  systemPrompt?: string;
+  chatModel?: string;
+  recordShortcut?: string;
+  mobileSystemPrompt?: string;
+  /** manual | budget-auto (pick cheapest capable provider) */
+  providerMode?: string;
+  batteryOptimization?: boolean;
+  retentionDays?: number;
+  vadGate?: boolean;
+  customVocabulary?: string;
+  notificationsEnabled?: boolean;
+  notificationFrequency?: string;
+  focusNotifications?: boolean;
+  taskNotifications?: boolean;
+  memoryNotifications?: boolean;
+  dailySummary?: boolean;
+  summaryTime?: string;
+  storeAudio?: boolean;
+  privateCloudSync?: boolean;
+  workspaceDir?: string;
+  onboarded?: boolean;
+  aiConsentGiven?: boolean;
+  acquisitionSource?: string;
+  authToken?: string;
+  firebaseEnabled?: boolean;
+  firebaseProjectId?: string;
+  firestoreEnabled?: boolean;
+  /** soul.md-style personal context sections */
+  soul?: Record<string, string>;
+  customScanRoots?: string[];
+  recordingQuality?: string;
+  rewindStorageSize?: number;
+  rewindCaptureInterval?: number;
+  rewindExcludedApps?: string;
+  rewindRetentionDays?: number;
+  systemAudioCaptureMode?: "always" | "onlyDuringMeetings" | "never";
+};
+
+export const defaultSettings = (): Settings => ({
+  name: "",
+  languages: [],
+  provider: "",
+  apiKey: "",
+  endpoint: "",
+  notchMode: false,
+  notchEnabled: true,
+  providerKeys: {},
+  excludedApps: [],
+  transcriptionLanguage: "English",
+  transcriptionAutoDetect: true,
+  listeningEnabled: false,
+  captureEnabled: false,
+  launchAtLogin: false,
+  systemPrompt: "",
+  chatModel: "gpt-4o-mini",
+  recordShortcut: "⌘⇧R",
+  mobileSystemPrompt: "",
+  providerMode: "manual",
+  batteryOptimization: true,
+  retentionDays: 30,
+  vadGate: true,
+  customVocabulary: "",
+  notificationsEnabled: true,
+  notificationFrequency: "daily",
+  focusNotifications: true,
+  taskNotifications: true,
+  memoryNotifications: true,
+  dailySummary: false,
+  summaryTime: "20:00",
+  storeAudio: false,
+  privateCloudSync: false,
+  workspaceDir: "",
+  onboarded: false,
+  aiConsentGiven: false,
+  acquisitionSource: "",
+  authToken: "",
+  firebaseEnabled: false,
+  firebaseProjectId: "based-hardware",
+  firestoreEnabled: false,
+  soul: {},
+  customScanRoots: [] as string[],
+  rewindCaptureInterval: 3,
+  systemAudioCaptureMode: "onlyDuringMeetings",
+  oauth: {
+    openai: "idle",
+    grok: "idle",
+    anthropic: "idle",
+  },
+  permissions: {
+    microphone: false,
+    screen: false,
+    accessibility: false,
+    files: false,
+  },
+  scan: null,
+});
+
+function mergeSettings(raw: Partial<Settings>): Settings {
+  const base = defaultSettings();
+  return {
+    ...base,
+    ...raw,
+    oauth: { ...base.oauth, ...(raw.oauth ?? {}) },
+    providerKeys: { ...(base.providerKeys ?? {}), ...(raw.providerKeys ?? {}) },
+    permissions: { ...base.permissions, ...(raw.permissions ?? {}) },
+  };
+}
+
+export async function getUsername(): Promise<string> {
+  return invoke<string>("get_username");
+}
+
+export async function getSettings(): Promise<Settings> {
+  const raw = await invoke<string>("get_settings");
+  try {
+    return mergeSettings(JSON.parse(raw || "{}"));
+  } catch {
+    return defaultSettings();
+  }
+}
+
+export type AuthSessionStatus = {
+  phase: "authenticated" | "recovery_required" | "signed_out";
+  uid: string | null;
+  email: string | null;
+  display_name: string | null;
+};
+
+export type UserSubscription = {
+  subscription: {
+    plan: string;
+    status: "active" | "inactive";
+    current_period_end?: number | null;
+    cancel_at_period_end?: boolean;
+  };
+  transcription_seconds_used: number;
+  transcription_seconds_limit: number;
+  words_transcribed_used: number;
+  words_transcribed_limit: number;
+  insights_gained_used: number;
+  insights_gained_limit: number;
+  show_subscription_ui: boolean;
+};
+
+export type TrialMetadata = {
+  trial_remaining_seconds: number;
+  trial_expired: boolean;
+  plan_after_trial: string;
+};
+
+export async function restoreAuthSession(): Promise<AuthSessionStatus> {
+  return invoke<AuthSessionStatus>("restore_auth_session");
+}
+
+export async function saveSettings(settings: Settings): Promise<void> {
+  await invoke("save_settings", { settings: JSON.stringify(settings) });
+}
+
+export async function enableNotchMode(): Promise<void> {
+  await invoke("enable_notch_mode");
+}
+
+export async function disableNotchMode(): Promise<void> {
+  await invoke("disable_notch_mode");
+}
+
+export async function getPermissionStatus(fallback?: PermissionStatus): Promise<PermissionStatus> {
+  if (isMobileUserAgent()) {
+    const microphone = await microphonePermissionGranted();
+    return {
+      microphone: microphone ?? fallback?.microphone ?? false,
+      screen: false,
+      accessibility: false,
+      files: false,
+    };
+  }
+  return invoke<PermissionStatus>("get_permission_status");
+}
+
+export async function openPermissionPane(kind: keyof PermissionStatus | string): Promise<void> {
+  await invoke("open_permission_pane", { kind });
+}
+
+export async function requestPermissionPrompt(
+  kind: keyof PermissionStatus | string,
+): Promise<PermissionStatus> {
+  if (isMobileUserAgent() && kind === "microphone") {
+    return {
+      microphone: await requestMicrophonePermission(),
+      screen: false,
+      accessibility: false,
+      files: false,
+    };
+  }
+  return invoke<PermissionStatus>("request_permission_prompt", { kind });
+}
+
+export async function getAppShortcut(): Promise<AppShortcut> {
+  return invoke<AppShortcut>("get_app_shortcut");
+}
+
+export async function revealAppInFinder(): Promise<AppShortcut> {
+  return invoke<AppShortcut>("reveal_app_in_finder");
+}
+
+export async function makeSettingsDragAlias(): Promise<AppShortcut> {
+  return invoke<AppShortcut>("make_settings_drag_alias");
+}
+
+export async function verifyApiKey(provider: string, key: string): Promise<boolean> {
+  // optional key path under OAuth step
+  try {
+    return await invoke<boolean>("verify_api_key", { provider, key });
+  } catch {
+    return key.trim().length > 8;
+  }
+}
+
+export async function listProviderModels(provider: string, apiKey?: string, endpoint?: string): Promise<string[]> {
+  return invoke<string[]>("list_provider_models", { provider, apiKey, endpoint });
+}
+
+export async function scanFiles(): Promise<ScanSnapshot> {
+  return invoke<ScanSnapshot>("scan_files");
+}
+
+export async function getLastScan(): Promise<ScanSnapshot | null> {
+  return invoke<ScanSnapshot | null>("get_last_scan");
+}
+
+export async function scanWorkspaceDepth(depth: number): Promise<ScanSnapshot> {
+  return invoke<ScanSnapshot>("get_scan_depth", { depth });
+}
+
+export async function getCachedScan(): Promise<ScanSnapshot> {
+  return invoke<ScanSnapshot>("get_cached_scan");
+}
+
+export type RewindSession = {
+  id: string;
+  title: string;
+  started_at: string;
+  duration_secs: number;
+  frame_count: number;
+  app_name: string;
+};
+
+export type RewindCaptureResult = {
+  observation_id: number | null;
+  screenshot_path: string | null;
+  captured_at: string;
+  persisted: boolean;
+};
+
+export async function listRewindSessions(): Promise<RewindSession[]> {
+  return invoke<RewindSession[]>("list_rewind_sessions");
+}
+
+export async function recordRewindSession(title: string, appName: string): Promise<string> {
+  return invoke<string>("record_rewind_session", { title, appName });
+}
+
+export async function captureRewindFrame(
+  appName?: string,
+  windowTitle?: string,
+  retentionDays?: number,
+): Promise<RewindCaptureResult> {
+  return invoke<RewindCaptureResult>("capture_rewind_frame", {
+    appName: appName ?? null,
+    windowTitle: windowTitle ?? null,
+    retentionDays: retentionDays ?? null,
+  });
+}
+
+export async function getRewindFrame(observationId: number): Promise<string | null> {
+  return invoke<string | null>("get_rewind_frame", { observationId });
+}
+
+export async function getRewindAudio(observationId: number): Promise<string | null> {
+  return invoke<string | null>("get_rewind_audio", { observationId });
+}
+
+export async function startOAuth(provider: string): Promise<string> {
+  return invoke<string>("start_oauth", { provider });
+}
+
+export async function pollOAuth(provider: string): Promise<OAuthStatus> {
+  const s = await invoke<string>("poll_oauth", { provider });
+  return (String(s).toLowerCase() as OAuthStatus) || "idle";
+}
+
+export async function getOAuthStatus(): Promise<Record<string, OAuthStatus>> {
+  const raw = await invoke<Record<string, string>>("get_oauth_status");
+  const out: Record<string, OAuthStatus> = {};
+  for (const [k, v] of Object.entries(raw || {})) {
+    out[k] = String(v).toLowerCase() as OAuthStatus;
+  }
+  return out;
+}
+
+export async function markOAuthConnected(provider: string): Promise<OAuthStatus> {
+  const s = await invoke<string>("mark_oauth_connected", { provider });
+  return String(s).toLowerCase() as OAuthStatus;
+}
+
+export async function getOAuthError(provider: string): Promise<string | null> {
+  return invoke<string | null>("get_oauth_error", { provider });
+}
+
+export async function oauthHasTokens(provider: string): Promise<boolean> {
+  return invoke<boolean>("oauth_has_tokens", { provider });
+}
+
+/** Claude: paste setup-token / API key when browser OAuth is not available. */
+export async function connectAnthropicSetupToken(token: string): Promise<OAuthStatus> {
+  const s = await invoke<string>("connect_anthropic_setup_token", { token });
+  return String(s).toLowerCase() as OAuthStatus;
+}
+
+/** Paste Grok/OpenAI auth code when provider shows a finish-sign-in code. */
+export async function submitOAuthCode(provider: string, code: string): Promise<OAuthStatus> {
+  const s = await invoke<string>("submit_oauth_code", { provider, code });
+  return String(s).toLowerCase() as OAuthStatus;
+}
+
+
+export async function getChatThreads(): Promise<StoredChatThread[]> {
+  return invoke<StoredChatThread[]>("get_chat_threads");
+}
+
+export async function createChatThread(id: string, title: string): Promise<void> {
+  await invoke("create_chat_thread", { id, title });
+}
+
+export async function getMemoryGraph(authToken?: string): Promise<[MemoryNode[], MemoryEdge[]]> {
+  const graph = await invoke<[MemoryNode[], MemoryEdge[]]>("get_memory_graph");
+  if (!shouldFetchCloudGraph(graph[0], authToken)) return graph;
+  return normalizeKnowledgeGraph(await omiApiGet("v1/knowledge-graph", authToken));
+}
+
+
+export async function getLocalProfile(includeScan = false): Promise<LocalProfile> {
+  return invoke<LocalProfile>("get_local_profile", { includeScan });
+}
+
+
+export async function setNotchExpanded(expanded: boolean): Promise<void> {
+  try {
+    await invoke("set_notch_expanded", { expanded });
+  } catch {
+    /* optional during browser preview */
+  }
+}
+
+
+export async function getMemoryPath(): Promise<string> {
+  return invoke<string>("get_memory_path");
+}
+
+
+export async function getInstalledApps(): Promise<string[]> {
+  return invoke<string[]>("get_installed_apps");
+}
+
+
+export type ChatCompletionRequest = {
+  threadId: string;
+  messages: { role: string; content: string }[];
+  model: string;
+  apiKey: string;
+  endpoint?: string;
+  stream?: boolean;
+};
+
+export async function chatCompletion(req: ChatCompletionRequest): Promise<{ content: string; model: string }> {
+  return invoke("chat_completion", {
+    threadId: req.threadId,
+    messages: req.messages,
+    model: req.model,
+    apiKey: req.apiKey,
+    endpoint: req.endpoint,
+    stream: req.stream,
+  });
+}
+
+export async function checkScreenPermission(): Promise<boolean> {
+  return invoke("check_screen_permission");
+}
+
+export async function requestScreenPermission(): Promise<boolean> {
+  return invoke("request_screen_permission");
+}
+
+export async function getAudioLevel(): Promise<number> {
+  if (isMobileUserAgent()) return mobileCaptureLevel();
+  return invoke("get_audio_level");
+}
+
+export type CaptureStatus = {
+  microphone: boolean;
+  system_audio_requested: boolean;
+  system_audio_capturing: boolean;
+  system_audio_message: string | null;
+};
+
+export async function getCaptureStatus(): Promise<CaptureStatus> {
+  if (isMobileUserAgent()) {
+    return { microphone: mobileCaptureActive(), system_audio_requested: false, system_audio_capturing: false, system_audio_message: null };
+  }
+  return invoke("get_capture_status");
+}
+
+export async function startCapture(): Promise<void> {
+  if (isMobileUserAgent()) return startMobileCapture();
+  return invoke("start_capture");
+}
+
+export async function stopCapture(): Promise<void> {
+  if (isMobileUserAgent()) return stopMobileCapture();
+  return invoke("stop_capture");
+}
+
+export async function isRecording(): Promise<boolean> {
+  if (isMobileUserAgent()) return mobileCaptureActive();
+  return invoke("is_recording");
+}
+
+export async function checkBackendHealth(url: string): Promise<boolean> {
+  return invoke("check_backend_health", { url });
+}
+
+export async function setLaunchAtLogin(enable: boolean): Promise<void> {
+  return invoke("set_launch_at_login", { enable });
+}
+
+export type ConnectorImportResult = { source_count: number; memory_count: number; message: string };
+
+export async function importMemoryLog(source: string, rawText: string): Promise<ConnectorImportResult> {
+  return invoke<ConnectorImportResult>("import_memory_log", { source, rawText });
+}
+
+export async function importCalendarEvents(daysBack = 365, daysForward = 30): Promise<ConnectorImportResult> {
+  return invoke<ConnectorImportResult>("import_calendar_events", { daysBack, daysForward });
+}
+
+export async function getBackendConversations(authToken?: string, limit = 50): Promise<unknown> {
+  return invoke("get_backend_conversations", { authToken: authToken || null, limit });
+}
+
+export async function importAppleNotes(selectedFolder?: string, limit = 200): Promise<ConnectorImportResult> {
+  return invoke<ConnectorImportResult>("import_apple_notes", { selectedFolder: selectedFolder || null, limit });
+}
+
+export async function importGmailAtom(maxResults = 50): Promise<ConnectorImportResult> {
+  return invoke<ConnectorImportResult>("import_gmail_atom", { maxResults });
+}
+
+export async function omiApiGet<T = unknown>(endpoint: string, authToken?: string): Promise<T> {
+  return invoke<T>("omi_api_get", { endpoint, authToken: authToken || null });
+}
+
+export async function getUserSubscription(authToken: string): Promise<UserSubscription> {
+  return omiApiGet<UserSubscription>("v1/users/me/subscription", authToken);
+}
+
+export async function getTrialMetadata(authToken: string): Promise<TrialMetadata> {
+  return omiApiGet<TrialMetadata>("v1/users/me/trial", authToken);
+}
+
+export async function createCustomerPortalSession(authToken: string): Promise<string> {
+  return invoke<string>("create_customer_portal_session", { authToken });
+}
+
+export type CrispOperatorMessage = { text: string; timestamp: number; from: string };
+export type CrispUnreadResponse = { unread_count: number; messages: CrispOperatorMessage[] };
+
+export async function getCrispUnread(authToken: string, since?: number): Promise<CrispUnreadResponse> {
+  return invoke("get_crisp_unread", { authToken, since });
+}
+
+export type CloudSyncJobStatus = {
+  job_id: string;
+  status: string;
+  total_segments: number;
+  processed_segments: number;
+  successful_segments: number;
+  failed_segments: number;
+  error: string | null;
+};
+
+export async function getCloudSyncJobStatus(jobId: string, authToken: string): Promise<CloudSyncJobStatus> {
+  return invoke("get_cloud_sync_job_status", { jobId, authToken });
+}
+
+export type LocalWalStatus = "staged" | "uploaded" | "synced" | "corrupted";
+
+export type LocalWalEntry = {
+  id: string;
+  file_name: string;
+  conversation_id: string | null;
+  status: LocalWalStatus;
+  job_id: string | null;
+  uploaded_at: number | null;
+};
+
+export function stageLocalWalAudio(filePath: string, conversationId?: string): Promise<LocalWalEntry> {
+  return invoke("stage_local_wal_audio", { filePath, conversationId: conversationId || null });
+}
+
+export function listLocalWalEntries(): Promise<LocalWalEntry[]> {
+  return invoke("list_local_wal_entries");
+}
+
+export function syncLocalWal(): Promise<LocalWalEntry[]> {
+  return invoke("sync_local_wal");
+}
+
+export function reconcileLocalWal(): Promise<LocalWalEntry[]> {
+  return invoke("reconcile_local_wal");
+}
+
+
+export type Conversation = {
+  id: string;
+  title: string;
+  started_at: string;
+  ended_at: string | null;
+  duration_secs: number;
+  speaker_count: number;
+  status: string;
+  source: string;
+};
+
+export type ConversationSegment = {
+  id: number;
+  speaker_index: number;
+  speaker_label: string | null;
+  text: string;
+  start_secs: number;
+  end_secs: number | null;
+  is_user: boolean;
+  person_id: string | null;
+};
+
+export async function listConversations(limit = 50): Promise<Conversation[]> {
+  return invoke<Conversation[]>("list_conversations", { limit });
+}
+
+export async function getConversation(id: string): Promise<Conversation | null> {
+  return invoke<Conversation | null>("get_conversation", { id });
+}
+
+export async function getConversationSegments(id: string): Promise<ConversationSegment[]> {
+  return invoke<ConversationSegment[]>("get_conversation_segments", { id });
+}
+
+export async function finalizeConversation(id: string, title: string): Promise<void> {
+  return invoke("finalize_conversation", { id, title });
+}
+
+export async function deleteConversation(id: string): Promise<void> {
+  return invoke("delete_conversation", { id });
+}
+
+export async function startNewConversation(source?: string): Promise<Conversation> {
+  return invoke<Conversation>("start_new_conversation", { source: source || null });
+}
+
+// --- Focus ---
+
+export type FocusSession = {
+  id: number;
+  name: string;
+  started_at: string;
+  ended_at: string | null;
+  duration_secs: number | null;
+  app_tracked: string[];
+  note: string;
+};
+
+export function openFocusSession(sessions: FocusSession[]): FocusSession | undefined {
+  return sessions.find((session) => session.ended_at === null);
+}
+
+export async function listFocusSessions(limit?: number): Promise<FocusSession[]> {
+  return invoke<FocusSession[]>("list_focus_sessions", { limit: limit ?? null });
+}
+export async function startFocusSession(name: string, appTracked?: string[]): Promise<FocusSession> {
+  return invoke<FocusSession>("start_focus_session", { name, app_tracked: appTracked || [] });
+}
+export async function endFocusSession(id: number): Promise<FocusSession> {
+  return invoke<FocusSession>("end_focus_session", { id });
+}
+export async function getFocusStats(): Promise<[number, number]> {
+  return invoke<[number, number]>("get_focus_stats");
+}
+
+// --- Insights ---
+
+export type Insight = {
+  id: string;
+  insight: string;
+  headline?: string;
+  reasoning?: string;
+  category: string;
+  source_app: string;
+  confidence: number;
+  context_summary: string;
+  current_activity: string;
+  created_at: string;
+  is_read: boolean;
+  is_dismissed: boolean;
+};
+
+export async function listInsights(): Promise<Insight[]> {
+  return invoke<Insight[]>("list_insights");
+}
+export async function dismissInsight(id: string): Promise<void> {
+  return invoke("dismiss_insight", { id });
+}
+export async function markInsightRead(id: string): Promise<void> {
+  return invoke("mark_insight_read", { id });
+}
+export async function markAllInsightsRead(): Promise<void> {
+  return invoke("mark_all_insights_read");
+}
+export async function deleteInsight(id: string): Promise<void> {
+  return invoke("delete_insight", { id });
+}
+export async function clearAllInsights(): Promise<void> {
+  return invoke("clear_all_insights");
+}
+export async function getInsightStats(): Promise<[number, number]> {
+  return invoke<[number, number]>("insight_stats");
+}
+
+// --- Live Notes ---
+
+export type LiveNote = {
+  id: number;
+  text: string;
+  source: string;
+  created_at: string;
+};
+
+export async function listLiveNotes(limit?: number): Promise<LiveNote[]> {
+  return invoke<LiveNote[]>("list_live_notes", { limit });
+}
+export async function createLiveNote(text: string, source?: string): Promise<LiveNote> {
+  return invoke<LiveNote>("create_live_note", { text, source });
+}
+export async function deleteLiveNote(id: number): Promise<void> {
+  return invoke("delete_live_note", { id });
+}
+export async function searchLiveNotes(query: string, limit?: number): Promise<LiveNote[]> {
+  return invoke<LiveNote[]>("search_live_notes", { query, limit });
+}
+
+export type AgentConnectorStatus = { pi: boolean; openclaw_plugin: boolean; hermes_plugin: boolean; rs_gbrain: boolean; message: string };
+
+export type AssistantConfig = {
+  name: string;
+  enabled: boolean;
+  schedule_seconds: number | null;
+  config_json: string | null;
+  last_run_at: string | null;
+  run_count: number;
+};
+export type AssistantResult = {
+  assistant: string;
+  output_json: string | null;
+  error: string | null;
+  duration_ms: number;
+  created_at: string;
+};
+export type FocusSummary = {
+  total_focus_ms: number;
+  total_sessions: number;
+  avg_session_s: number;
+};
+export type Observation = {
+  id?: number;
+  app_bundle_id?: string;
+  app_name?: string;
+  window_title?: string;
+  ocr_text?: string;
+  screenshot_path?: string;
+  audio_segment_id?: number;
+  start_timestamp: string;
+  end_timestamp?: string;
+  duration_seconds: number;
+};
+export type TimelineSegment = {
+  id: number;
+  app_name?: string;
+  preview_text?: string;
+  start_timestamp: string;
+  end_timestamp?: string;
+  duration_seconds: number;
+  segment_type: string;
+  has_frame: boolean;
+};
+export type TranscriptionEntry = {
+  id?: number;
+  observation_id?: number;
+  text: string;
+  speaker_label?: string;
+  confidence?: number;
+  language?: string;
+  created_at: string;
+};
+export type ActionItem = {
+  id?: number;
+  observation_id?: number;
+  text: string;
+  completed: boolean;
+  priority?: string;
+  source?: string;
+  created_at: string;
+};
+export type MeetingBrief = { title: string; context: string[]; people: string[] };
+export type MeetingRecord = { id?: number; observation_id: number; kind: "note" | "decision"; text: string; created_at: string };
+export type MeetingInsight = { kind: "response" | "action" | "decision"; text: string; source_text: string };
+export type GoalRecord = {
+  id?: number;
+  name: string;
+  target?: number;
+  current: number;
+  unit?: string;
+  deadline?: string;
+  completed: boolean;
+  created_at: string;
+};
+export type RewindStats = {
+  total_observations: number;
+  metadata_indexed_observations: number;
+  ocr_indexed_observations: number;
+  total_action_items: number;
+  completed_action_items: number;
+  total_goals: number;
+  completed_goals: number;
+};
+
+export type BtDevice = {
+  id: string;
+  name: string;
+  type: string;
+  rssi: number;
+  model_number?: string;
+  firmware_revision?: string;
+  hardware_revision?: string;
+  manufacturer_name?: string;
+  connected: boolean;
+};
+export type BleScanState = {
+  is_scanning: boolean;
+  devices: BtDevice[];
+  bluetooth_state: string;
+};
+export type CharacteristicRead = {
+  service_uuid: string;
+  characteristic_uuid: string;
+  data?: string;
+  error?: string;
+};
+export type StorageTransferChunk = { device_id: string; data: string };
+export type WifiSyncSetupResult = { success: boolean; errorCode?: number; errorMessage?: string };
+export type WifiSyncStatus = { device_id: string; status: number };
+export async function getAgentConnectorStatus(): Promise<AgentConnectorStatus> {
+  return invoke<AgentConnectorStatus>("get_agent_connector_status");
+}
+
+export async function connectAgentConnector(kind: "pi" | "openclaw" | "hermes" | "all"): Promise<AgentConnectorStatus> {
+  return invoke<AgentConnectorStatus>("connect_agent_connector", { kind });
+}
+
+// --- Keychain ---
+export async function kcSet(service: string, account: string, password: string): Promise<void> {
+  return invoke("kc_set", { service, account, password });
+}
+export async function kcGet(service: string, account: string): Promise<string | null> {
+  return invoke("kc_get", { service, account });
+}
+export async function kcDel(service: string, account: string): Promise<void> {
+  return invoke("kc_del", { service, account });
+}
+
+export async function wipeTauriData(): Promise<void> {
+  return invoke("wipe_tauri_data");
+}
+
+// --- Tasks ---
+export type Task = {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  status: string;
+  priority: string;
+  due_date: string | null;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+export async function listTasks(filter?: "incomplete" | "complete"): Promise<Task[]> {
+  return invoke("list_tasks", { filter: filter || null });
+}
+export async function createTask(
+  title: string,
+  category?: string,
+  priority?: string,
+  dueDate?: string,
+  tags?: string[]
+): Promise<Task> {
+  return invoke("create_task", { title, category, priority, dueDate, tags });
+}
+export async function toggleTask(id: string): Promise<Task> {
+  return invoke("toggle_task", { id });
+}
+export async function updateTask(
+  id: string,
+  title?: string,
+  description?: string,
+  category?: string,
+  priority?: string,
+  dueDate?: string
+): Promise<Task> {
+  return invoke("update_task", { id, title, description, category, priority, dueDate });
+}
+export async function deleteTask(id: string): Promise<void> {
+  return invoke("delete_task", { id });
+}
+export async function getTaskStats(): Promise<[number, number, number]> {
+  return invoke("task_stats");
+}
+
+// --- Chat Drafts ---
+export async function saveChatDraft(threadId: string, text: string): Promise<void> {
+  return invoke("save_chat_draft", { threadId, text });
+}
+export async function loadChatDraft(threadId: string): Promise<string | null> {
+  return invoke("load_chat_draft", { threadId });
+}
+export async function listChatDrafts(): Promise<[string, string, string][]> {
+  return invoke("list_chat_drafts");
+}
+export async function deleteChatDraft(threadId: string): Promise<void> {
+  return invoke("delete_chat_draft", { threadId });
+}
+
+// --- Dream cycle ---
+export async function runDreamCycle(): Promise<string> {
+  return invoke("run_dream_cycle");
+}
+
+// --- Insight ML ---
+export async function analyzeInsights(): Promise<number> {
+  return invoke("analyze_insights");
+}
+
+// --- STT ---
+export async function sttStart(apiKey: string, vadGate?: boolean): Promise<void> {
+  return invoke("stt_start", { apiKey, vadGate });
+}
+
+export async function sttTranscript(): Promise<string> {
+  return invoke("stt_transcript");
+}
+
+export async function sttStop(): Promise<void> {
+  return invoke("stt_stop");
+}
+
+export async function listeningStart(apiKey: string, systemAudioCaptureMode?: Settings["systemAudioCaptureMode"], vadGate?: boolean): Promise<void> {
+  if (isMobileUserAgent()) {
+    await startMobileCapture();
+    try {
+      await sttStart(apiKey, vadGate);
+    } catch (error) {
+      await stopMobileCapture();
+      throw error;
+    }
+    return;
+  }
+  return invoke("listening_start", { apiKey, systemAudioCaptureMode, vadGate });
+}
+
+export async function listeningStop(): Promise<void> {
+  if (isMobileUserAgent()) {
+    await sttStop();
+    return stopMobileCapture();
+  }
+  return invoke("listening_stop");
+}
+
+export async function meetingStart(apiKey: string, title: string, systemAudioCaptureMode?: Settings["systemAudioCaptureMode"], vadGate?: boolean): Promise<void> {
+  if (isMobileUserAgent()) await startMobileCapture();
+  try {
+    await invoke("meeting_start", { apiKey, title, systemAudioCaptureMode, vadGate });
+  } catch (error) {
+    if (isMobileUserAgent()) await stopMobileCapture();
+    throw error;
+  }
+}
+
+export async function meetingStop(): Promise<void> {
+  await invoke("meeting_stop");
+  if (isMobileUserAgent()) await stopMobileCapture();
+}
+
+export async function meetingCaptureFrame(title: string, retentionDays?: number): Promise<RewindCaptureResult> {
+  return invoke<RewindCaptureResult>("meeting_capture_frame", { title, retentionDays: retentionDays ?? null });
+}
+export async function meetingBrief(title: string): Promise<MeetingBrief> {
+  return invoke("meeting_brief", { title });
+}
+export async function createActiveMeetingRecord(kind: "note" | "decision", text: string): Promise<number> {
+  return invoke("create_active_meeting_record", { kind, text });
+}
+export async function createActiveMeetingAction(text: string): Promise<number> {
+  return invoke("create_active_meeting_action", { text });
+}
+
+// --- Graph layout ---
+export async function graphLayout(nodes: MemoryNode[], edges: MemoryEdge[]): Promise<{id:string;x:number;y:number}[]> {
+  return invoke("graph_layout", { nodesJson: JSON.stringify(nodes), edgesJson: JSON.stringify(edges) });
+}
+
+// --- Gmail ---
+export async function gmailSync(accessToken: string, maxResults?: number): Promise<number> {
+  return invoke("gmail_sync", { accessToken, maxResults });
+}
+
+// --- Scan roots ---
+export async function getScanRoots(): Promise<string[]> {
+  return invoke("get_scan_roots");
+}
+export async function setScanRoots(roots: string[]): Promise<void> {
+  return invoke("set_scan_roots", { roots });
+}
+
+// --- Firestore CRUD ---
+export async function firestoreGet(path: string, projectId?: string, authToken?: string, enabled?: boolean): Promise<any> {
+  return invoke("firestore_get", { path, projectId, authToken, enabled });
+}
+export async function firestoreCreate(path: string, data: any, projectId?: string, authToken?: string, enabled?: boolean): Promise<any> {
+  return invoke("firestore_create", { path, data, projectId, authToken, enabled });
+}
+export async function firestoreUpdate(path: string, data: any, projectId?: string, authToken?: string, enabled?: boolean): Promise<any> {
+  return invoke("firestore_update", { path, data, projectId, authToken, enabled });
+}
+export async function firestoreDelete(path: string, projectId?: string, authToken?: string, enabled?: boolean): Promise<void> {
+  return invoke("firestore_delete", { path, projectId, authToken, enabled });
+}
+
+// --- Export ---
+export async function exportConversationsJson(ids?: string[], destination?: string): Promise<[string, number]> {
+  return invoke("export_conversations_json", { ids, destination });
+}
+export async function exportConversationsMarkdown(destination?: string): Promise<[string, number]> {
+  return invoke("export_conversations_markdown", { destination });
+}
+export async function exportMemoryGraphJson(destination?: string): Promise<[string, number]> {
+  return invoke("export_memory_graph_json", { destination });
+}
+export async function exportInsightsCsv(destination?: string): Promise<[string, number]> {
+  return invoke("export_insights_csv", { destination });
+}
+
+export async function exportView(format: string): Promise<string> {
+  return invoke<string>("export_view", { format });
+}
+
+// --- Proactive Assistants ---
+export async function listAssistants(): Promise<AssistantConfig[]> {
+  return invoke("list_assistants");
+}
+export async function upsertAssistant(config: AssistantConfig): Promise<void> {
+  return invoke("upsert_assistant", { config });
+}
+export async function deleteAssistant(name: string): Promise<void> {
+  return invoke("delete_assistant", { name });
+}
+export async function listAssistantResults(limit?: number): Promise<AssistantResult[]> {
+  return invoke("list_assistant_results", { limit: limit ?? 50 });
+}
+export async function recordAssistantRun(result: AssistantResult): Promise<void> {
+  return invoke("record_assistant_run", { result });
+}
+export async function runProactive(assistant: string, text?: string, source?: string): Promise<string | null> {
+  return invoke("run_proactive", { assistant, text, source });
+}
+export async function getFocusSummary(): Promise<FocusSummary> {
+  return invoke("get_focus_summary");
+}
+
+// --- Rewind Core ---
+export async function insertObservation(obs: Observation): Promise<number> {
+  return invoke("insert_observation", { obs });
+}
+export async function getTimeline(limit?: number, offset?: number): Promise<TimelineSegment[]> {
+  return invoke("get_timeline", { limit: limit ?? 50, offset: offset ?? 0 });
+}
+export async function searchTimeline(query: string): Promise<TimelineSegment[]> {
+  return invoke("search_timeline", { query });
+}
+export async function saveTranscription(entry: TranscriptionEntry): Promise<number> {
+  return invoke("save_transcription", { entry });
+}
+export async function getTranscriptions(observationId: number): Promise<TranscriptionEntry[]> {
+  return invoke("get_transcriptions", { observationId });
+}
+export async function createActionItem(item: ActionItem): Promise<number> {
+  return invoke("create_action_item", { item });
+}
+export async function listActionItems(completed?: boolean): Promise<ActionItem[]> {
+  return invoke("list_action_items", { completed: completed ?? null });
+}
+export async function listMeetingRecords(observationId: number): Promise<MeetingRecord[]> {
+  return invoke("list_meeting_records", { observationId });
+}
+export async function toggleActionItem(id: number): Promise<void> {
+  return invoke("toggle_action_item", { id });
+}
+export async function createRewindGoal(goal: GoalRecord): Promise<number> {
+  return invoke("create_rewind_goal", { goal });
+}
+export async function listRewindGoals(): Promise<GoalRecord[]> {
+  return invoke("list_rewind_goals");
+}
+export async function updateRewindGoalProgress(id: number, current: number, completed?: boolean): Promise<void> {
+  return invoke("update_rewind_goal_progress", { id, current, completed: completed ?? false });
+}
+export async function getRewindStats(): Promise<RewindStats> {
+  return invoke("get_rewind_stats");
+}
+
+// --- BLE ---
+export async function bleGetState(): Promise<BleScanState> {
+  return invoke("ble_get_state");
+}
+export async function bleStartScan(): Promise<void> {
+  return invoke("ble_start_scan");
+}
+export async function bleStopScan(): Promise<void> {
+  return invoke("ble_stop_scan");
+}
+export async function bleConnect(deviceId: string): Promise<void> {
+  return invoke("ble_connect", { deviceId });
+}
+export async function bleDisconnect(deviceId: string): Promise<void> {
+  return invoke("ble_disconnect", { deviceId });
+}
+export async function bleReadCharacteristic(deviceId: string, serviceUuid: string, characteristicUuid: string): Promise<CharacteristicRead> {
+  return invoke("ble_read_characteristic", { deviceId, serviceUuid, characteristicUuid });
+}
+export async function bleListDevices(): Promise<BtDevice[]> {
+  return invoke("ble_list_devices");
+}
+export async function bleReadStorageList(deviceId: string): Promise<number[]> {
+  return invoke("ble_read_storage_list", { deviceId });
+}
+export async function bleWriteStorageCommand(deviceId: string, fileNumber: number, command: number, offset: number): Promise<void> {
+  return invoke("ble_write_storage_command", { deviceId, fileNumber, command, offset });
+}
+export async function bleStartStorageStream(deviceId: string): Promise<void> {
+  return invoke("ble_start_storage_stream", { deviceId });
+}
+export async function bleStopStorageStream(deviceId: string): Promise<void> {
+  return invoke("ble_stop_storage_stream", { deviceId });
+}
+export async function bleSetupWifiSync(deviceId: string, ssid: string, password: string): Promise<WifiSyncSetupResult> {
+  return invoke("ble_setup_wifi_sync", { deviceId, ssid, password });
+}
+export async function bleStartWifiSync(deviceId: string): Promise<void> {
+  return invoke("ble_start_wifi_sync", { deviceId });
+}
+export async function bleStopWifiSync(deviceId: string): Promise<void> {
+  return invoke("ble_stop_wifi_sync", { deviceId });
+}
+export async function bleStartWifiStatusStream(deviceId: string): Promise<void> {
+  return invoke("ble_start_wifi_status_stream", { deviceId });
+}
+export async function bleStopWifiStatusStream(deviceId: string): Promise<void> {
+  return invoke("ble_stop_wifi_status_stream", { deviceId });
+}
+
+// --- Firebase Auth ---
+export async function firebaseSignInWithCustomToken(token: string): Promise<AuthSessionStatus> {
+  return invoke("firebase_sign_in_with_custom_token", { token });
+}
+
+export type SearchResult = { title: string; snippet: string; url: string };
+
+export async function webSearch(query: string): Promise<SearchResult[]> {
+  return invoke<SearchResult[]>("web_search", { query });
+}
+
+export async function getReleaseReadiness(): Promise<ReleaseReadiness> {
+  return invoke("get_release_readiness");
+}

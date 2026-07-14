@@ -70,6 +70,9 @@ class TestShouldDeferDesktopProcessing:
     def _sub_with_plan(self, plan):
         s = MagicMock()
         s.plan = plan
+        # Model an ordinary post-policy Neo renewal. A missing period-start is
+        # intentionally grandfathered by production code for webhook safety.
+        s.current_period_start = self._sub.NEO_DESKTOP_GRANDFATHER_CUTOFF + 1
         return s
 
     def test_basic_plan_is_deferred(self):
@@ -117,9 +120,13 @@ class TestDeferredNotRequeuedBySweeper:
     get_processing_conversations (the listen-session sweeper re-sends those to pusher, which would
     background-process deferred rows and defeat the cost saving)."""
 
-    def test_get_processing_conversations_excludes_deferred(self):
-        import database.conversations as cdb
+    @classmethod
+    def setup_class(cls):
+        import database.conversations as conversations_db
 
+        cls.conversations_db = conversations_db
+
+    def test_get_processing_conversations_excludes_deferred(self):
         def _doc(d):
             m = MagicMock()
             m.to_dict.return_value = d
@@ -134,6 +141,6 @@ class TestDeferredNotRequeuedBySweeper:
         chain.stream.return_value = docs
         mock_db = MagicMock()
         mock_db.collection.return_value.document.return_value.collection.return_value.where.return_value = chain
-        with __import__('unittest.mock', fromlist=['patch']).patch.object(cdb, 'db', mock_db):
-            result = cdb.get_processing_conversations('uid-x')
+        with __import__('unittest.mock', fromlist=['patch']).patch.object(self.conversations_db, 'db', mock_db):
+            result = self.conversations_db.get_processing_conversations('uid-x')
         assert [c['id'] for c in result] == ['b', 'c']

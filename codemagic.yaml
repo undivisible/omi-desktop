@@ -1930,6 +1930,7 @@ workflows:
   #   RESEND_API_KEY
   #   SENTRY_AUTH_TOKEN, SENTRY_ADMIN_UID, SENTRY_WEBHOOK_SECRET
   #   REDIS_DB_HOST, REDIS_DB_PORT, REDIS_DB_PASSWORD
+  #   DESKTOP_AUTO_BETA_ENABLED       — optional emergency pause; set to false to leave candidates non-live
   #   NOTE: MACOS_DEVELOPER_ID_P12/P12_PASSWORD must NOT be in this group — they live in appstore_credentials
   #
   # Cloud Run secrets (GCP Secret Manager, DESKTOP_ prefix to avoid conflicts with Python backend):
@@ -2696,10 +2697,19 @@ workflows:
             --title "Omi Desktop v${VERSION} (candidate)" \
             --notes "$RELEASE_NOTES" \
             "$SPARKLE_ZIP_PATH" \
-            "$DMG_PATH"
+            "$DMG_PATH" \
+            "$BUILD_DIR/desktop-smoke-result.json"
 
           echo "GitHub release candidate created: $CM_TAG"
-          echo "Run desktop/macos/scripts/bless-release.sh $CM_TAG to execute T2 qualification and promote beta."
+
+      - name: Dispatch trusted macOS beta qualification
+        script: |
+          if [[ "${DESKTOP_AUTO_BETA_ENABLED:-true}" == "false" ]]; then
+            echo "Automatic desktop beta qualification paused by DESKTOP_AUTO_BETA_ENABLED=false; candidate remains non-live."
+            exit 0
+          fi
+          gh workflow run desktop_qualify_beta.yml --repo "$GITHUB_REPO" \
+            -f release_tag="$CM_TAG"
 
     artifacts:
       - build/*.app

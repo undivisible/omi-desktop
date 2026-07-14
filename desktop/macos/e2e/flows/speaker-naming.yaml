@@ -6,6 +6,9 @@ app: non-prod
 covers:
   - desktop/macos/Desktop/Sources/MainWindow/Pages/ConversationDetailView.swift
   - desktop/macos/Desktop/Sources/AppState/AppState+Transcription.swift
+  - desktop/macos/Desktop/Sources/MainWindow/Components/LiveNameSpeakerSheet.swift
+  - desktop/macos/Desktop/Sources/MainWindow/Components/NameSpeakerSheet.swift
+  - desktop/macos/Desktop/Sources/MainWindow/Components/SpeakerBubbleView.swift
 preconditions:
   - automation_bridge_ready
 
@@ -53,9 +56,10 @@ steps:
       name: open_latest_conversation
       params:
         showTranscript: "true"
-        settleMs: "500"
+        timeoutMs: "5000"
     expect:
       ok: true
+      result.detail.detail_open: "true"
 
   - id: S6
     name: Assign speaker name to second segment

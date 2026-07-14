@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# LIFECYCLE: permanent
 """Read-only first-user canonical-memory dev proof.
 
 The proof reads Firestore state and calls `/v3/memories`; it never writes
@@ -28,7 +29,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from database.google_credentials import prepare_google_credentials
 from database.memory_collections import MemoryCollections
-from utils.memory.v3_limited_rollout_config import GLOBAL_READ_GATE_PATH, WRITE_CONVERGENCE_GATE_PATH
+from utils.memory.v3.limited_rollout_config import GLOBAL_READ_GATE_PATH, WRITE_CONVERGENCE_GATE_PATH
 
 FIRST_USER_UID = "vi7SA9ckQCe4ccobWNxlbdcNdC23"
 DEFAULT_PROJECT = "based-hardware"

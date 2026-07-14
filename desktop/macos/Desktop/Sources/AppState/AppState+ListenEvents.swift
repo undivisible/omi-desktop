@@ -148,6 +148,14 @@ extension AppState {
     switch event.type {
     case "service_status":
       let status = event.raw["status"] as? String ?? "unknown"
+      if status == "stt_failed" {
+        // The socket is closed immediately after this status. Keep a
+        // user-visible truth state through reconnects; only a subsequent
+        // ready status proves that live transcription recovered.
+        transcriptionServiceError = "Transcription unavailable"
+      } else if status == "ready" {
+        transcriptionServiceError = nil
+      }
       log("Transcription: Backend service status: \(status)")
 
     case "conversation_session":
@@ -347,10 +355,8 @@ extension AppState {
             // the in-memory window, the event payload has all fields needed
             if let sessionId = currentSessionId {
               let mapped = newTranslations.map { TranscriptTranslation(lang: $0.lang, text: $0.text) }
-              var translationsJson: String?
-              if let jsonData = try? JSONEncoder().encode(mapped) {
-                translationsJson = String(data: jsonData, encoding: .utf8)
-              }
+              let translationsJson = (try? JSONEncoder().encode(mapped))
+                .flatMap { String(data: $0, encoding: .utf8) }
               Task {
                 try? await TranscriptionStorage.shared.upsertSegment(
                   sessionId: sessionId,

@@ -1,0 +1,22 @@
+{
+  "productName": "Omi",
+  "identifier": "com.omi.tauri",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Omi",
+        "fullscreen": false,
+        "resizable": true,
+        "decorations": true,
+        "transparent": false
+      }
+    ],
+    "macOSPrivateApi": false
+  },
+  "bundle": {
+    "iOS": {
+      "minimumSystemVersion": "15.0"
+    }
+  }
+}

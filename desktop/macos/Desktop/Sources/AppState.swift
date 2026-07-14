@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import OmiSupport
 @preconcurrency import ObjectiveC
 import SwiftUI
 import UserNotifications
@@ -181,6 +182,10 @@ class AppState: ObservableObject {
 
   // Transcription state
   @Published var isTranscribing = false
+  /// A terminal live-STT failure reported by `/v4/listen`. Audio capture can
+  /// continue into the WAL while the transport reconnects, so this stays
+  /// visible until the backend is ready or the active session is reset.
+  @Published var transcriptionServiceError: String?
   /// Monotonically increasing counter — incremented each time a new recording starts.
   /// Used to detect if a new recording began during the post-stop force-process delay.
   var recordingGeneration: UInt64 = 0
@@ -238,9 +243,8 @@ class AppState: ObservableObject {
   // People (speaker voice profiles)
   @Published var people: [Person] = []
   var peopleById: [String: Person] {
-    // Last-write-wins: the API can return duplicate person ids; uniqueKeysWithValues
-    // would trap on a collision and crash the render path (same class as the fixed #6506).
-    Dictionary(people.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+    // Last-write-wins: the API can return duplicate person ids.
+    Dictionary(lastWriteWins: people.map { ($0.id, $0) })
   }
 
   /// Maps live speaker IDs to person IDs during recording (cleared on finalize)
@@ -787,14 +791,6 @@ extension Notification.Name {
   /// Posted by the local desktop automation bridge to expand the transcript drawer.
   static let desktopAutomationShowConversationTranscriptRequested = Notification.Name(
     "desktopAutomationShowConversationTranscriptRequested")
-  /// Posted by the local desktop automation bridge to open an export connector sheet
-  /// (userInfo: ["destination": rawValue]) — for headless e2e inspection.
-  static let desktopAutomationOpenExportRequested = Notification.Name(
-    "desktopAutomationOpenExportRequested")
-  /// Posted to open an import connector sheet from Home or automation
-  /// (userInfo: ["connector": ImportConnector.id]).
-  static let desktopAutomationOpenImportRequested = Notification.Name(
-    "desktopAutomationOpenImportRequested")
   /// Posted when file indexing completes (userInfo: ["totalFiles": Int])
   static let fileIndexingComplete = Notification.Name("fileIndexingComplete")
   /// Posted from Settings to trigger the file indexing sheet

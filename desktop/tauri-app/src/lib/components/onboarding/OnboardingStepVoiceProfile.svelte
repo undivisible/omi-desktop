@@ -1,0 +1,96 @@
+<script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+
+  let { next }: { next: () => void } = $props();
+  let status = $state("idle");
+  let errorMsg = $state("");
+  let progress = $state(0);
+  let recordedPath = $state("");
+
+  const DURATION_SECS = 12;
+
+  async function startRecording() {
+    status = "recording";
+    errorMsg = "";
+    progress = 0;
+    const interval = setInterval(() => {
+      progress = Math.min(100, progress + 100 / (DURATION_SECS * 10));
+    }, 100);
+
+    try {
+      recordedPath = (await invoke("record_speech_profile", {
+        durationSecs: DURATION_SECS,
+      })) as string;
+      clearInterval(interval);
+      progress = 100;
+      await uploadRecording(recordedPath);
+    } catch (e) {
+      clearInterval(interval);
+      status = "error";
+      errorMsg = String(e);
+    }
+  }
+
+  async function uploadRecording(path: string) {
+    status = "uploading";
+    try {
+      await invoke("upload_speech_profile", { path });
+      status = "done";
+    } catch (e) {
+      status = "error";
+      errorMsg = String(e);
+    }
+  }
+
+  function skip() {
+    next();
+  }
+</script>
+
+<div class="flex flex-col justify-center gap-4 px-10 pb-24">
+  <div class="text-[clamp(32px,3.2vw,40px)] font-normal">Voice Profile</div>
+  <p class="m-0 text-[var(--text-muted)] text-sm max-w-[560px]">Record a short sample so Omi can recognize you in conversations. Speak naturally — about 12 seconds.</p>
+
+  <div class="max-w-[560px] p-7 rounded-[28px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex flex-col gap-4 items-start">
+    {#if status === "idle"}
+      <button class="inline-flex items-center gap-2 border-0 rounded-lg px-[18px] py-3 bg-[var(--text)] text-[var(--bg)] font-semibold cursor-pointer" onclick={startRecording}><MaterialIcon name="mic" size={18} /> Start Recording</button>
+      <button class="self-start text-sm text-[var(--text-muted)] bg-transparent border-0 cursor-pointer px-0" onclick={skip}>Skip for now</button>
+    {:else if status === "recording"}
+      <div class="w-full flex flex-col items-center gap-3">
+        <MaterialIcon name="mic" size={32} class="pulse" />
+        <div class="w-full h-2 rounded-full bg-[var(--bg-element)] overflow-hidden"><div class="h-full bg-[var(--accent)] transition-[width] duration-100" style="width: {progress}%"></div></div>
+        <p class="m-0 text-sm text-[var(--text-muted)]">Recording…</p>
+      </div>
+    {:else if status === "uploading"}
+      <div class="w-full flex flex-col items-center gap-3">
+        <MaterialIcon name="cloud_upload" size={32} />
+        <p class="m-0 text-sm text-[var(--text-muted)]">Uploading…</p>
+      </div>
+    {:else if status === "done"}
+      <div class="w-full flex flex-col items-center gap-3">
+        <div class="icon-green"><MaterialIcon name="check_circle" size={32} /></div>
+        <p class="m-0 text-sm">Voice profile saved.</p>
+        <button class="inline-flex items-center gap-2 border-0 rounded-lg px-[18px] py-3 bg-[var(--text)] text-[var(--bg)] font-semibold cursor-pointer" onclick={() => void next()}>Continue <MaterialIcon name="chevron_right" size={15} /></button>
+      </div>
+    {:else if status === "error"}
+      <div class="w-full flex flex-col items-center gap-3">
+        <div class="icon-red"><MaterialIcon name="error" size={32} /></div>
+        <p class="m-0 text-sm text-red">{errorMsg}</p>
+      </div>
+      <button class="self-start text-sm text-[var(--text-muted)] bg-transparent border-0 cursor-pointer px-0" onclick={() => { status = "idle"; progress = 0; }}>Try again</button>
+      <button class="self-start text-sm text-[var(--text-muted)] bg-transparent border-0 cursor-pointer px-0" onclick={next}>Skip</button>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .icon-green :global(svg) { color: #4caf50; }
+  .icon-red :global(svg) { color: #ff8c8c; }
+  .text-red { color: #ff8c8c; }
+  :global(.pulse) { color: #f44; animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.5; transform: scale(0.95); }
+    50% { opacity: 1; transform: scale(1.05); }
+  }
+</style>

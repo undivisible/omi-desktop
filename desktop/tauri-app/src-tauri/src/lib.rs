@@ -1,0 +1,3258 @@
+mod assistants;
+pub mod auth_session;
+mod auth_storage_canary;
+mod backend_bridge;
+mod ble;
+mod capture;
+mod capture_policy;
+mod cloud_sync;
+mod export;
+mod firebase_config;
+mod firestore;
+mod gmail;
+mod insight_engine;
+mod keychain;
+mod listening;
+mod live_notes;
+mod meeting;
+mod meeting_detector;
+mod memory;
+mod notch;
+mod oauth;
+mod permissions;
+mod profile;
+mod release_readiness;
+mod reset;
+mod rewind;
+mod rewind_capture;
+mod rewind_core;
+#[cfg(target_os = "macos")]
+mod rewind_ocr;
+mod rewind_scheduler;
+mod scan;
+mod shell;
+mod speech_profile;
+mod stt;
+mod web_search;
+mod writing_tools;
+
+#[cfg(desktop)]
+use assistants::start_scheduler;
+use assistants::{
+    delete_assistant, get_focus_summary, list_assistant_results, list_assistants,
+    record_assistant_run, run_proactive_assistant, run_proactive_assistants, upsert_assistant,
+};
+use ble::{
+    ble_connect, ble_disconnect, ble_get_state, ble_list_devices, ble_read_characteristic,
+    ble_read_storage_list, ble_setup_wifi_sync, ble_start_scan, ble_start_storage_stream,
+    ble_start_wifi_status_stream, ble_start_wifi_sync, ble_stop_scan, ble_stop_storage_stream,
+    ble_stop_wifi_status_stream, ble_stop_wifi_sync, ble_write_storage_command,
+};
+use notch::*;
+use rewind_capture::{capture_rewind_frame, RewindCaptureResult};
+use rewind_core::{
+    create_action_item, create_meeting_record, create_rewind_goal, get_rewind_audio,
+    get_rewind_frame, get_rewind_stats, get_timeline, get_transcriptions, insert_observation,
+    list_action_items, list_meeting_records, list_rewind_goals, save_transcription,
+    search_timeline, toggle_action_item, update_rewind_goal_progress,
+};
+
+use std::fs;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use tauri::Emitter;
+
+use tauri::Manager;
+
+pub(crate) const TAURI_AUTH_SERVICE: &str = "com.omi.desktop-tauri.auth";
+pub(crate) const TAURI_PROVIDER_SERVICE: &str = "com.omi.desktop-tauri.provider";
+
+pub(crate) fn tauri_data_dir() -> std::path::PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join(".omi-tauri")
+}
+
+#[cfg(desktop)]
+use tauri::menu::{Menu, MenuItem};
+#[cfg(desktop)]
+use tauri::tray::TrayIconBuilder;
+
+use oauth::{
+    connect_anthropic_token, get_tokens, start_provider_oauth, submit_manual_oauth_code, OAuthHub,
+    OAuthState,
+};
+use permissions::{
+    app_shortcut, check_permissions, create_settings_drag_alias, open_permission_settings,
+    request_permission, reveal_app_for_settings, AppShortcut,
+};
+use profile::{gather_local_profile, LocalProfile};
+use rewind::RewindSession;
+use scan::{
+    cached_scan, default_scan_roots, persist_scan, scan_workspace_depth, scan_workspace_with_roots,
+    ScanSnapshot,
+};
+use writing_tools::configure_writing_tools;
+
+use capture_policy::SystemAudioCaptureMode;
+use memory::{
+    Conversation, ConversationSegment, FocusSession, LiveNote, MeetingBrief, MemoryDb, MemoryEdge,
+    MemoryNode, StoredInsight,
+};
+
+pub struct AppState {
+    pub memory: MemoryDb,
+    pub last_scan: Mutex<Option<ScanSnapshot>>,
+    pub oauth: Arc<OAuthHub>,
+    #[cfg(desktop)]
+    pub record_shortcut: Mutex<String>,
+}
+
+impl AppState {
+    fn open() -> Self {
+        let memory = MemoryDb::open().unwrap_or_else(|e| {
+            eprintln!("memory db open failed: {e}");
+            // last resort: try again or panic soft with temp
+            MemoryDb::open().expect("memory db required")
+        });
+        Self {
+            memory,
+            last_scan: Mutex::new(None),
+            oauth: Arc::new(OAuthHub::default()),
+            #[cfg(desktop)]
+            record_shortcut: Mutex::new(String::new()),
+        }
+    }
+}
+
+#[cfg(desktop)]
+fn record_shortcut_binding(shortcut: Option<&str>) -> Result<String, String> {
+    let shortcut = shortcut.unwrap_or("⌘⇧R").trim();
+    if shortcut.contains('+') {
+        return Ok(shortcut.to_string());
+    }
+
+    let mut remainder = shortcut;
+    let mut modifiers = Vec::new();
+    for (symbol, modifier) in [
+        ("⌘", "CmdOrCtrl"),
+        ("⌃", "Control"),
+        ("⌥", "Alt"),
+        ("⇧", "Shift"),
+    ] {
+        if let Some(value) = remainder.strip_prefix(symbol) {
+            modifiers.push(modifier);
+            remainder = value;
+        }
+    }
+    if modifiers.is_empty() || remainder.is_empty() {
+        return Err("Choose a key with at least one modifier".into());
+    }
+    let key = match remainder {
+        "Space" => "Space".into(),
+        value
+            if value.len() == 1
+                && value
+                    .chars()
+                    .all(|character| character.is_ascii_alphabetic()) =>
+        {
+            format!("Key{}", value.to_ascii_uppercase())
+        }
+        value if value.len() == 1 && value.chars().all(|character| character.is_ascii_digit()) => {
+            format!("Digit{value}")
+        }
+        value => value.to_string(),
+    };
+    Ok(format!("{}+{key}", modifiers.join("+")))
+}
+
+#[cfg(desktop)]
+fn configure_record_shortcut(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    shortcut: Option<&str>,
+) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+    let shortcut = record_shortcut_binding(shortcut)?;
+    let mut active = state
+        .record_shortcut
+        .lock()
+        .map_err(|_| "Shortcut settings are unavailable".to_string())?;
+    if *active == shortcut {
+        return Ok(());
+    }
+    if !active.is_empty() {
+        app.global_shortcut()
+            .unregister(active.as_str())
+            .map_err(|error| error.to_string())?;
+    }
+    if let Err(error) = app.global_shortcut().register(shortcut.as_str()) {
+        if !active.is_empty() {
+            let _ = app.global_shortcut().register(active.as_str());
+        }
+        return Err(error.to_string());
+    }
+    *active = shortcut;
+    Ok(())
+}
+
+#[cfg(all(test, desktop))]
+mod record_shortcut_tests {
+    use super::record_shortcut_binding;
+
+    #[test]
+    fn maps_display_shortcuts_to_global_shortcut_codes() {
+        assert_eq!(
+            record_shortcut_binding(Some("⌘⇧R")),
+            Ok("CmdOrCtrl+Shift+KeyR".into())
+        );
+        assert_eq!(
+            record_shortcut_binding(Some("⌥Space")),
+            Ok("Alt+Space".into())
+        );
+    }
+
+    #[test]
+    fn rejects_shortcuts_without_a_modified_key() {
+        assert!(record_shortcut_binding(Some("R")).is_err());
+    }
+}
+
+#[tauri::command]
+fn get_username() -> String {
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_else(|_| "User".to_string())
+}
+
+use reset::wipe_tauri_data;
+
+#[tauri::command]
+fn get_settings(app: tauri::AppHandle) -> String {
+    let config_dir = app.path().app_config_dir().unwrap_or_default();
+    let settings_path = config_dir.join("settings.json");
+    let raw = if settings_path.exists() {
+        fs::read_to_string(settings_path).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let mut json: serde_json::Value = if raw.is_empty() {
+        serde_json::from_str(r#"{"name":"","languages":[],"provider":"","notchMode":false,"oauth":{"openai":"idle","grok":"idle","anthropic":"idle"},"permissions":{"microphone":false,"screen":false,"accessibility":false,"files":false}}"#).unwrap_or_default()
+    } else {
+        serde_json::from_str(&raw).unwrap_or_default()
+    };
+    // Restore provider keys from Keychain
+    let provider_ids = [
+        "openai",
+        "anthropic",
+        "gemini",
+        "grok",
+        "deepseek",
+        "mistral",
+        "groq",
+        "openrouter",
+        "together",
+        "fireworks",
+        "perplexity",
+        "deepgram",
+        "ollama",
+        "cerebras",
+        "sambanova",
+        "cohere",
+        "azure-openai",
+        "custom",
+    ];
+    let mut keys = json
+        .get("providerKeys")
+        .and_then(|value| value.as_object())
+        .cloned()
+        .unwrap_or_default();
+    for p in &provider_ids {
+        if let Ok(Some(val)) = keychain::get(TAURI_PROVIDER_SERVICE, p) {
+            let entry = keys
+                .entry(p.to_string())
+                .or_insert_with(|| serde_json::json!({}));
+            if !entry.is_object() {
+                *entry = serde_json::json!({});
+            }
+            entry["key"] = serde_json::Value::String(val);
+        }
+    }
+    if !keys.is_empty() {
+        json["providerKeys"] = serde_json::Value::Object(keys);
+    }
+    // Restore auth token if missing from settings but in keychain
+    if json
+        .get("authToken")
+        .and_then(|value| value.as_str())
+        .is_none_or(str::is_empty)
+    {
+        if let Some(token) = auth_session::current_token() {
+            json["authToken"] = serde_json::Value::String(token);
+        }
+    }
+    serde_json::to_string(&json).unwrap_or_default()
+}
+
+#[tauri::command]
+fn save_settings(app: tauri::AppHandle, settings: String) -> Result<(), String> {
+    let config_dir = app.path().app_config_dir().unwrap_or_default();
+    fs::create_dir_all(&config_dir).map_err(|e| e.to_string())?;
+    // Extract provider keys and store in Keychain
+    let mut json: serde_json::Value =
+        serde_json::from_str(&settings).map_err(|e| format!("save parse: {e}"))?;
+    if let Some(keys) = json.get("providerKeys").and_then(|v| v.as_object()) {
+        for (provider, key_val) in keys {
+            if let Some(key_str) = key_val
+                .get("key")
+                .and_then(|value| value.as_str())
+                .or_else(|| key_val.as_str())
+            {
+                if !key_str.is_empty() {
+                    let _ = keychain::set(TAURI_PROVIDER_SERVICE, provider, key_str);
+                }
+            }
+        }
+    }
+    // Also store other sensitive values from settings via keychain
+    if let Some(token) = json.get("authToken").and_then(|v| v.as_str()) {
+        if !token.is_empty() && auth_session::current_token().as_deref() != Some(token) {
+            auth_session::store_id_token(token)?;
+        }
+    }
+    if let Some(keys) = json
+        .get_mut("providerKeys")
+        .and_then(|value| value.as_object_mut())
+    {
+        for value in keys.values_mut() {
+            if let Some(entry) = value.as_object_mut() {
+                entry.remove("key");
+            } else {
+                *value = serde_json::json!({});
+            }
+        }
+    }
+    #[cfg(desktop)]
+    configure_record_shortcut(
+        &app,
+        app.state::<AppState>().inner(),
+        json.get("recordShortcut").and_then(|value| value.as_str()),
+    )?;
+    let clean = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
+    let settings_path = config_dir.join("settings.json");
+    fs::write(settings_path, clean).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn ai_consent_granted(app: &tauri::AppHandle) -> bool {
+    let settings_path = app
+        .path()
+        .app_config_dir()
+        .unwrap_or_default()
+        .join("settings.json");
+    fs::read_to_string(settings_path)
+        .ok()
+        .and_then(|settings| serde_json::from_str::<serde_json::Value>(&settings).ok())
+        .and_then(|settings| {
+            settings
+                .get("aiConsentGiven")
+                .and_then(serde_json::Value::as_bool)
+        })
+        .unwrap_or(false)
+}
+
+fn model_ids(value: &serde_json::Value, strip_gemini_prefix: bool) -> Vec<String> {
+    let mut ids = value
+        .get("data")
+        .or_else(|| value.get("models"))
+        .and_then(|models| models.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|model| {
+            !strip_gemini_prefix
+                || model
+                    .get("supportedGenerationMethods")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|methods| {
+                        methods
+                            .iter()
+                            .any(|method| method.as_str() == Some("generateContent"))
+                    })
+        })
+        .filter_map(|model| model.get("id").or_else(|| model.get("name")))
+        .filter_map(|id| id.as_str())
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(|id| {
+            if strip_gemini_prefix {
+                id.trim_start_matches("models/").to_owned()
+            } else {
+                id.to_owned()
+            }
+        })
+        .collect::<Vec<_>>();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+fn provider_endpoint(provider: &str) -> &'static str {
+    match provider {
+        "grok" => "https://api.x.ai/v1",
+        "deepseek" => "https://api.deepseek.com/v1",
+        "mistral" => "https://api.mistral.ai/v1",
+        "groq" => "https://api.groq.com/openai/v1",
+        "openrouter" => "https://openrouter.ai/api/v1",
+        "together" => "https://api.together.xyz/v1",
+        "fireworks" => "https://api.fireworks.ai/inference/v1",
+        "perplexity" => "https://api.perplexity.ai",
+        "cohere" => "https://api.cohere.com/v2",
+        "cerebras" => "https://api.cerebras.ai/v1",
+        "sambanova" => "https://api.sambanova.ai/v1",
+        _ => "https://api.openai.com/v1",
+    }
+}
+
+#[cfg(test)]
+mod provider_model_tests {
+    use super::{model_ids, provider_endpoint};
+    use serde_json::json;
+
+    #[test]
+    fn uses_the_provider_model_endpoint() {
+        assert_eq!(
+            provider_endpoint("openrouter"),
+            "https://openrouter.ai/api/v1"
+        );
+        assert_eq!(provider_endpoint("grok"), "https://api.x.ai/v1");
+    }
+
+    #[test]
+    fn only_lists_gemini_models_that_can_generate() {
+        let response = json!({
+            "models": [
+                { "name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"] },
+            ]
+        });
+        assert_eq!(model_ids(&response, true), ["gemini-2.0-flash"]);
+    }
+}
+
+#[tauri::command]
+async fn list_provider_models(
+    state: tauri::State<'_, AppState>,
+    provider: String,
+    api_key: Option<String>,
+    endpoint: Option<String>,
+) -> Result<Vec<String>, String> {
+    if provider == "anthropic" {
+        return Ok(Vec::new());
+    }
+    let token = api_key
+        .filter(|key| !key.trim().is_empty())
+        .or_else(|| {
+            (provider == "grok")
+                .then(|| get_tokens(&state.oauth, "grok").map(|tokens| tokens.access_token))
+                .flatten()
+        })
+        .ok_or("Connect this provider before loading models")?;
+    let base = endpoint
+        .filter(|endpoint| !endpoint.trim().is_empty())
+        .unwrap_or_else(|| provider_endpoint(&provider).into());
+    if !(base.starts_with("https://") || base.starts_with("http://")) {
+        return Err("Provider endpoint must start with http:// or https://".into());
+    }
+    let request = reqwest::Client::new()
+        .get(format!("{}/models", base.trim_end_matches('/')))
+        .timeout(std::time::Duration::from_secs(10));
+    let response = if provider == "gemini" || backend_bridge::is_gemini_endpoint(Some(&base)) {
+        request.header("x-goog-api-key", token)
+    } else {
+        request.header("Authorization", format!("Bearer {token}"))
+    }
+    .send()
+    .await
+    .map_err(|_| "Could not load provider models")?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Could not load provider models ({})",
+            response.status()
+        ));
+    }
+    response
+        .json::<serde_json::Value>()
+        .await
+        .map(|value| {
+            model_ids(
+                &value,
+                provider == "gemini" || backend_bridge::is_gemini_endpoint(Some(&base)),
+            )
+        })
+        .map_err(|_| "Could not read provider models".into())
+}
+#[tauri::command]
+fn set_launch_at_login(app: tauri::AppHandle, enable: bool) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+
+        let autostart = app.autolaunch();
+        if enable {
+            autostart.enable().map_err(|error| error.to_string())
+        } else {
+            autostart.disable().map_err(|error| error.to_string())
+        }
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, enable);
+        Err("Launch at login is only available on desktop".into())
+    }
+}
+
+#[tauri::command]
+fn get_installed_apps() -> Result<Vec<String>, String> {
+    let mut apps: Vec<String> = Vec::new();
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    let dirs = [
+        std::path::PathBuf::from("/Applications"),
+        home.join("Applications"),
+    ];
+    for dir in &dirs {
+        if !dir.is_dir() {
+            continue;
+        }
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().map(|e| e == "app").unwrap_or(false) {
+                    let name = path
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    if !name.is_empty() && !apps.contains(&name) {
+                        apps.push(name);
+                    }
+                }
+            }
+        }
+    }
+    apps.sort();
+    Ok(apps)
+}
+
+#[tauri::command]
+fn open_app(bundle_id: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::Command;
+        Command::new("open")
+            .args(["-b", &bundle_id])
+            .spawn()
+            .map_err(|e| format!("Failed to open {}: {}", bundle_id, e))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn verify_api_key(provider: String, key: String) -> bool {
+    let key = key.trim();
+    if key.is_empty() {
+        return matches!(provider.as_str(), "ollama" | "custom" | "custom-openai");
+    }
+    match provider.as_str() {
+        "openai" | "opencode" | "custom-openai" | "deepseek" => {
+            key.starts_with("sk-") && key.len() > 15
+        }
+        "openrouter" => key.starts_with("sk-or-") && key.len() > 15,
+        "anthropic" => false,
+        "spaceXAI" | "grok" => key.len() > 10,
+        "gemini" => key.starts_with("AIza") || key.len() > 20,
+        "groq" => key.starts_with("gsk_") || key.len() > 20,
+        "perplexity" => key.starts_with("pplx-") || key.len() > 20,
+        "mistral" | "together" | "fireworks" | "cohere" | "custom" | "ollama" => key.len() > 8,
+        _ => key.len() > 8,
+    }
+}
+
+#[tauri::command]
+fn get_permission_status() -> permissions::PermissionStatus {
+    check_permissions()
+}
+
+#[tauri::command]
+fn open_permission_pane(kind: String) -> Result<(), String> {
+    open_permission_settings(&kind)
+}
+
+#[tauri::command]
+fn request_permission_prompt(kind: String) -> Result<permissions::PermissionStatus, String> {
+    request_permission(&kind)
+}
+
+#[tauri::command]
+fn get_app_shortcut() -> AppShortcut {
+    app_shortcut()
+}
+
+#[tauri::command]
+fn reveal_app_in_finder() -> Result<AppShortcut, String> {
+    reveal_app_for_settings()
+}
+
+#[tauri::command]
+fn make_settings_drag_alias() -> Result<AppShortcut, String> {
+    create_settings_drag_alias()
+}
+
+#[tauri::command]
+fn scan_files(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<ScanSnapshot, String> {
+    let roots = configured_scan_roots(&app);
+    let snap = scan_workspace_with_roots(Some(&roots));
+    // Persist full graph slice (not UI-truncated) — rs_gbrain-style typed edges.
+    for (i, project) in snap.project_names.iter().enumerate() {
+        let id = format!("proj-{i}-{slug}", slug = slugify(project));
+        let _ = state
+            .memory
+            .ensure_linked_node(&id, project, "project", "user", "works_on");
+    }
+    for (i, tech) in snap.technologies.iter().enumerate() {
+        let id = format!("tech-{i}-{slug}", slug = slugify(tech));
+        let _ = state
+            .memory
+            .ensure_linked_node(&id, tech, "technology", "user", "uses");
+    }
+    for (i, app_name) in snap.applications.iter().enumerate() {
+        let id = format!("app-{i}-{slug}", slug = slugify(app_name));
+        let _ = state
+            .memory
+            .ensure_linked_node(&id, app_name, "application", "user", "uses_app");
+    }
+    for (i, folder) in snap.folders.iter().enumerate() {
+        let id = format!("folder-{i}-{slug}", slug = slugify(folder));
+        let _ = state
+            .memory
+            .ensure_linked_node(&id, folder, "folder", "user", "has_folder");
+    }
+    for (i, file) in snap.recent_files.iter().take(40).enumerate() {
+        let id = format!("file-{i}-{slug}", slug = slugify(file));
+        let _ = state
+            .memory
+            .ensure_linked_node(&id, file, "file", "user", "recent_file");
+    }
+    // Scan meta node
+    let _ = state.memory.ensure_linked_node(
+        "scan-workspace",
+        &format!("Workspace ({} files)", snap.file_count),
+        "index",
+        "user",
+        "indexed",
+    );
+    *state.last_scan.lock().unwrap_or_else(|e| e.into_inner()) = Some(snap.clone());
+    Ok(snap)
+}
+
+fn slugify(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect::<String>()
+        .trim_matches('-')
+        .chars()
+        .take(24)
+        .collect()
+}
+
+#[tauri::command]
+fn get_local_profile(app: tauri::AppHandle, include_scan: bool) -> LocalProfile {
+    let roots = configured_scan_roots(&app);
+    gather_local_profile(include_scan, Some(&roots))
+}
+
+/// Scan with configurable depth (1–8). Persists results to gbrain.
+#[tauri::command]
+fn get_scan_depth(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    depth: usize,
+) -> ScanSnapshot {
+    let d = depth.clamp(1, 8);
+    let roots = configured_scan_roots(&app);
+    let snap = scan_workspace_depth(d, Some(&roots));
+    let _ = persist_scan(&state.memory, &snap);
+    snap
+}
+
+/// Fast cached scan: avoids rescan within 30s.
+#[tauri::command]
+fn get_cached_scan(state: tauri::State<'_, AppState>, app: tauri::AppHandle) -> ScanSnapshot {
+    let roots = configured_scan_roots(&app);
+    cached_scan(&state.memory, Some(&roots))
+}
+
+// Inline diagnostic functions (no separate module to avoid Tauri macro conflicts)
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct DiagInfo {
+    pub os_version: String,
+    pub cpu_model: String,
+    pub memory_total_mb: u64,
+    pub memory_used_mb: u64,
+    pub disk_free_mb: u64,
+    pub uptime_hours: f64,
+    pub app_version: String,
+    pub db_size_kb: u64,
+}
+
+fn collect_diag() -> DiagInfo {
+    let os_version = command_output("sw_vers", &["-productVersion"])
+        .map(|s| format!("macOS {}", s.trim()))
+        .unwrap_or_else(|| "macOS unknown".into());
+    let cpu_model = command_output("sysctl", &["-n", "machdep.cpu.brand_string"])
+        .or_else(|| command_output("sysctl", &["-n", "hw.model"]))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| "Unknown CPU".into());
+    let db_path = tauri_data_dir().join("memory.db");
+    let db_size_kb = std::fs::metadata(&db_path)
+        .map(|m| m.len() / 1024)
+        .unwrap_or(0);
+    DiagInfo {
+        os_version,
+        cpu_model,
+        memory_total_mb: command_output("sysctl", &["-n", "hw.memsize"])
+            .and_then(|output| output.trim().parse::<u64>().ok())
+            .map(|bytes| bytes / 1024 / 1024)
+            .unwrap_or(0),
+        memory_used_mb: command_output("vm_stat", &[])
+            .and_then(|output| vm_stat_used_mb(&output))
+            .unwrap_or(0),
+        disk_free_mb: command_output("df", &["-k", "."])
+            .and_then(|output| df_free_mb(&output))
+            .unwrap_or(0),
+        uptime_hours: command_output("sysctl", &["-n", "kern.boottime"])
+            .and_then(|output| boot_uptime_hours(&output, std::time::SystemTime::now()))
+            .unwrap_or(0.0),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        db_size_kb,
+    }
+}
+
+fn command_output(program: &str, arguments: &[&str]) -> Option<String> {
+    Command::new(program)
+        .args(arguments)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+}
+
+fn vm_stat_used_mb(output: &str) -> Option<u64> {
+    let page_size = output
+        .split("page size of ")
+        .nth(1)?
+        .split_whitespace()
+        .next()?
+        .parse::<u64>()
+        .ok()?;
+    let pages = [
+        "Pages active",
+        "Pages inactive",
+        "Pages wired down",
+        "Pages occupied by compressor",
+    ]
+    .into_iter()
+    .map(|label| {
+        output
+            .lines()
+            .find_map(|line| line.trim().strip_prefix(label))
+            .and_then(|value| {
+                value
+                    .trim_start_matches(':')
+                    .trim()
+                    .trim_end_matches('.')
+                    .parse::<u64>()
+                    .ok()
+            })
+            .unwrap_or(0)
+    })
+    .sum::<u64>();
+    Some(pages.saturating_mul(page_size) / 1024 / 1024)
+}
+
+fn df_free_mb(output: &str) -> Option<u64> {
+    output
+        .lines()
+        .nth(1)?
+        .split_whitespace()
+        .nth(3)?
+        .parse::<u64>()
+        .ok()
+        .map(|kilobytes| kilobytes / 1024)
+}
+
+fn boot_uptime_hours(output: &str, now: std::time::SystemTime) -> Option<f64> {
+    let seconds = output
+        .split("sec = ")
+        .nth(1)?
+        .split_whitespace()
+        .next()?
+        .trim_end_matches(',')
+        .parse::<u64>()
+        .ok()?;
+    now.duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs()
+        .checked_sub(seconds)
+        .map(|elapsed| elapsed as f64 / 3600.0)
+}
+
+#[cfg(test)]
+mod diagnostics_tests {
+    use super::{boot_uptime_hours, df_free_mb, vm_stat_used_mb};
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn reads_vm_statistics_in_megabytes() {
+        let output = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages active: 100.\nPages inactive: 200.\nPages wired down: 50.\nPages occupied by compressor: 25.\n";
+        assert_eq!(vm_stat_used_mb(output), Some(5));
+    }
+
+    #[test]
+    fn reads_free_disk_space_from_df() {
+        assert_eq!(df_free_mb("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3 10000 2000 4096 33% /\n"), Some(4));
+    }
+
+    #[test]
+    fn reads_uptime_from_kernel_boot_time() {
+        let now = UNIX_EPOCH + Duration::from_secs(10_800);
+        assert_eq!(
+            boot_uptime_hours("{ sec = 3600, usec = 0 }", now),
+            Some(2.0)
+        );
+    }
+}
+
+#[tauri::command]
+fn run_shell_command(program: String, args: Vec<String>) -> Result<String, String> {
+    shell::run(program, args)
+}
+
+#[tauri::command]
+fn collect_diag_cmd() -> DiagInfo {
+    collect_diag()
+}
+
+#[tauri::command]
+fn get_release_readiness() -> release_readiness::ReleaseReadiness {
+    release_readiness::current()
+}
+
+#[tauri::command]
+async fn restore_auth_session(app: tauri::AppHandle) -> auth_session::AuthSessionStatus {
+    auth_session::restore(app).await
+}
+
+#[tauri::command]
+async fn firebase_sign_in_with_custom_token(
+    app: tauri::AppHandle,
+    token: String,
+) -> Result<auth_session::AuthSessionStatus, String> {
+    auth_session::sign_in_with_custom_token(app, token).await
+}
+
+#[tauri::command]
+fn get_last_scan(state: tauri::State<'_, AppState>) -> Option<ScanSnapshot> {
+    state
+        .last_scan
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+#[tauri::command]
+fn configured_scan_roots(app: &tauri::AppHandle) -> Vec<String> {
+    let settings_path = app
+        .path()
+        .app_config_dir()
+        .unwrap_or_default()
+        .join("settings.json");
+    let raw = fs::read_to_string(settings_path).unwrap_or_default();
+    let roots = parse_configured_scan_roots(&raw);
+    if roots.is_empty() {
+        default_scan_roots()
+    } else {
+        roots
+    }
+}
+
+fn parse_configured_scan_roots(raw: &str) -> Vec<String> {
+    serde_json::from_str::<serde_json::Value>(raw)
+        .ok()
+        .and_then(|json| json.get("customScanRoots")?.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|value| {
+            value
+                .as_str()
+                .map(str::trim)
+                .filter(|root| !root.is_empty())
+                .map(str::to_string)
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn get_scan_roots(app: tauri::AppHandle) -> Vec<String> {
+    configured_scan_roots(&app)
+}
+
+#[tauri::command]
+fn set_scan_roots(app: tauri::AppHandle, roots: Vec<String>) -> Result<(), String> {
+    let config_dir = app.path().app_config_dir().unwrap_or_default();
+    let settings_path = config_dir.join("settings.json");
+    let raw = fs::read_to_string(&settings_path).unwrap_or_default();
+    let mut json: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    json["customScanRoots"] =
+        serde_json::Value::Array(roots.into_iter().map(serde_json::Value::String).collect());
+    fs::write(
+        &settings_path,
+        serde_json::to_string_pretty(&json).unwrap_or_default(),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod scan_root_tests {
+    use super::parse_configured_scan_roots;
+
+    #[test]
+    fn reads_nonempty_persisted_scan_roots() {
+        assert_eq!(
+            parse_configured_scan_roots(r#"{"customScanRoots":[" Projects ","/tmp/work","  "]}"#),
+            vec!["Projects", "/tmp/work"]
+        );
+    }
+}
+
+#[cfg(test)]
+mod chat_history_tests {
+    use super::latest_user_message;
+    use serde_json::json;
+
+    #[test]
+    fn persists_only_the_latest_user_turn() {
+        let messages = vec![
+            json!({"role": "system", "content": "Be concise"}),
+            json!({"role": "user", "content": "First"}),
+            json!({"role": "assistant", "content": "Answer"}),
+            json!({"role": "user", "content": "Second"}),
+        ];
+
+        assert_eq!(latest_user_message(&messages).as_deref(), Some("Second"));
+    }
+}
+
+// --- Keychain commands ---
+#[tauri::command]
+fn kc_set(service: String, account: String, password: String) -> Result<(), String> {
+    keychain::set(&service, &account, &password)
+}
+
+#[tauri::command]
+fn kc_get(service: String, account: String) -> Result<Option<String>, String> {
+    keychain::get(&service, &account)
+}
+
+#[tauri::command]
+fn kc_del(service: String, account: String) -> Result<(), String> {
+    keychain::delete(&service, &account)
+}
+
+// --- Task commands ---
+#[tauri::command]
+fn list_tasks(
+    state: tauri::State<'_, AppState>,
+    filter: Option<String>,
+) -> Result<Vec<memory::Task>, String> {
+    state.memory.list_tasks(filter.as_deref())
+}
+
+#[tauri::command]
+fn create_task(
+    state: tauri::State<'_, AppState>,
+    title: String,
+    category: Option<String>,
+    priority: Option<String>,
+    due_date: Option<String>,
+    tags: Option<Vec<String>>,
+) -> Result<memory::Task, String> {
+    state.memory.create_task(
+        &title,
+        &category.unwrap_or_default(),
+        &priority.unwrap_or_else(|| "medium".into()),
+        due_date.as_deref(),
+        &tags.unwrap_or_default(),
+    )
+}
+
+#[tauri::command]
+fn toggle_task(state: tauri::State<'_, AppState>, id: String) -> Result<memory::Task, String> {
+    state.memory.toggle_task(&id)
+}
+
+#[tauri::command]
+fn update_task(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    title: Option<String>,
+    description: Option<String>,
+    category: Option<String>,
+    priority: Option<String>,
+    due_date: Option<String>,
+) -> Result<memory::Task, String> {
+    state.memory.update_task(
+        &id,
+        title.as_deref(),
+        description.as_deref(),
+        category.as_deref(),
+        priority.as_deref(),
+        due_date.as_deref(),
+        None,
+    )
+}
+
+#[tauri::command]
+fn delete_task(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    state.memory.delete_task(&id)
+}
+
+#[tauri::command]
+fn task_stats(state: tauri::State<'_, AppState>) -> Result<(usize, usize, usize), String> {
+    state.memory.task_stats()
+}
+
+#[tauri::command]
+fn get_proactive_briefing(
+    state: tauri::State<'_, AppState>,
+) -> Result<memory::ProactiveBriefing, String> {
+    state
+        .memory
+        .proactive_briefing(&chrono::Local::now().format("%Y-%m-%d").to_string())
+}
+
+// --- Goals ---
+#[tauri::command]
+fn list_goals(
+    state: tauri::State<'_, AppState>,
+    status_filter: Option<String>,
+) -> Result<Vec<memory::Goal>, String> {
+    state.memory.list_goals(status_filter.as_deref())
+}
+
+#[tauri::command]
+fn create_goal(
+    state: tauri::State<'_, AppState>,
+    title: String,
+    goal_type: Option<String>,
+    target: Option<f64>,
+    description: Option<String>,
+) -> Result<memory::Goal, String> {
+    state.memory.create_goal(
+        &title,
+        &goal_type.unwrap_or_else(|| "numeric".into()),
+        target.unwrap_or(1.0),
+        &description.unwrap_or_default(),
+    )
+}
+
+#[tauri::command]
+fn update_goal_progress(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    progress: f64,
+) -> Result<(), String> {
+    state.memory.update_goal_progress(&id, progress)
+}
+
+#[tauri::command]
+fn delete_goal(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    state.memory.delete_goal(&id)
+}
+
+#[tauri::command]
+fn run_dream_cycle(state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let brain = state.memory.brain();
+    // ponytail: calls gbrain's nightly cycle inline
+    // For scheduled/background runs, wire into AppState::open() with a timer
+    match brain.close_stale_open_loops(7) {
+        Ok(report) => Ok(format!(
+            "Dream cycle complete: closed {} stale loops",
+            report
+        )),
+        Err(e) => Err(format!("Dream cycle failed: {e}")),
+    }
+}
+
+#[tauri::command]
+fn list_rewind_sessions(state: tauri::State<'_, AppState>) -> Vec<RewindSession> {
+    rewind::list_sessions(&state.memory)
+}
+
+// --- STT ---
+fn recover_stt_start_failure(error: String, cleanup: impl FnOnce()) -> String {
+    cleanup();
+    error
+}
+
+#[cfg(test)]
+mod stt_start_tests {
+    use super::recover_stt_start_failure;
+
+    #[test]
+    fn failure_runs_capture_cleanup_and_preserves_the_error() {
+        let mut cleaned_up = false;
+        let error = recover_stt_start_failure("connection failed".into(), || cleaned_up = true);
+
+        assert!(cleaned_up);
+        assert_eq!(error, "connection failed");
+    }
+}
+
+#[tauri::command]
+fn stt_start(api_key: String, vad_gate: Option<bool>, app: tauri::AppHandle) -> Result<(), String> {
+    if api_key.trim().is_empty() {
+        return Err("Deepgram API key is required".into());
+    }
+    stt::set_vad_gate(vad_gate.unwrap_or(true));
+    stt::reserve_stream()?;
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = stt::start_reserved_streaming(&api_key, app.clone()).await {
+            let error = recover_stt_start_failure(error, capture::stop_capture);
+            let _ = app.emit("stt-error", error);
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn stt_push_audio(samples: Vec<f32>) -> Result<(), String> {
+    stt::push_mobile_audio(samples)
+}
+
+#[tauri::command]
+fn stt_transcript() -> String {
+    stt::current_transcript()
+}
+
+#[tauri::command]
+fn stt_stop() {
+    stt::stop_streaming();
+}
+
+#[tauri::command]
+fn listening_start(
+    api_key: String,
+    system_audio_capture_mode: Option<SystemAudioCaptureMode>,
+    vad_gate: Option<bool>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    listening::start(
+        api_key,
+        system_audio_capture_mode.unwrap_or_default(),
+        vad_gate.unwrap_or(true),
+        app,
+    )
+}
+
+#[tauri::command]
+fn listening_stop() {
+    listening::stop()
+}
+
+#[tauri::command]
+fn record_speech_profile(duration_secs: f64) -> Result<String, String> {
+    let path = speech_profile::record_audio(duration_secs)?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn upload_speech_profile(path: String) -> Result<String, String> {
+    let token = auth_session::current_token()
+        .ok_or_else(|| "Not signed in. Sign in to upload your speech profile.".to_string())?;
+    let url = speech_profile::upload_audio(std::path::PathBuf::from(&path), &token).await?;
+    Ok(url)
+}
+
+#[tauri::command]
+fn meeting_start(
+    api_key: String,
+    title: String,
+    system_audio_capture_mode: Option<SystemAudioCaptureMode>,
+    vad_gate: Option<bool>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    if api_key.trim().is_empty() {
+        return Err("Deepgram API key is required".into());
+    }
+    stt::set_vad_gate(vad_gate.unwrap_or(true));
+    if capture::is_recording() {
+        return Err("Microphone capture is already active".into());
+    }
+    capture::start_meeting_capture(system_audio_capture_mode.unwrap_or_default())?;
+    if let Err(error) = stt::reserve_stream() {
+        capture::stop_capture();
+        return Err(error);
+    }
+    let title = if title.trim().is_empty() {
+        meeting_detector::suggested_title().unwrap_or_else(|| "Meeting".to_string())
+    } else {
+        title
+    };
+    let observation_id = match rewind_core::start_meeting_observation(&title) {
+        Ok(observation_id) => observation_id,
+        Err(error) => {
+            stt::stop_streaming();
+            capture::stop_capture();
+            return Err(error);
+        }
+    };
+    if let Err(error) = stt::set_active_observation_id(observation_id) {
+        let _ = rewind_core::finish_transcription_observation(observation_id);
+        stt::stop_streaming();
+        capture::stop_capture();
+        return Err(error);
+    }
+    meeting::start(&title);
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = stt::start_reserved_streaming(&api_key, app.clone()).await {
+            meeting::stop();
+            capture::stop_capture();
+            let _ = app.emit("meeting-stopped", ());
+            let _ = app.emit("stt-error", error);
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn meeting_stop() {
+    meeting::stop();
+    stt::stop_streaming();
+    capture::stop_capture();
+}
+
+#[tauri::command]
+fn meeting_capture_frame(
+    title: String,
+    retention_days: Option<u32>,
+) -> Result<RewindCaptureResult, String> {
+    if !meeting::is_active() {
+        return Err("Start a meeting before capturing a meeting frame".into());
+    }
+    capture_rewind_frame(Some("Meeting".into()), None, Some(title), retention_days)
+}
+
+#[tauri::command]
+fn meeting_brief(state: tauri::State<'_, AppState>, title: String) -> Result<MeetingBrief, String> {
+    state.memory.meeting_brief(&title)
+}
+
+#[tauri::command]
+fn create_active_meeting_record(kind: String, text: String) -> Result<i64, String> {
+    if !meeting::is_active() {
+        return Err("Start a meeting before adding meeting notes".to_string());
+    }
+    let observation_id =
+        stt::active_observation_id().ok_or_else(|| "Meeting storage is unavailable".to_string())?;
+    create_meeting_record(observation_id, &kind, &text)
+}
+
+#[tauri::command]
+fn create_active_meeting_action(text: String) -> Result<i64, String> {
+    if !meeting::is_active() {
+        return Err("Start a meeting before adding meeting actions".to_string());
+    }
+    let observation_id =
+        stt::active_observation_id().ok_or_else(|| "Meeting storage is unavailable".to_string())?;
+    create_action_item(rewind_core::ActionItem {
+        id: None,
+        observation_id: Some(observation_id),
+        text,
+        completed: false,
+        priority: None,
+        source: Some("meeting".to_string()),
+        created_at: String::new(),
+    })
+}
+
+// --- Gmail ---
+#[tauri::command]
+async fn gmail_sync(
+    state: tauri::State<'_, AppState>,
+    access_token: String,
+    max_results: Option<u64>,
+) -> Result<usize, String> {
+    gmail::sync_emails(&access_token, &state.memory, max_results.unwrap_or(20)).await
+}
+
+#[tauri::command]
+fn record_rewind_session(
+    state: tauri::State<'_, AppState>,
+    title: String,
+    app_name: String,
+) -> Result<String, String> {
+    rewind::record_session(&state.memory, &title, &app_name)
+}
+
+#[tauri::command]
+fn start_oauth(state: tauri::State<'_, AppState>, provider: String) -> Result<String, String> {
+    start_provider_oauth(state.oauth.clone(), &provider)
+}
+
+#[tauri::command]
+fn submit_oauth_code(
+    state: tauri::State<'_, AppState>,
+    provider: String,
+    code: String,
+) -> Result<String, String> {
+    let st = submit_manual_oauth_code(&state.oauth, &provider, &code)?;
+    Ok(match st {
+        OAuthState::Connected => "connected".into(),
+        OAuthState::Pending => "pending".into(),
+        OAuthState::Failed => "failed".into(),
+        OAuthState::Idle => "idle".into(),
+    })
+}
+
+#[tauri::command]
+fn connect_anthropic_setup_token(
+    state: tauri::State<'_, AppState>,
+    token: String,
+) -> Result<String, String> {
+    let st = connect_anthropic_token(&state.oauth, &token)?;
+    Ok(match st {
+        OAuthState::Connected => "connected".into(),
+        OAuthState::Pending => "pending".into(),
+        OAuthState::Failed => "failed".into(),
+        OAuthState::Idle => "idle".into(),
+    })
+}
+
+#[tauri::command]
+fn get_oauth_error(state: tauri::State<'_, AppState>, provider: String) -> Option<String> {
+    state.oauth.error(&provider)
+}
+
+#[tauri::command]
+fn oauth_has_tokens(state: tauri::State<'_, AppState>, provider: String) -> bool {
+    get_tokens(&state.oauth, &provider).is_some()
+}
+
+#[tauri::command]
+fn get_oauth_status(
+    state: tauri::State<'_, AppState>,
+) -> std::collections::HashMap<String, OAuthState> {
+    state.oauth.all()
+}
+
+#[tauri::command]
+fn poll_oauth(state: tauri::State<'_, AppState>, provider: String) -> OAuthState {
+    state.oauth.get(&provider)
+}
+
+#[tauri::command]
+fn mark_oauth_connected(state: tauri::State<'_, AppState>, provider: String) -> OAuthState {
+    let cur = state.oauth.get(&provider);
+    if cur == OAuthState::Connected {
+        return cur;
+    }
+    if get_tokens(&state.oauth, &provider).is_some() {
+        state.oauth.set(&provider, OAuthState::Connected);
+        return OAuthState::Connected;
+    }
+    if state
+        .oauth
+        .codes
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains_key(&provider)
+    {
+        // code without successful exchange still pending
+        return cur;
+    }
+    cur
+}
+
+#[tauri::command]
+fn get_chat_threads(state: tauri::State<'_, AppState>) -> Result<Vec<memory::ChatThread>, String> {
+    state.memory.list_chat_threads()
+}
+
+#[tauri::command]
+fn create_chat_thread(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    title: String,
+) -> Result<(), String> {
+    state.memory.create_chat_thread(&id, &title)
+}
+
+// --- Chat Drafts ---
+#[tauri::command]
+fn save_chat_draft(
+    state: tauri::State<'_, AppState>,
+    thread_id: String,
+    text: String,
+) -> Result<(), String> {
+    state.memory.save_draft(&thread_id, &text)
+}
+
+#[tauri::command]
+fn load_chat_draft(
+    state: tauri::State<'_, AppState>,
+    thread_id: String,
+) -> Result<Option<String>, String> {
+    state.memory.load_draft(&thread_id)
+}
+
+#[tauri::command]
+fn list_chat_drafts(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<(String, String, String)>, String> {
+    state.memory.list_drafts()
+}
+
+#[tauri::command]
+fn delete_chat_draft(state: tauri::State<'_, AppState>, thread_id: String) -> Result<(), String> {
+    state.memory.delete_draft(&thread_id)
+}
+
+#[tauri::command]
+fn get_memory_graph(state: tauri::State<'_, AppState>) -> (Vec<MemoryNode>, Vec<MemoryEdge>) {
+    state.memory.graph().unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_memory_path() -> String {
+    MemoryDb::path_display()
+}
+
+#[tauri::command]
+fn list_conversations(
+    state: tauri::State<'_, AppState>,
+    limit: Option<usize>,
+) -> Vec<Conversation> {
+    state
+        .memory
+        .list_conversations(limit.unwrap_or(50))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_conversation(state: tauri::State<'_, AppState>, id: String) -> Option<Conversation> {
+    state.memory.get_conversation(&id).ok().flatten()
+}
+
+#[tauri::command]
+fn get_conversation_segments(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Vec<ConversationSegment> {
+    state
+        .memory
+        .get_conversation_segments(&id)
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn finalize_conversation(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    title: String,
+) -> Result<(), String> {
+    state.memory.finalize_conversation(&id, &title)
+}
+
+#[tauri::command]
+fn delete_conversation(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    state.memory.delete_conversation(&id)
+}
+
+#[tauri::command]
+fn start_new_conversation(
+    state: tauri::State<'_, AppState>,
+    source: Option<String>,
+) -> Result<Conversation, String> {
+    let id = format!(
+        "conv-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+    let now = chrono::Utc::now().to_rfc3339();
+    let title = "New conversation";
+    let src = source.unwrap_or_else(|| "capture".to_string());
+    state.memory.insert_conversation(&id, title, &now, &src)?;
+    Ok(Conversation {
+        id,
+        title: title.to_string(),
+        started_at: now,
+        ended_at: None,
+        duration_secs: 0,
+        speaker_count: 1,
+        status: "recording".into(),
+        source: src,
+    })
+}
+
+#[tauri::command]
+fn delete_insight(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    state.memory.delete_insight(&id)
+}
+
+#[tauri::command]
+fn clear_all_insights(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    state.memory.clear_insights()
+}
+
+#[tauri::command]
+fn insight_stats(state: tauri::State<'_, AppState>) -> (usize, usize) {
+    state.memory.insight_stats().unwrap_or((0, 0))
+}
+
+// --- Live Notes ---
+
+#[tauri::command]
+fn list_live_notes(state: tauri::State<'_, AppState>, limit: Option<usize>) -> Vec<LiveNote> {
+    live_notes::list_notes(&state.memory, limit.unwrap_or(100))
+}
+
+#[tauri::command]
+async fn create_live_note(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    text: String,
+    source: Option<String>,
+) -> Result<LiveNote, String> {
+    let source = source.unwrap_or_else(|| "manual".into());
+    let note = live_notes::create_note(&state.memory, &text, &source)?;
+    let model_enabled = ai_consent_granted(&app);
+    run_proactive_assistants(&state.memory, &note.text, &source, model_enabled).await;
+    Ok(note)
+}
+
+#[tauri::command]
+async fn run_proactive(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    assistant: String,
+    text: Option<String>,
+    source: Option<String>,
+) -> Result<Option<String>, String> {
+    run_proactive_assistant(
+        &state.memory,
+        &assistant,
+        text.as_deref(),
+        &source.unwrap_or_else(|| "manual".into()),
+        ai_consent_granted(&app),
+    )
+    .await
+}
+
+#[tauri::command]
+fn delete_live_note(state: tauri::State<'_, AppState>, id: i64) -> Result<(), String> {
+    live_notes::delete_note(&state.memory, id)
+}
+
+#[tauri::command]
+fn search_live_notes(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Vec<LiveNote> {
+    live_notes::search_notes(&state.memory, &query, limit.unwrap_or(50))
+}
+
+#[cfg(desktop)]
+fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
+    let tray_menu = Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, "show", "Show Main App", true, None::<&str>)?,
+            &MenuItem::with_id(app, "notch", "Toggle Notch Mode", true, None::<&str>)?,
+            &MenuItem::with_id(app, "listening", "Toggle Listening", true, None::<&str>)?,
+            &MenuItem::with_id(app, "capture", "Toggle Capture", true, None::<&str>)?,
+            &MenuItem::with_id(app, "quit", "Quit Omi", true, None::<&str>)?,
+        ],
+    )?;
+
+    let _tray = TrayIconBuilder::new()
+        .icon(
+            app.default_window_icon()
+                .cloned()
+                .unwrap_or_else(|| tauri::image::Image::new(&[], 1, 1)),
+        )
+        .menu(&tray_menu)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    w.show().ok();
+                    w.set_focus().ok();
+                }
+            }
+            "notch" => {
+                if let (Some(main_w), Some(notch_w)) = (
+                    app.get_webview_window("main"),
+                    app.get_webview_window("notch"),
+                ) {
+                    if notch_w.is_visible().unwrap_or(false) {
+                        notch_w.hide().ok();
+                        main_w.show().ok();
+                    } else {
+                        let _ = set_notch_expanded(app.clone(), false);
+                        main_w.hide().ok();
+                        notch_w.show().ok();
+                        let _ = notch_w.set_always_on_top(true);
+                    }
+                }
+            }
+            "listening" | "capture" => {
+                // Capture/listening settings live in menubar (not main Settings).
+                // State toggled by frontend when tray events are bridged.
+            }
+            "quit" => {
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .build(app)?;
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn web_search(query: String) -> Result<Vec<web_search::SearchResult>, String> {
+    web_search::search(query).await
+}
+
+#[tauri::command]
+async fn chat_completion(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    thread_id: String,
+    messages: Vec<serde_json::Value>,
+    model: String,
+    api_key: String,
+    endpoint: Option<String>,
+    stream: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let msgs: Vec<backend_bridge::ChatMsg> = messages
+        .iter()
+        .filter_map(|m| {
+            Some(backend_bridge::ChatMsg {
+                role: m.get("role")?.as_str()?.to_string(),
+                text: m
+                    .get("content")
+                    .or_else(|| m.get("text"))?
+                    .as_str()?
+                    .to_string(),
+            })
+        })
+        .collect();
+
+    let latest_user_message = latest_user_message(&messages);
+    let api_key = if api_key.trim().is_empty()
+        && endpoint
+            .as_deref()
+            .is_some_and(|url| url.contains("api.x.ai"))
+    {
+        get_tokens(&state.oauth, "grok")
+            .map(|tokens| tokens.access_token)
+            .ok_or("Grok sign-in expired. Connect it again in Settings → Providers.")?
+    } else {
+        api_key
+    };
+
+    let use_stream = stream.unwrap_or(false);
+    if use_stream {
+        return chat_completion_stream(
+            app,
+            state,
+            thread_id,
+            latest_user_message,
+            msgs,
+            model,
+            api_key,
+            endpoint,
+        )
+        .await;
+    }
+
+    let req = backend_bridge::ChatRequest {
+        messages: msgs,
+        model: model.clone(),
+        api_key,
+        endpoint,
+    };
+
+    let resp = backend_bridge::chat_completion(req).await?;
+
+    if let Some(text) = latest_user_message {
+        let _ = state.memory.append_chat(
+            &thread_id,
+            &crate::memory::ChatMessage {
+                sender: "user".into(),
+                text,
+                timestamp: String::new(),
+            },
+        );
+    }
+
+    // Persist assistant response to SQLite
+    let _ = state.memory.append_chat(
+        &thread_id,
+        &crate::memory::ChatMessage {
+            sender: "assistant".into(),
+            text: resp.content.clone(),
+            timestamp: String::new(),
+        },
+    );
+
+    Ok(serde_json::json!({
+        "content": resp.content,
+        "model": resp.model,
+    }))
+}
+
+fn latest_user_message(messages: &[serde_json::Value]) -> Option<String> {
+    messages.iter().rev().find_map(|message| {
+        (message.get("role").and_then(|role| role.as_str()) == Some("user"))
+            .then(|| {
+                message
+                    .get("content")
+                    .or_else(|| message.get("text"))
+                    .and_then(|text| text.as_str())
+            })
+            .flatten()
+            .map(str::to_string)
+    })
+}
+
+/// Streaming chat completion via SSE.
+/// Reads the stream and emits events to the frontend.
+async fn chat_completion_stream(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    thread_id: String,
+    latest_user_message: Option<String>,
+    messages: Vec<backend_bridge::ChatMsg>,
+    model: String,
+    api_key: String,
+    endpoint: Option<String>,
+) -> Result<serde_json::Value, String> {
+    use futures_util::StreamExt;
+    use tauri::Emitter;
+
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(300))
+        .build()
+        .map_err(|error| format!("stream client: {error}"))?;
+    let ep = endpoint.unwrap_or_else(|| "https://api.openai.com/v1".into());
+    let gemini = backend_bridge::is_gemini_endpoint(Some(&ep));
+    let url = if gemini {
+        backend_bridge::gemini_url(&ep, &model, true)
+    } else {
+        format!("{ep}/chat/completions")
+    };
+    let resp = if gemini {
+        client
+            .post(&url)
+            .header("x-goog-api-key", &api_key)
+            .header("Content-Type", "application/json")
+            .json(&backend_bridge::gemini_body(&messages))
+            .send()
+            .await
+    } else {
+        client
+            .post(&url)
+            .header("Authorization", format!("Bearer {api_key}"))
+            .header("Content-Type", "application/json")
+            .json(&serde_json::json!({
+                "model": model,
+                "messages": messages.iter().map(|m| serde_json::json!({
+                    "role": m.role,
+                    "content": m.text,
+                })).collect::<Vec<_>>(),
+                "stream": true,
+                "max_tokens": 4096,
+            }))
+            .send()
+            .await
+    }
+    .map_err(|e| format!("stream req: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!(
+            "stream request failed with status {}",
+            resp.status()
+        ));
+    }
+
+    if let Some(text) = latest_user_message {
+        let _ = state.memory.append_chat(
+            &thread_id,
+            &crate::memory::ChatMessage {
+                sender: "user".into(),
+                text,
+                timestamp: String::new(),
+            },
+        );
+    }
+
+    let mut full_content = String::new();
+    let mut stream = resp.bytes_stream();
+    let mut decoder = backend_bridge::SseDecoder::default();
+
+    let mut stalled = false;
+    while let Some(chunk_result) =
+        match tokio::time::timeout(std::time::Duration::from_secs(45), stream.next()).await {
+            Ok(chunk) => chunk,
+            Err(_) => {
+                stalled = true;
+                None
+            }
+        }
+    {
+        let chunk = chunk_result.map_err(|e| format!("stream chunk: {e}"))?;
+        for data in decoder.push(&chunk)? {
+            if let Some(delta) = backend_bridge::stream_delta(&data) {
+                full_content.push_str(&delta);
+                let _ = app.emit(
+                    "chat-stream",
+                    serde_json::json!({
+                        "thread_id": thread_id,
+                        "delta": delta,
+                        "content": full_content,
+                    }),
+                );
+            }
+        }
+        if decoder.is_complete() {
+            break;
+        }
+    }
+
+    let complete = gemini || decoder.is_complete();
+    let final_content = full_content;
+    if !final_content.is_empty() {
+        let _ = state.memory.append_chat(
+            &thread_id,
+            &crate::memory::ChatMessage {
+                sender: "assistant".into(),
+                text: final_content.clone(),
+                timestamp: String::new(),
+            },
+        );
+    }
+
+    let _ = app.emit(
+        "chat-stream",
+        serde_json::json!({
+            "thread_id": thread_id,
+            "delta": "",
+            "content": final_content,
+            "done": true,
+            "interrupted": stalled || !complete,
+        }),
+    );
+
+    Ok(serde_json::json!({
+        "content": final_content,
+        "model": model,
+        "interrupted": stalled || !complete,
+    }))
+}
+
+#[tauri::command]
+fn check_screen_permission() -> bool {
+    capture::check_screen_permission()
+}
+
+#[tauri::command]
+fn request_screen_permission() -> bool {
+    capture::request_screen_permission()
+}
+
+#[tauri::command]
+fn get_audio_level() -> f32 {
+    capture::get_audio_level()
+}
+
+#[tauri::command]
+fn get_capture_status() -> capture::CaptureStatus {
+    capture::get_capture_status()
+}
+
+#[tauri::command]
+fn start_capture() -> Result<(), String> {
+    capture::start_capture()
+}
+
+// --- Focus ---
+#[tauri::command]
+fn list_focus_sessions(
+    state: tauri::State<'_, AppState>,
+    limit: Option<usize>,
+) -> Vec<FocusSession> {
+    state
+        .memory
+        .list_focus_sessions(limit.unwrap_or(50))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn start_focus_session(
+    state: tauri::State<'_, AppState>,
+    name: String,
+    app_tracked: Vec<String>,
+) -> Result<FocusSession, String> {
+    state.memory.start_focus_session(&name, &app_tracked)
+}
+
+#[tauri::command]
+fn end_focus_session(state: tauri::State<'_, AppState>, id: i64) -> Result<FocusSession, String> {
+    state.memory.end_focus_session(id)
+}
+
+#[tauri::command]
+fn get_focus_stats(state: tauri::State<'_, AppState>) -> (i64, f64) {
+    state.memory.get_focus_stats().unwrap_or((0, 0.0))
+}
+
+// --- Insights ---
+#[tauri::command]
+fn list_insights(
+    state: tauri::State<'_, AppState>,
+    show_dismissed: Option<bool>,
+    limit: Option<usize>,
+) -> Vec<StoredInsight> {
+    state
+        .memory
+        .list_insights(show_dismissed.unwrap_or(false), limit.unwrap_or(50))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn generate_insight(
+    state: tauri::State<'_, AppState>,
+    text: String,
+    category: String,
+    source_app: String,
+    confidence: f64,
+) -> Result<StoredInsight, String> {
+    state
+        .memory
+        .generate_insight(&text, None, None, &category, &source_app, confidence)
+}
+
+#[tauri::command]
+fn analyze_insights(state: tauri::State<'_, AppState>) -> Result<usize, String> {
+    insight_engine::generate_and_store(&state.memory)
+}
+
+#[tauri::command]
+fn dismiss_insight(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    state.memory.dismiss_insight(&id)
+}
+
+#[tauri::command]
+fn mark_insight_read(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    state.memory.mark_insight_read(&id)
+}
+
+#[tauri::command]
+fn mark_all_insights_read(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    state.memory.mark_all_insights_read()
+}
+
+// --- Export ---
+#[tauri::command]
+fn export_conversations_json(
+    state: tauri::State<'_, AppState>,
+    ids: Option<Vec<String>>,
+    destination: Option<String>,
+) -> Result<(String, u64), String> {
+    export::export_conversations_json(&state.memory, ids, destination.as_deref())
+}
+
+#[tauri::command]
+fn export_conversations_markdown(
+    state: tauri::State<'_, AppState>,
+    destination: Option<String>,
+) -> Result<(String, u64), String> {
+    export::export_conversations_markdown(&state.memory, destination.as_deref())
+}
+
+#[tauri::command]
+fn export_memory_graph_json(
+    state: tauri::State<'_, AppState>,
+    destination: Option<String>,
+) -> Result<(String, u64), String> {
+    export::export_memory_graph_json(&state.memory, destination.as_deref())
+}
+
+#[tauri::command]
+fn export_insights_csv(
+    state: tauri::State<'_, AppState>,
+    destination: Option<String>,
+) -> Result<(String, u64), String> {
+    export::export_insights_csv(&state.memory, destination.as_deref())
+}
+
+/// Unified export: screenshot (macOS webview capture) or delegating to existing format exporters.
+#[tauri::command]
+fn export_view(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    format: String,
+) -> Result<String, String> {
+    match format.as_str() {
+        "screenshot" => {
+            #[cfg(target_os = "macos")]
+            {
+                let window = app
+                    .get_webview_window("main")
+                    .ok_or("Main window not found")?;
+                let position = window.outer_position().map_err(|e| e.to_string())?;
+                let size = window.outer_size().map_err(|e| e.to_string())?;
+                let rect = format!(
+                    "{},{},{},{}",
+                    position.x, position.y, size.width, size.height
+                );
+                let home = std::env::var_os("HOME")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_default();
+                let downloads = home.join("Downloads");
+                let ts = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+                let path = downloads.join(format!("omi-screenshot-{}.png", ts));
+                let output = path.to_string_lossy().to_string();
+                std::process::Command::new("screencapture")
+                    .args(["-R", &rect, "-x", &output])
+                    .output()
+                    .map_err(|e| format!("screencapture failed: {}", e))?;
+                Ok(format!("Screenshot saved to {}", output))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                Ok("Screenshot export uses the native share dialog".into())
+            }
+        }
+        "json" | "markdown" | "csv" => {
+            let (path, size) = export::export_view(&format, &state.memory)?;
+            Ok(format!(
+                "Exported {:.1} KB to {}",
+                size as f64 / 1024.0,
+                path
+            ))
+        }
+        _ => Err(format!("Unknown export format: {}", format)),
+    }
+}
+
+#[tauri::command]
+fn stop_capture() {
+    capture::stop_capture()
+}
+
+#[tauri::command]
+fn is_recording() -> bool {
+    capture::is_recording()
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+struct ConnectorImportResult {
+    source_count: usize,
+    memory_count: usize,
+    message: String,
+}
+
+#[derive(serde::Serialize, Clone, Debug)]
+struct AgentConnectorStatus {
+    pi: bool,
+    openclaw_plugin: bool,
+    hermes_plugin: bool,
+    rs_gbrain: bool,
+    message: String,
+}
+
+fn home_path(parts: &[&str]) -> std::path::PathBuf {
+    let mut p = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| ".".into());
+    for part in parts {
+        p.push(part);
+    }
+    p
+}
+
+fn command_exists(name: &str) -> bool {
+    Command::new("/usr/bin/env")
+        .arg("which")
+        .arg(name)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+fn get_agent_connector_status() -> AgentConnectorStatus {
+    let openclaw_plugin = home_path(&[".openclaw", "plugins", "rs_gbrain", "SKILL.md"]).exists()
+        || home_path(&[".openclaw", "skills", "rs_gbrain", "SKILL.md"]).exists();
+    let hermes_plugin = home_path(&[".hermes", "plugins", "rs_gbrain", "plugin.json"]).exists();
+    let pi = command_exists("pi");
+    let rs_gbrain = command_exists("rs_gbrain");
+    let message = format!(
+        "pi={} openclaw={} hermes={} rs_gbrain={}",
+        pi, openclaw_plugin, hermes_plugin, rs_gbrain
+    );
+    AgentConnectorStatus {
+        pi,
+        openclaw_plugin,
+        hermes_plugin,
+        rs_gbrain,
+        message,
+    }
+}
+
+#[tauri::command]
+fn connect_agent_connector(kind: String) -> Result<AgentConnectorStatus, String> {
+    match kind.as_str() {
+        "pi" => connect_pi_extension()?,
+        "openclaw" => connect_openclaw_plugin()?,
+        "hermes" => connect_hermes_plugin()?,
+        "all" => {
+            let _ = connect_pi_extension();
+            connect_openclaw_plugin()?;
+            connect_hermes_plugin()?;
+        }
+        _ => return Err("connector kind must be pi, openclaw, hermes, or all".into()),
+    }
+    Ok(get_agent_connector_status())
+}
+
+fn rs_gbrain_root() -> Option<std::path::PathBuf> {
+    // Check env var first, then common locations
+    if let Ok(path) = std::env::var("RS_GBAIN_PATH") {
+        let p = std::path::PathBuf::from(path);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    let candidates = [
+        home.join("projects/rs_gbrain"),
+        home.join("src/rs_gbrain"),
+        home.join("code/rs_gbrain"),
+        home.join("rs_gbrain"),
+        std::path::PathBuf::from("../rs_gbrain"),
+    ];
+    candidates.iter().find(|p| p.exists()).cloned()
+}
+
+fn connect_pi_extension() -> Result<(), String> {
+    if !command_exists("pi") {
+        return Err("pi CLI not found on PATH".into());
+    }
+    let Some(root) = rs_gbrain_root() else {
+        return Err("rs_gbrain checkout not found".into());
+    };
+    // Use the Pi thing: install the OpenClaw-readable rs_gbrain skill/extension source.
+    let source = root.join("plugins/openclaw");
+    let out = Command::new("pi")
+        .arg("install")
+        .arg(&source)
+        .output()
+        .map_err(|e| format!("pi install failed: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(())
+}
+
+fn connect_openclaw_plugin() -> Result<(), String> {
+    let Some(root) = rs_gbrain_root() else {
+        return Err("rs_gbrain checkout not found".into());
+    };
+    let src = root.join("plugins/openclaw/SKILL.md");
+    let dest_dir = home_path(&[".openclaw", "plugins", "rs_gbrain"]);
+    fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
+    fs::copy(&src, dest_dir.join("SKILL.md")).map_err(|e| format!("copy OpenClaw plugin: {e}"))?;
+    Ok(())
+}
+
+fn connect_hermes_plugin() -> Result<(), String> {
+    let Some(root) = rs_gbrain_root() else {
+        return Err("rs_gbrain checkout not found".into());
+    };
+    let src = root.join("plugins/hermes/plugin.json");
+    let dest_dir = home_path(&[".hermes", "plugins", "rs_gbrain"]);
+    fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
+    fs::copy(&src, dest_dir.join("plugin.json")).map_err(|e| format!("copy Hermes plugin: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn omi_api_get(
+    endpoint: String,
+    auth_token: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let base =
+        std::env::var("OMI_PYTHON_API_URL").unwrap_or_else(|_| "https://api.omi.me/".to_string());
+    let base = if base.ends_with('/') {
+        base
+    } else {
+        format!("{base}/")
+    };
+    let endpoint = endpoint.trim_start_matches('/');
+    let url = format!("{base}{endpoint}");
+    let client = reqwest::Client::new();
+    let mut req = client
+        .get(url)
+        .header("Content-Type", "application/json")
+        .header("X-App-Platform", "macos")
+        .header("X-App-Version", env!("CARGO_PKG_VERSION"));
+    if let Some(token) = auth_token.filter(|t| !t.trim().is_empty()) {
+        req = req.bearer_auth(token);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let status = resp.status();
+    let body = resp.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!(
+            "Omi API {status}: {}",
+            body.chars().take(240).collect::<String>()
+        ));
+    }
+    serde_json::from_str(&body).map_err(|e| format!("decode API response: {e}"))
+}
+
+#[derive(serde::Deserialize)]
+struct CustomerPortalSession {
+    url: String,
+}
+
+fn customer_portal_url(response: CustomerPortalSession) -> Result<String, String> {
+    let url =
+        reqwest::Url::parse(&response.url).map_err(|_| "Invalid billing portal URL".to_string())?;
+    if url.scheme() != "https" || url.host_str().is_none() {
+        return Err("Invalid billing portal URL".to_string());
+    }
+    Ok(url.into())
+}
+
+#[tauri::command]
+async fn create_customer_portal_session(auth_token: String) -> Result<String, String> {
+    let auth_token = auth_token.trim();
+    if auth_token.is_empty() {
+        return Err("Connect your cloud account to manage billing".to_string());
+    }
+    let base =
+        std::env::var("OMI_PYTHON_API_URL").unwrap_or_else(|_| "https://api.omi.me/".to_string());
+    let url = format!("{}/v1/payments/customer-portal", base.trim_end_matches('/'));
+    let response = reqwest::Client::new()
+        .post(url)
+        .bearer_auth(auth_token)
+        .header("X-App-Platform", "macos")
+        .header("X-App-Version", env!("CARGO_PKG_VERSION"))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    let body = response.text().await.map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        return Err(format!(
+            "Omi API {status}: {}",
+            body.chars().take(240).collect::<String>()
+        ));
+    }
+    let session =
+        serde_json::from_str(&body).map_err(|error| format!("decode billing portal: {error}"))?;
+    customer_portal_url(session)
+}
+
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+struct CrispOperatorMessage {
+    text: String,
+    timestamp: u64,
+    from: String,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+struct CrispUnreadResponse {
+    unread_count: usize,
+    messages: Vec<CrispOperatorMessage>,
+}
+
+fn crisp_unread_url(since: Option<u64>) -> Result<reqwest::Url, String> {
+    let base = std::env::var("OMI_DESKTOP_API_URL")
+        .unwrap_or_else(|_| "https://desktop-api.omi.me".to_string());
+    let mut url = reqwest::Url::parse(&format!("{}/v1/crisp/unread", base.trim_end_matches('/')))
+        .map_err(|_| "Invalid desktop API URL".to_string())?;
+    if let Some(since) = since.filter(|since| *since > 0) {
+        url.query_pairs_mut()
+            .append_pair("since", &since.to_string());
+    }
+    Ok(url)
+}
+
+#[tauri::command]
+async fn get_crisp_unread(
+    auth_token: String,
+    since: Option<u64>,
+) -> Result<CrispUnreadResponse, String> {
+    if auth_session::validate_token(auth_token.trim()).phase
+        != auth_session::AuthSessionPhase::Authenticated
+    {
+        return Err("Crisp support requires a current Firebase session".into());
+    }
+    let response = reqwest::Client::new()
+        .get(crisp_unread_url(since)?)
+        .bearer_auth(auth_token.trim())
+        .send()
+        .await
+        .map_err(|_| "Could not reach support messages".to_string())?;
+    match response.status().as_u16() {
+        200 => response
+            .json()
+            .await
+            .map_err(|_| "Invalid support message response".to_string()),
+        401 => Err("Crisp support session expired; sign in again".into()),
+        503 => Ok(CrispUnreadResponse {
+            unread_count: 0,
+            messages: Vec::new(),
+        }),
+        _ => Err("Could not load support messages".into()),
+    }
+}
+
+#[cfg(test)]
+mod billing_tests {
+    use super::{customer_portal_url, CustomerPortalSession};
+
+    #[test]
+    fn accepts_a_secure_customer_portal_url() {
+        assert_eq!(
+            customer_portal_url(CustomerPortalSession {
+                url: "https://billing.stripe.com/session".to_string(),
+            }),
+            Ok("https://billing.stripe.com/session".to_string())
+        );
+    }
+
+    #[test]
+    fn rejects_a_non_https_customer_portal_url() {
+        assert!(customer_portal_url(CustomerPortalSession {
+            url: "http://billing.stripe.com/session".to_string(),
+        })
+        .is_err());
+    }
+}
+
+#[cfg(test)]
+mod crisp_tests {
+    use super::crisp_unread_url;
+
+    #[test]
+    fn builds_an_optional_since_query() {
+        assert_eq!(
+            crisp_unread_url(Some(42)).unwrap().as_str(),
+            "https://desktop-api.omi.me/v1/crisp/unread?since=42"
+        );
+        assert_eq!(
+            crisp_unread_url(None).unwrap().as_str(),
+            "https://desktop-api.omi.me/v1/crisp/unread"
+        );
+    }
+}
+
+#[tauri::command]
+async fn get_cloud_sync_job_status(
+    job_id: String,
+    auth_token: String,
+) -> Result<cloud_sync::SyncJobStatus, String> {
+    cloud_sync::get_sync_job_status(&job_id, &auth_token).await
+}
+
+#[tauri::command]
+fn stage_local_wal_audio(
+    file_path: String,
+    conversation_id: Option<String>,
+) -> Result<cloud_sync::WalEntry, String> {
+    cloud_sync::stage_local_audio_file(file_path, conversation_id)
+}
+
+#[tauri::command]
+fn list_local_wal_entries() -> Result<Vec<cloud_sync::WalEntry>, String> {
+    cloud_sync::list_wal_entries()
+}
+
+#[tauri::command]
+async fn sync_local_wal(app: tauri::AppHandle) -> Result<Vec<cloud_sync::WalEntry>, String> {
+    cloud_sync::sync_staged_wal(app).await
+}
+
+#[tauri::command]
+async fn reconcile_local_wal(app: tauri::AppHandle) -> Result<Vec<cloud_sync::WalEntry>, String> {
+    cloud_sync::reconcile_staged_wal(app).await
+}
+
+#[tauri::command]
+async fn firestore_get(
+    path: String,
+    project_id: Option<String>,
+    auth_token: Option<String>,
+    enabled: bool,
+) -> Result<serde_json::Value, String> {
+    firestore::get(&path, project_id, auth_token, enabled).await
+}
+
+#[tauri::command]
+async fn firestore_create(
+    path: String,
+    data: serde_json::Value,
+    project_id: Option<String>,
+    auth_token: Option<String>,
+    enabled: bool,
+) -> Result<serde_json::Value, String> {
+    firestore::create(&path, data, project_id, auth_token, enabled).await
+}
+
+#[tauri::command]
+async fn firestore_update(
+    path: String,
+    data: serde_json::Value,
+    project_id: Option<String>,
+    auth_token: Option<String>,
+    enabled: bool,
+) -> Result<serde_json::Value, String> {
+    firestore::update(&path, data, project_id, auth_token, enabled).await
+}
+
+#[tauri::command]
+async fn firestore_delete(
+    path: String,
+    project_id: Option<String>,
+    auth_token: Option<String>,
+    enabled: bool,
+) -> Result<(), String> {
+    firestore::delete(&path, project_id, auth_token, enabled).await
+}
+
+#[tauri::command]
+async fn get_backend_conversations(
+    state: tauri::State<'_, AppState>,
+    auth_token: Option<String>,
+    limit: Option<u32>,
+) -> Result<serde_json::Value, String> {
+    let base =
+        std::env::var("OMI_PYTHON_API_URL").unwrap_or_else(|_| "https://api.omi.me/".to_string());
+    let base = if base.ends_with('/') {
+        base
+    } else {
+        format!("{base}/")
+    };
+    let url = format!(
+        "{}v1/conversations?limit={}&offset=0",
+        base,
+        limit.unwrap_or(50)
+    );
+    let client = reqwest::Client::new();
+    let mut req = client
+        .get(url)
+        .header("Content-Type", "application/json")
+        .header("X-App-Platform", "macos")
+        .header("X-App-Version", env!("CARGO_PKG_VERSION"));
+    if let Some(token) = auth_token.filter(|t| !t.trim().is_empty()) {
+        req = req.bearer_auth(token);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let status = resp.status();
+    let body = resp.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!(
+            "Omi API {status}: {}",
+            body.chars().take(240).collect::<String>()
+        ));
+    }
+    let response = serde_json::from_str(&body).map_err(|e| format!("decode conversations: {e}"))?;
+    if !memory::sync::recognizes_backend_response(&response) {
+        return Ok(response);
+    }
+    let local = state
+        .memory
+        .list_conversations(limit.unwrap_or(50) as usize)?;
+    let conn = state.memory.conn()?;
+    memory::sync::reconcile_backend_response(
+        &conn,
+        response,
+        &local,
+        chrono::Utc::now().timestamp_millis(),
+    )
+}
+
+#[tauri::command]
+fn import_memory_log(
+    state: tauri::State<'_, AppState>,
+    source: String,
+    raw_text: String,
+) -> Result<ConnectorImportResult, String> {
+    let memories = extract_memory_lines(&raw_text);
+    if memories.is_empty() {
+        return Err("No durable memory lines found. Paste the exported fenced memory block from ChatGPT/Claude.".into());
+    }
+    let saved = state
+        .memory
+        .import_memories(&format!("{}_memory_log", source), &memories)?;
+    Ok(ConnectorImportResult {
+        source_count: memories.len(),
+        memory_count: saved,
+        message: format!("Imported {saved} memories from {source}."),
+    })
+}
+
+fn extract_memory_lines(raw: &str) -> Vec<String> {
+    let mut text = raw.trim().to_string();
+    if let Some(start) = text.find("```") {
+        if let Some(end) = text[start + 3..].find("```") {
+            text = text[start + 3..start + 3 + end].to_string();
+            if let Some(nl) = text.find('\n') {
+                let first = text[..nl].trim();
+                if first.len() < 20
+                    && first
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                {
+                    text = text[nl + 1..].to_string();
+                }
+            }
+        }
+    }
+    text.lines()
+        .map(|line| {
+            line.trim().trim_start_matches([
+                '-', '*', '•', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ')', ' ',
+            ])
+        })
+        .filter(|line| line.len() >= 12)
+        .filter(|line| {
+            !line.eq_ignore_ascii_case("memories")
+                && !line.starts_with('{')
+                && !line.starts_with('}')
+        })
+        .take(200)
+        .map(|s| s.to_string())
+        .collect()
+}
+
+#[tauri::command]
+fn import_calendar_events(
+    state: tauri::State<'_, AppState>,
+    days_back: Option<i64>,
+    days_forward: Option<i64>,
+) -> Result<ConnectorImportResult, String> {
+    let script = calendar_swift(days_back.unwrap_or(365), days_forward.unwrap_or(30));
+    let out = run_swift_script(&script)?;
+    let events: Vec<serde_json::Value> =
+        serde_json::from_str(&out).map_err(|e| format!("calendar json: {e}: {out}"))?;
+    let mut memories = Vec::new();
+    for event in &events {
+        let title = event
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Untitled event");
+        let start = event.get("start").and_then(|v| v.as_str()).unwrap_or("");
+        let end = event.get("end").and_then(|v| v.as_str()).unwrap_or("");
+        let location = event.get("location").and_then(|v| v.as_str()).unwrap_or("");
+        let attendees = event
+            .get("attendees")
+            .and_then(|v| v.as_array())
+            .map(|attendees| {
+                attendees
+                    .iter()
+                    .filter_map(|attendee| attendee.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        memories.push(format!(
+            "Calendar event: {title} from {start} to {end} {location}. Attendees: {attendees}."
+        ));
+    }
+    let saved = state.memory.import_memories("calendar", &memories)?;
+    Ok(ConnectorImportResult {
+        source_count: events.len(),
+        memory_count: saved,
+        message: format!(
+            "Imported {} calendar events and saved {saved} memories.",
+            events.len()
+        ),
+    })
+}
+
+fn run_swift_script(source: &str) -> Result<String, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!("omi-tauri-{stamp}.swift"));
+    fs::write(&path, source).map_err(|e| e.to_string())?;
+    let out = Command::new("swift")
+        .arg(&path)
+        .output()
+        .map_err(|e| format!("run swift: {e}"))?;
+    let _ = fs::remove_file(&path);
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn calendar_swift(days_back: i64, days_forward: i64) -> String {
+    format!(
+        r#"
+import Foundation
+import EventKit
+
+let store = EKEventStore()
+let sem = DispatchSemaphore(value: 0)
+var granted = false
+if #available(macOS 14.0, *) {{
+    store.requestFullAccessToEvents {{ ok, _ in granted = ok; sem.signal() }}
+}} else {{
+    store.requestAccess(to: .event) {{ ok, _ in granted = ok; sem.signal() }}
+}}
+_ = sem.wait(timeout: .now() + 30)
+if !granted {{
+    fputs("[]", stdout)
+    exit(0)
+}}
+let start = Calendar.current.date(byAdding: .day, value: -{days_back}, to: Date())!
+let end = Calendar.current.date(byAdding: .day, value: {days_forward}, to: Date())!
+let pred = store.predicateForEvents(withStart: start, end: end, calendars: nil)
+let iso = ISO8601DateFormatter()
+let rows = store.events(matching: pred).prefix(500).map {{ e in
+    [
+        "id": e.eventIdentifier ?? UUID().uuidString,
+        "title": e.title ?? "Untitled",
+        "start": iso.string(from: e.startDate),
+        "end": iso.string(from: e.endDate),
+        "location": e.location ?? "",
+        "notes": e.notes ?? "",
+        "attendees": e.attendees?.compactMap {{ $0.name ?? $0.url?.resourceSpecifier }}.filter {{ !$0.isEmpty }} ?? [],
+        "allDay": e.isAllDay
+    ] as [String : Any]
+}}
+let data = try! JSONSerialization.data(withJSONObject: Array(rows), options: [])
+FileHandle.standardOutput.write(data)
+"#
+    )
+}
+
+#[tauri::command]
+fn import_apple_notes(
+    state: tauri::State<'_, AppState>,
+    selected_folder: Option<String>,
+    limit: Option<u32>,
+) -> Result<ConnectorImportResult, String> {
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| ".".into());
+    let base = selected_folder
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join("Library/Group Containers/group.com.apple.notes"));
+    let db_path = if base
+        .file_name()
+        .map(|n| n == "NoteStore.sqlite")
+        .unwrap_or(false)
+    {
+        base
+    } else {
+        base.join("NoteStore.sqlite")
+    };
+    if !db_path.exists() {
+        return Err(format!("Apple Notes database not found at {}. Grant Full Disk Access or choose group.com.apple.notes.", db_path.display()));
+    }
+    let conn = rusqlite::Connection::open_with_flags(
+        &db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+    )
+    .map_err(|e| format!("open Notes db: {e}"))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT ZTITLE, ZSUMMARY, ZMODIFICATIONDATE FROM ZICCLOUDSYNCINGOBJECT \
+         WHERE ZNOTE IS NOT NULL AND ZMARKEDFORDELETION = 0 AND ZTITLE IS NOT NULL \
+         ORDER BY ZMODIFICATIONDATE DESC LIMIT ?1",
+        )
+        .map_err(|e| format!("query Notes db: {e}"))?;
+    let max = limit.unwrap_or(200).min(500) as i64;
+    let rows = stmt
+        .query_map([max], |row| {
+            let title: String = row.get(0)?;
+            let summary: Option<String> = row.get(1).ok();
+            Ok((title, summary.unwrap_or_default()))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut memories = Vec::new();
+    for row in rows {
+        let (title, summary) = row.map_err(|e| e.to_string())?;
+        let title = title.trim();
+        if title.is_empty() || title == "New Note" {
+            continue;
+        }
+        let memory = if summary.trim().is_empty() {
+            format!("Apple Notes entry: {title}")
+        } else {
+            format!("Apple Notes entry: {title} — {}", summary.trim())
+        };
+        memories.push(memory);
+    }
+    let saved = state.memory.import_memories("apple_notes", &memories)?;
+    Ok(ConnectorImportResult {
+        source_count: memories.len(),
+        memory_count: saved,
+        message: format!(
+            "Imported {} Apple Notes and saved {saved} memories.",
+            memories.len()
+        ),
+    })
+}
+
+#[tauri::command]
+fn import_gmail_atom(
+    state: tauri::State<'_, AppState>,
+    max_results: Option<u32>,
+) -> Result<ConnectorImportResult, String> {
+    let max = max_results.unwrap_or(50).min(100);
+    let script = gmail_python_script(max);
+    let out = Command::new("python3")
+        .arg("-c")
+        .arg(script)
+        .output()
+        .map_err(|e| format!("run gmail importer: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let emails: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).map_err(|e| {
+        format!(
+            "decode gmail atom: {e}: {}",
+            String::from_utf8_lossy(&out.stdout)
+        )
+    })?;
+    let mut memories = Vec::new();
+    for email in &emails {
+        let title = email
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Email");
+        let from = email.get("from").and_then(|v| v.as_str()).unwrap_or("");
+        let date = email.get("date").and_then(|v| v.as_str()).unwrap_or("");
+        memories.push(format!("Gmail message from {from} on {date}: {title}"));
+    }
+    let saved = state.memory.import_memories("gmail", &memories)?;
+    Ok(ConnectorImportResult {
+        source_count: emails.len(),
+        memory_count: saved,
+        message: format!(
+            "Imported {} Gmail messages and saved {saved} memories.",
+            emails.len()
+        ),
+    })
+}
+
+fn gmail_python_script(max: u32) -> String {
+    format!(
+        r#"
+import json, os, sqlite3, subprocess, urllib.request, xml.etree.ElementTree as ET
+from http.cookiejar import MozillaCookieJar, Cookie
+HOME=os.path.expanduser('~')
+TARGETS=[
+ ('Chrome','Chrome Safe Storage',f'{{HOME}}/Library/Application Support/Google/Chrome'),
+ ('Chromium','Chromium Safe Storage',f'{{HOME}}/Library/Application Support/Chromium'),
+ ('Brave','Brave Safe Storage',f'{{HOME}}/Library/Application Support/BraveSoftware/Brave-Browser'),
+ ('Edge','Microsoft Edge Safe Storage',f'{{HOME}}/Library/Application Support/Microsoft Edge'),
+]
+def pw(service):
+ p=subprocess.run(['/usr/bin/security','find-generic-password','-w','-s',service],capture_output=True,text=True)
+ return p.stdout.strip() if p.returncode==0 else ''
+def decrypt(db, password):
+ key=subprocess.run(['python3','-c',"import hashlib,sys;print(hashlib.pbkdf2_hmac('sha1',sys.argv[1].encode(),b'saltysalt',1003,16).hex())",password],capture_output=True,text=True).stdout.strip()
+ rows=[]
+ con=sqlite3.connect(f'file:{{db}}?mode=ro', uri=True)
+ cur=con.cursor()
+ for host,name,enc,path,secure in cur.execute("SELECT host_key,name,encrypted_value,path,is_secure FROM cookies WHERE (host_key LIKE '%google.com%' OR host_key LIKE '%gmail.com%')"):
+  enc=bytes(enc)
+  val=''
+  if enc.startswith(b'v10'):
+   data=enc[3:]
+   dec=subprocess.run(['openssl','enc','-aes-128-cbc','-d','-K',key,'-iv','20202020202020202020202020202020','-nopad'],input=data,capture_output=True).stdout
+   val=dec.rstrip(bytes([dec[-1]])).decode('latin-1','ignore') if dec else ''
+  else:
+   val=enc.decode('latin-1','ignore')
+  if val: rows.append((host,name,val,path or '/',bool(secure)))
+ con.close(); return rows
+def jar(cookies):
+ j=MozillaCookieJar()
+ for domain,name,value,path,secure in cookies:
+  j.set_cookie(Cookie(0,name,value,None,False,domain,True,domain.startswith('.'),path,True,secure,None,False,None,None,{{}},False))
+ return j
+for _,service,root in TARGETS:
+ password=pw(service)
+ if not password or not os.path.isdir(root): continue
+ profiles=['Default']+[p for p in os.listdir(root) if p.startswith('Profile ')]
+ for prof in profiles:
+  db=os.path.join(root,prof,'Network','Cookies')
+  if not os.path.exists(db): db=os.path.join(root,prof,'Cookies')
+  if not os.path.exists(db): continue
+  try:
+   cj=jar(decrypt(db,password))
+   opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+   req=urllib.request.Request('https://mail.google.com/mail/feed/atom', headers={{'User-Agent':'Mozilla/5.0'}})
+   body=opener.open(req,timeout=20).read()
+   ns={{'a':'http://purl.org/atom/ns#'}}
+   rootxml=ET.fromstring(body)
+   out=[]
+   for e in rootxml.findall('a:entry',ns)[:{max}]:
+    out.append({{'title':(e.findtext('a:title',default='',namespaces=ns) or ''),'from':(e.find('a:author/a:email',ns).text if e.find('a:author/a:email',ns) is not None else ''),'date':(e.findtext('a:issued',default='',namespaces=ns) or '')}})
+   print(json.dumps(out)); raise SystemExit(0)
+  except Exception: pass
+print('[]')
+"#
+    )
+}
+
+#[tauri::command]
+async fn graph_layout(nodes_json: String, edges_json: String) -> Result<String, String> {
+    // Simple force-directed layout computed in Rust for large graphs.
+    // Returns JSON array of {id, x, y}
+    let nodes: Vec<serde_json::Value> =
+        serde_json::from_str(&nodes_json).map_err(|e| e.to_string())?;
+    let edges: Vec<serde_json::Value> =
+        serde_json::from_str(&edges_json).map_err(|e| e.to_string())?;
+    let n = nodes.len();
+    if n == 0 {
+        return Ok("[]".into());
+    }
+
+    let mut xs: Vec<f64> = vec![0.0; n];
+    let mut ys: Vec<f64> = vec![0.0; n];
+    let mut vx: Vec<f64> = vec![0.0; n];
+    let mut vy: Vec<f64> = vec![0.0; n];
+
+    // Initial random positions in a circle
+    for i in 0..n {
+        let a = 2.0 * std::f64::consts::PI * i as f64 / n as f64;
+        let r = 50.0 + (n as f64 * 6.0).min(300.0);
+        xs[i] = 400.0 + r * a.cos();
+        ys[i] = 300.0 + r * a.sin();
+    }
+
+    // Build adjacency
+    let mut adj: Vec<Vec<usize>> = vec![vec![]; n];
+    let mut node_idx = std::collections::HashMap::new();
+    for (i, node) in nodes.iter().enumerate() {
+        if let Some(id) = node["id"].as_str() {
+            node_idx.insert(id.to_string(), i);
+        }
+    }
+    for e in &edges {
+        let src = e["source"].as_str().and_then(|s| node_idx.get(s)).copied();
+        let tgt = e["target"].as_str().and_then(|s| node_idx.get(s)).copied();
+        if let (Some(s), Some(t)) = (src, tgt) {
+            adj[s].push(t);
+            adj[t].push(s);
+        }
+    }
+
+    // Simulate
+    let repulsion = 8000.0;
+    let attraction = 0.005;
+    let damping = 0.85;
+    let center = 0.01;
+    let iterations = 200;
+
+    for _iter in 0..iterations {
+        let mut fx: Vec<f64> = vec![0.0; n];
+        let mut fy: Vec<f64> = vec![0.0; n];
+
+        // Center
+        let mut cx = 0.0;
+        let mut cy = 0.0;
+        for i in 0..n {
+            cx += xs[i];
+            cy += ys[i];
+        }
+        cx /= n as f64;
+        cy /= n as f64;
+        for i in 0..n {
+            fx[i] += (400.0 - cx) * center;
+            fy[i] += (300.0 - cy) * center;
+        }
+
+        // Repulsion
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let dx = xs[j] - xs[i];
+                let dy = ys[j] - ys[i];
+                let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+                let f = repulsion / (dist * dist);
+                fx[i] -= (dx / dist) * f;
+                fy[i] -= (dy / dist) * f;
+                fx[j] += (dx / dist) * f;
+                fy[j] += (dy / dist) * f;
+            }
+        }
+
+        // Attraction
+        for i in 0..n {
+            for &j in &adj[i] {
+                let dx = xs[j] - xs[i];
+                let dy = ys[j] - ys[i];
+                let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+                let f = attraction * (dist - 120.0);
+                fx[i] += (dx / dist) * f;
+                fy[i] += (dy / dist) * f;
+                fx[j] -= (dx / dist) * f;
+                fy[j] -= (dy / dist) * f;
+            }
+        }
+
+        for i in 0..n {
+            vx[i] = (vx[i] + fx[i]) * damping;
+            vy[i] = (vy[i] + fy[i]) * damping;
+            xs[i] += vx[i];
+            ys[i] += vy[i];
+        }
+    }
+
+    let result: Vec<serde_json::Value> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, node)| {
+            serde_json::json!({
+                "id": node["id"],
+                "x": (xs[i] * 100.0).round() / 100.0,
+                "y": (ys[i] * 100.0).round() / 100.0,
+            })
+        })
+        .collect();
+    serde_json::to_string(&result).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn check_backend_health(url: String) -> Result<bool, String> {
+    backend_bridge::health_check(&url).await
+}
+
+#[tauri::command]
+fn desktop_automation_action(
+    app: tauri::AppHandle,
+    action: String,
+    params: Option<String>,
+) -> Result<String, String> {
+    let result = match action.as_str() {
+        "navigate" => {
+            let screen = params.unwrap_or_default();
+            let payload = serde_json::json!({"screen": screen});
+            let _ = app.emit("automation-navigate", &payload);
+            serde_json::json!({"action": "navigate", "screen": screen, "ok": true})
+        }
+        "refresh" => {
+            serde_json::json!({"action": "refresh", "ok": true})
+        }
+        "state" => {
+            serde_json::json!({
+                "action": "state",
+                "version": env!("CARGO_PKG_VERSION"),
+                "dev": cfg!(debug_assertions),
+                "ok": true
+            })
+        }
+        "toast" => {
+            let message = params.unwrap_or_else(|| "Test toast".into());
+            let payload = serde_json::json!({"message": message});
+            let _ = app.emit("automation-toast", &payload);
+            serde_json::json!({"action": "toast", "message": message, "ok": true})
+        }
+        _ => return Err(format!("Unknown automation action: {action}")),
+    };
+    serde_json::to_string(&result).map_err(|e| e.to_string())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    if auth_storage_canary::run_if_requested() {
+        return;
+    }
+    let mut builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    {
+        use tauri::Manager;
+        use tauri_plugin_global_shortcut::ShortcutState;
+
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }));
+        builder = builder.plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _, event| {
+                    if event.state == ShortcutState::Pressed {
+                        let _ = app.emit("record-shortcut", ());
+                        let _ = app.emit("record-shortcut-pressed", ());
+                    } else if event.state == ShortcutState::Released {
+                        let _ = app.emit("record-shortcut-released", ());
+                    }
+                })
+                .build(),
+        );
+    }
+    builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .manage(AppState::open())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            #[cfg(desktop)]
+            app.handle().plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                None,
+            ))?;
+            #[cfg(desktop)]
+            start_scheduler(app.handle().clone());
+            #[cfg(desktop)]
+            setup_desktop_tray(app)?;
+            let settings_path = app.path().app_config_dir()?.join("settings.json");
+            #[cfg(desktop)]
+            {
+                let shortcut = fs::read_to_string(&settings_path)
+                    .ok()
+                    .and_then(|settings| serde_json::from_str::<serde_json::Value>(&settings).ok())
+                    .and_then(|settings| {
+                        settings
+                            .get("recordShortcut")
+                            .and_then(|shortcut| shortcut.as_str().map(str::to_string))
+                    });
+                if let Err(error) = configure_record_shortcut(
+                    app.handle(),
+                    app.state::<AppState>().inner(),
+                    shortcut.as_deref(),
+                ) {
+                    eprintln!("record shortcut unavailable: {error}");
+                }
+            }
+            rewind_scheduler::start(settings_path)?;
+            cloud_sync::start_wal_maintenance(app.handle().clone());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            configure_writing_tools,
+            web_search,
+            get_username,
+            get_settings,
+            save_settings,
+            enable_notch_mode,
+            disable_notch_mode,
+            set_notch_expanded,
+            get_permission_status,
+            open_permission_pane,
+            verify_api_key,
+            list_provider_models,
+            request_permission_prompt,
+            get_app_shortcut,
+            reveal_app_in_finder,
+            make_settings_drag_alias,
+            scan_files,
+            get_scan_depth,
+            get_cached_scan,
+            get_last_scan,
+            get_local_profile,
+            start_oauth,
+            submit_oauth_code,
+            connect_anthropic_setup_token,
+            get_oauth_error,
+            oauth_has_tokens,
+            get_oauth_status,
+            poll_oauth,
+            mark_oauth_connected,
+            get_chat_threads,
+            create_chat_thread,
+            get_memory_graph,
+            get_memory_path,
+            list_focus_sessions,
+            start_focus_session,
+            end_focus_session,
+            get_focus_stats,
+            list_insights,
+            generate_insight,
+            dismiss_insight,
+            mark_insight_read,
+            mark_all_insights_read,
+            delete_insight,
+            clear_all_insights,
+            insight_stats,
+            list_live_notes,
+            create_live_note,
+            delete_live_note,
+            search_live_notes,
+            list_conversations,
+            get_conversation,
+            get_conversation_segments,
+            finalize_conversation,
+            delete_conversation,
+            start_new_conversation,
+            get_installed_apps,
+            set_launch_at_login,
+            chat_completion,
+            check_screen_permission,
+            request_screen_permission,
+            get_audio_level,
+            get_capture_status,
+            start_capture,
+            stop_capture,
+            is_recording,
+            check_backend_health,
+            get_backend_conversations,
+            omi_api_get,
+            create_customer_portal_session,
+            get_crisp_unread,
+            get_cloud_sync_job_status,
+            stage_local_wal_audio,
+            list_local_wal_entries,
+            sync_local_wal,
+            reconcile_local_wal,
+            firestore_get,
+            get_agent_connector_status,
+            connect_agent_connector,
+            import_memory_log,
+            import_calendar_events,
+            import_apple_notes,
+            import_gmail_atom,
+            open_app,
+            kc_set,
+            kc_get,
+            kc_del,
+            list_tasks,
+            create_task,
+            toggle_task,
+            update_task,
+            delete_task,
+            task_stats,
+            get_proactive_briefing,
+            list_goals,
+            create_goal,
+            update_goal_progress,
+            delete_goal,
+            get_scan_roots,
+            set_scan_roots,
+            run_dream_cycle,
+            list_rewind_sessions,
+            record_rewind_session,
+            collect_diag_cmd,
+            get_release_readiness,
+            restore_auth_session,
+            analyze_insights,
+            stt_start,
+            stt_push_audio,
+            stt_transcript,
+            stt_stop,
+            record_speech_profile,
+            upload_speech_profile,
+            listening_start,
+            listening_stop,
+            meeting_start,
+            meeting_stop,
+            meeting_capture_frame,
+            meeting_brief,
+            create_active_meeting_record,
+            create_active_meeting_action,
+            gmail_sync,
+            graph_layout,
+            firestore_create,
+            firestore_update,
+            firestore_delete,
+            export_conversations_json,
+            export_conversations_markdown,
+            export_memory_graph_json,
+            export_insights_csv,
+            export_view,
+            save_chat_draft,
+            load_chat_draft,
+            list_chat_drafts,
+            delete_chat_draft,
+            list_assistants,
+            upsert_assistant,
+            delete_assistant,
+            list_assistant_results,
+            record_assistant_run,
+            get_focus_summary,
+            run_proactive,
+            insert_observation,
+            get_timeline,
+            search_timeline,
+            save_transcription,
+            get_transcriptions,
+            get_rewind_frame,
+            get_rewind_audio,
+            create_action_item,
+            list_action_items,
+            list_meeting_records,
+            toggle_action_item,
+            create_rewind_goal,
+            list_rewind_goals,
+            update_rewind_goal_progress,
+            get_rewind_stats,
+            capture_rewind_frame,
+            ble_get_state,
+            ble_start_scan,
+            ble_stop_scan,
+            ble_connect,
+            ble_disconnect,
+            ble_read_characteristic,
+            ble_list_devices,
+            run_shell_command,
+            ble_write_storage_command,
+            ble_read_storage_list,
+            ble_start_storage_stream,
+            ble_stop_storage_stream,
+            ble_setup_wifi_sync,
+            ble_start_wifi_sync,
+            ble_stop_wifi_sync,
+            ble_start_wifi_status_stream,
+            ble_stop_wifi_status_stream,
+            firebase_sign_in_with_custom_token,
+            wipe_tauri_data,
+            desktop_automation_action
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

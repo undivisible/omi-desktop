@@ -482,7 +482,10 @@ def test_extract_memories_inner_canonical_uses_memory_service(monkeypatch):
     legacy_delete = sys.modules["database.memories"].delete_memories_for_conversation
     legacy_delete.reset_mock()
 
-    memory = Memory(content="User likes coffee", category=MemoryCategory.interesting)
+    memories = [
+        Memory(content="User likes coffee", category=MemoryCategory.interesting),
+        Memory(content="User changed the launch date", category=MemoryCategory.interesting),
+    ]
     write_mock = MagicMock()
     retract_mock = MagicMock()
     service = MagicMock()
@@ -491,10 +494,12 @@ def test_extract_memories_inner_canonical_uses_memory_service(monkeypatch):
 
     _patch_cohort_resolver(monkeypatch, MemorySystem.CANONICAL)
     monkeypatch.setattr(pc, "canonical_write_enabled", lambda *args, **kwargs: True)
-    monkeypatch.setattr(pc, "new_memories_extractor", lambda *args, **kwargs: [memory])
+    monkeypatch.setattr(pc, "new_memories_extractor", lambda *args, **kwargs: memories)
     monkeypatch.setattr(pc, "record_usage", lambda *args, **kwargs: None)
     monkeypatch.setattr(pc.users_db, "get_user_language_preference", lambda uid: "en")
     monkeypatch.setattr(pc, "MemoryService", lambda **_: service)
+    association_mock = MagicMock()
+    monkeypatch.setattr(pc, "associate_canonical_evidence", association_mock)
 
     conversation = SimpleNamespace(
         id="conv-canonical",
@@ -508,7 +513,17 @@ def test_extract_memories_inner_canonical_uses_memory_service(monkeypatch):
     retract_mock.assert_called_once_with("uid-canonical", "conv-canonical")
     legacy_delete.assert_not_called()
     legacy_save.assert_not_called()
-    assert write_mock.call_count == 1
+    assert write_mock.call_count == 2
+    association_mock.assert_called_once()
+    evidence = association_mock.call_args.args[1]
+    assert evidence.evidence_id == "conv-canonical"
+    assert len(evidence.evidence_refs) == 3
+
+    association_mock.reset_mock()
+    conversation.is_locked = True
+    pc._extract_memories_inner("uid-canonical", conversation)
+    assert write_mock.call_count == 4
+    association_mock.assert_not_called()
 
 
 def test_v3_get_routes_canonical_user_to_memory_service(monkeypatch):
@@ -557,6 +572,7 @@ def test_v3_get_routes_canonical_user_to_memory_service(monkeypatch):
         limit=5000,
         offset=0,
         device_scope_request=DeviceScopeRequest(device_scope="all", client_device_id=None),
+        include_pending_processing=True,
     )
     legacy_get.assert_not_called()
 
@@ -825,7 +841,8 @@ def test_offline_rag_script_excluded_from_live_writer_guard():
 def test_memories_router_routes_canonical_create_through_memory_service():
     source = (BACKEND_DIR / "routers" / "memories.py").read_text(encoding="utf-8")
     assert "_canonical_write_enabled_or_fail_closed(uid, db_client=db_client)" in source
-    assert "run_blocking(db_executor, memory_service.write, uid, payload)" in source
+    assert "memory_service.create_external_memory" in source
+    assert "require_canonical_promotion=True" in source
     create_section = source.split("async def create_memory", 1)[1].split("@router.post", 1)[0]
     canonical_pos = create_section.find("_canonical_write_enabled_or_fail_closed")
     legacy_pos = create_section.find("memories_db.create_memory")
@@ -848,7 +865,8 @@ def test_preference_tools_routes_canonical_cohort_through_memory_service():
     source = (BACKEND_DIR / "utils" / "retrieval" / "tools" / "preference_tools.py").read_text(encoding="utf-8")
     assert "resolve_memory_system(uid, db_client=db) == MemorySystem.CANONICAL" in source
     assert "canonical_write_enabled(" in source
-    assert "MemoryService(db_client=db).write(uid, memory_data)" in source
+    assert "MemoryService(db_client=db).create_external_memory(" in source
+    assert "require_canonical_promotion=True" in source
     canonical_pos = source.find("MemorySystem.CANONICAL")
     legacy_pos = source.find("memory_db.create_memory")
     assert canonical_pos != -1 and legacy_pos != -1
