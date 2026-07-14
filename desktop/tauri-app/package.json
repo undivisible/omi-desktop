@@ -11,7 +11,7 @@
     "test": "bun test",
     "check:contracts": "bash scripts/check-tauri-command-contract.sh",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "check:launcher": "bash -n ../../run-tauri.sh",
+    "check:launcher": "bash -n ../../scripts/run-tauri.sh",
     "tauri": "tauri",
     "tauri:dev": "bunx tauri dev",
     "tauri:bundle:debug": "bunx tauri build --debug && bash scripts/prepare-macos-debug-bundle.sh 'src-tauri/target/debug/bundle/macos/Omi Desktop.app'",
