@@ -68,3 +68,17 @@ def test_goal_create_prefers_canonical_desired_outcome_over_legacy_description()
     )
 
     assert request.desired_outcome == 'Canonical outcome'
+
+
+def test_goal_create_keeps_released_request_shape_permissive():
+    request = GoalCreate.model_validate(
+        {
+            'title': 'x' * 501,
+            'target_value': 1,
+            'unit': 'u' * 65,
+            'retired_client_field': 'ignored',
+        }
+    )
+
+    assert request.title == 'x' * 501
+    assert request.unit == 'u' * 65

@@ -43,7 +43,7 @@ class GoalMetric(BaseModel):
     target: float
     min: Optional[float] = None
     max: Optional[float] = None
-    unit: Optional[str] = Field(default=None, max_length=64)
+    unit: Optional[str] = None
 
     @model_validator(mode='after')
     def validate_bounds(self):
@@ -55,9 +55,7 @@ class GoalMetric(BaseModel):
 class GoalCreate(BaseModel):
     """Canonical create shape with explicit compatibility for released request fields."""
 
-    model_config = ConfigDict(extra='forbid')
-
-    title: str = Field(min_length=1, max_length=500)
+    title: str
     desired_outcome: Optional[str] = Field(default=None, max_length=2000)
     why_it_matters: Optional[str] = Field(default=None, max_length=2000)
     success_criteria: list[str] = Field(default_factory=list, max_length=20)
@@ -72,7 +70,7 @@ class GoalCreate(BaseModel):
     current_value: Optional[float] = None
     min_value: Optional[float] = None
     max_value: Optional[float] = None
-    unit: Optional[str] = Field(default=None, max_length=64)
+    unit: Optional[str] = None
 
     @model_validator(mode='before')
     @classmethod
@@ -123,9 +121,7 @@ class GoalCreate(BaseModel):
 
 
 class GoalUpdate(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-
-    title: Optional[str] = Field(default=None, min_length=1, max_length=500)
+    title: Optional[str] = None
     desired_outcome: Optional[str] = Field(default=None, max_length=2000)
     why_it_matters: Optional[str] = Field(default=None, max_length=2000)
     success_criteria: Optional[list[str]] = Field(default=None, max_length=20)
@@ -138,11 +134,11 @@ class GoalUpdate(BaseModel):
     current_value: Optional[float] = None
     min_value: Optional[float] = None
     max_value: Optional[float] = None
-    unit: Optional[str] = Field(default=None, max_length=64)
+    unit: Optional[str] = None
 
     @model_validator(mode='after')
     def protect_required_fields(self):
-        for field_name in ('title', 'desired_outcome', 'success_criteria'):
+        for field_name in ('desired_outcome', 'success_criteria'):
             if field_name in self.model_fields_set and getattr(self, field_name) is None:
                 raise ValueError(f'{field_name} cannot be null')
         for field_name in ('target_value', 'current_value'):

@@ -261,9 +261,9 @@ def test_all_goals_preserves_active_default_and_can_include_unbounded_history(mo
     assert captured == {'uid': 'u1', 'include_inactive': True}
 
 
-def test_goal_update_rejects_null_required_fields():
-    with pytest.raises(ValueError):
-        GoalUpdate.model_validate({'title': None})
+def test_goal_update_keeps_released_nullable_fields_and_rejects_canonical_nulls():
+    assert GoalUpdate.model_validate({'title': None}).model_dump(exclude_unset=True) == {'title': None}
+    assert GoalUpdate.model_validate({'unit': None}).model_dump(exclude_unset=True) == {'unit': None}
     with pytest.raises(ValueError):
         GoalUpdate.model_validate({'desired_outcome': None})
     with pytest.raises(ValueError):

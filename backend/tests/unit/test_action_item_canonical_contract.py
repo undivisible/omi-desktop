@@ -109,6 +109,25 @@ def test_released_macos_request_shapes_remain_compatible_at_route_boundary():
     assert 'clear_due_at' not in update.storage_payload()
 
 
+def test_released_action_item_request_fields_remain_unconstrained_at_route_boundary():
+    legacy_description = ''
+    legacy_id = 'legacy id with spaces/'
+    create = ActionItemCreateRequest.model_validate({'description': legacy_description, 'conversation_id': legacy_id})
+    update = ActionItemUpdateRequest.model_validate(
+        {
+            'description': legacy_description,
+            'apple_reminder_id': legacy_id,
+            'export_platform': legacy_id,
+        }
+    )
+
+    assert create.storage_payload()['description'] == legacy_description
+    assert create.storage_payload()['conversation_id'] == legacy_id
+    assert update.storage_payload()['description'] == legacy_description
+    assert update.storage_payload()['apple_reminder_id'] == legacy_id
+    assert update.storage_payload()['export_platform'] == legacy_id
+
+
 @pytest.mark.parametrize(
     'payload',
     [

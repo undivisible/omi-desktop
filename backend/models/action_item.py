@@ -156,12 +156,18 @@ class ActionItemCreateRequest(CanonicalTaskCreate):
 
     model_config = ConfigDict(extra='ignore')
 
+    description: str
+    conversation_id: Optional[str] = None
+
 
 class ActionItemUpdateRequest(CanonicalTaskUpdate):
     """Released-client adapter with the desktop's explicit due-date clearing flag."""
 
     model_config = ConfigDict(extra='ignore')
 
+    description: Optional[str] = None
+    apple_reminder_id: Optional[str] = None
+    export_platform: Optional[str] = None
     clear_due_at: bool = False
 
     def storage_payload(self) -> dict[str, Any]:
