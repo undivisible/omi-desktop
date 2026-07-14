@@ -31,7 +31,6 @@
 
 <div class="settings-section">
 
-                        <h2>AI Chat</h2>
                         <div class="setting-row"><span>Provider mode</span>
                           <select class="setting-select" onchange={(e) => { app.settings.providerMode = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
                             {#each ["manual","budget-auto"] as m (m)}

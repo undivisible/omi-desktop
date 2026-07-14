@@ -40,7 +40,6 @@
 
 <div class="settings-section">
 
-                        <h2>Shortcuts</h2>
                         <p class="sub">Keyboard shortcuts let you control Omi without opening the window.</p>
                         <div class="recording-shortcut">
                           <div>

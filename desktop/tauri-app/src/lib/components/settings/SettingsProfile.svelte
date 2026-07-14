@@ -41,7 +41,6 @@
 
 <div class="settings-section">
 
-                        <h2>Profile</h2>
                         <div class="setting-row">
                           <span>Name</span>
                           <input type="text" class="setting-input" value={app.settings.name} oninput={(e) => { app.settings.name = (e.target as HTMLInputElement).value; debouncedSave(); }} placeholder="Your name" />

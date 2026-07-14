@@ -51,7 +51,6 @@
 </script>
 
 <div class="settings-section">
-  <h2>Diagnostics</h2>
   <p class="sub">System information for debugging.</p>
 
   {#if loading}

@@ -28,7 +28,6 @@
 
 <div class="settings-section">
 
-                        <h2>About</h2>
                         <p class="sub">Omi Desktop (Tauri 2.0) v{release?.version ?? "unknown"}</p>
                         <p class="sub">Built with Tauri + Svelte 5 + Rust</p>
                         <p class="sub">{release?.message ?? "Release status is unavailable. Download the latest Omi Desktop release manually."}</p>

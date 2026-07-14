@@ -34,7 +34,6 @@
 
 <div class="settings-section">
 
-                        <h2>Connect data</h2>
                         <p class="sub">Parity with native ConnectorBrand import sources. Local actions run here; cloud OAuth bridges next.</p>
                         <div class="setting-row">
                           <span>Pi / OpenClaw / Hermes</span>

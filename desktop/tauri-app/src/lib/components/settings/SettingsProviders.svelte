@@ -51,7 +51,6 @@
 
 <div class="settings-section">
 
-                        <h2>AI providers</h2>
                         <div class="setting-row">
                           <span>Active provider</span>
                           <select class="setting-select" onchange={(e) => { app.settings.provider = (e.target as HTMLSelectElement).value; debouncedSave(); }}>

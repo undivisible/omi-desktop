@@ -30,7 +30,6 @@
 
 <div class="settings-section">
 
-                        <h2>Advanced</h2>
                         <h3 class="h3">Assistants</h3>
                         {#each [{label:"Focus",desc:"Screen focus with glow overlay",icon:"center_focus_strong"},{label:"Task",desc:"Extract action items",icon:"checklist"},{label:"Insight",desc:"Proactive insights",icon:"lightbulb"},{label:"Memory",desc:"Build memory from conversations",icon:"psychology"}] as a}
                           <div class="setting-row">

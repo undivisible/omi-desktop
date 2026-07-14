@@ -77,10 +77,10 @@
 </div>
 
 <style>
-  .settings { flex: 1; min-height: 0; display: flex; border: 1px solid var(--border-subtle); border-radius: 0; overflow: hidden; background: var(--bg-elevated); }
+  .settings { flex: 1; width: 100%; height: 100%; min-height: 0; box-sizing: border-box; display: flex; border: 1px solid var(--border-subtle); border-radius: 0; overflow: hidden; background: var(--bg-elevated); }
   .settings-nav { flex: 0 0 180px; min-height: 0; overflow-y: auto; border-right: 1px solid var(--border-subtle); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
   .settings-nav button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text-soft); border-radius: 4px; padding: 10px; font: inherit; cursor: pointer; text-align: left; }
   .settings-nav button.on, .settings-nav button:hover { background: var(--bg-active); color: var(--text); }
-  .settings-body { flex: 1; position: relative; min-height: 0; }
+  .settings-body { flex: 1; position: relative; min-height: 0; overflow: hidden; }
   .settings-pane { position: absolute; inset: 0; overflow: auto; padding: 18px 20px; }
 </style>

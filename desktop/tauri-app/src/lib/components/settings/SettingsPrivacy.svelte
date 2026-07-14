@@ -35,7 +35,6 @@
 
 <div class="settings-section">
 
-                        <h2>Privacy</h2>
                         <div class="setting-row"><span>Store audio recordings</span>
                           <button type="button" class="ghost sm" onclick={() => { app.settings.storeAudio = !(app.settings.storeAudio ?? false); debouncedSave(); }}>{(app.settings.storeAudio ?? false) ? "On" : "Off"}</button>
                         </div>

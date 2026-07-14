@@ -27,7 +27,6 @@
 
 <div class="settings-section">
 
-                        <h2>Rewind</h2>
                         <div class="setting-row"><span>Screen capture</span>
                           <button type="button" class="ghost sm" onclick={() => { app.settings.captureEnabled = !app.settings.captureEnabled; debouncedSave(); }}>{app.settings.captureEnabled ? "On" : "Off"}</button>
                         </div>

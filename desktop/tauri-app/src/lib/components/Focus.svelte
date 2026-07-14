@@ -41,7 +41,6 @@
 </script>
 
 <div class="focus">
-  <h2>Focus</h2>
   <div class="controls">
     <input type="text" class="setting-input" bind:value={focusName} placeholder="Session name..." disabled={active} />
     <button type="button" class="ghost sm" class:on={active} onclick={toggle}>
