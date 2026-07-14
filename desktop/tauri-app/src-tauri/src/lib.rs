@@ -371,6 +371,17 @@ fn model_ids(value: &serde_json::Value, strip_gemini_prefix: bool) -> Vec<String
         .and_then(|models| models.as_array())
         .into_iter()
         .flatten()
+        .filter(|model| {
+            !strip_gemini_prefix
+                || model
+                    .get("supportedGenerationMethods")
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(|methods| {
+                        methods
+                            .iter()
+                            .any(|method| method.as_str() == Some("generateContent"))
+                    })
+        })
         .filter_map(|model| model.get("id").or_else(|| model.get("name")))
         .filter_map(|id| id.as_str())
         .map(str::trim)
@@ -407,7 +418,8 @@ fn provider_endpoint(provider: &str) -> &'static str {
 
 #[cfg(test)]
 mod provider_model_tests {
-    use super::provider_endpoint;
+    use super::{model_ids, provider_endpoint};
+    use serde_json::json;
 
     #[test]
     fn uses_the_provider_model_endpoint() {
@@ -416,6 +428,17 @@ mod provider_model_tests {
             "https://openrouter.ai/api/v1"
         );
         assert_eq!(provider_endpoint("grok"), "https://api.x.ai/v1");
+    }
+
+    #[test]
+    fn only_lists_gemini_models_that_can_generate() {
+        let response = json!({
+            "models": [
+                { "name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"] },
+                { "name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"] },
+            ]
+        });
+        assert_eq!(model_ids(&response, true), ["gemini-2.0-flash"]);
     }
 }
 
