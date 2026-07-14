@@ -33,7 +33,6 @@ mod rewind_scheduler;
 mod scan;
 mod speech_profile;
 mod stt;
-mod writing_tools;
 
 #[cfg(desktop)]
 use assistants::start_scheduler;
@@ -94,7 +93,6 @@ use scan::{
     cached_scan, default_scan_roots, persist_scan, scan_workspace_depth, scan_workspace_with_roots,
     ScanSnapshot,
 };
-use writing_tools::configure_writing_tools;
 
 use capture_policy::SystemAudioCaptureMode;
 use memory::{
@@ -3116,7 +3114,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            configure_writing_tools,
             get_username,
             get_settings,
             save_settings,
