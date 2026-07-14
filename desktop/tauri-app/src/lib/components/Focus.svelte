@@ -1,6 +1,6 @@
 <script lang="ts">
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { endFocusSession, getFocusSummary, listFocusSessions, startFocusSession, type FocusSession, type FocusSummary } from "$lib/tauri";
+  import { endFocusSession, getFocusSummary, listFocusSessions, openFocusSession, startFocusSession, type FocusSession, type FocusSummary } from "$lib/tauri";
   import { onMount } from "svelte";
 
   let sessions = $state<FocusSession[]>([]);
@@ -13,6 +13,12 @@
   onMount(async () => {
     try {
       [sessions, summary] = await Promise.all([listFocusSessions(), getFocusSummary()]);
+      const open = openFocusSession(sessions);
+      if (open) {
+        focusId = open.id;
+        focusName = open.name;
+        active = true;
+      }
     } catch { sessions = []; }
     loading = false;
   });

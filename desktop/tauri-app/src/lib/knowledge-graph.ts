@@ -5,6 +5,10 @@ export function hasMeaningfulMemoryGraph(nodes: GraphNode[]): boolean {
   return nodes.some((node) => !["user", "omi"].includes(node.id));
 }
 
+export function shouldFetchCloudGraph(nodes: GraphNode[], authToken?: string): boolean {
+  return Boolean(authToken?.trim()) && !hasMeaningfulMemoryGraph(nodes);
+}
+
 function string(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
