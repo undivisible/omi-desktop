@@ -1,0 +1,83 @@
+<script lang="ts">
+  import { fade } from "svelte/transition";
+  import { app, type SettingsSection } from "$lib/app.svelte";
+  import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import SettingsProfile from "./settings/SettingsProfile.svelte";
+  import SettingsProviders from "./settings/SettingsProviders.svelte";
+  import SettingsMemory from "./settings/SettingsMemory.svelte";
+  import SettingsConnect from "./settings/SettingsConnect.svelte";
+  import SettingsRewind from "./settings/SettingsRewind.svelte";
+  import SettingsTranscription from "./settings/SettingsTranscription.svelte";
+  import SettingsNotifications from "./settings/SettingsNotifications.svelte";
+  import SettingsPrivacy from "./settings/SettingsPrivacy.svelte";
+  import SettingsFloatingBar from "./settings/SettingsFloatingBar.svelte";
+  import SettingsAIChat from "./settings/SettingsAIChat.svelte";
+  import SettingsAdvanced from "./settings/SettingsAdvanced.svelte";
+  import SettingsShortcuts from "./settings/SettingsShortcuts.svelte";
+  import SettingsAbout from "./settings/SettingsAbout.svelte";
+  import SettingsDiagnostics from "./settings/SettingsDiagnostics.svelte";
+  import SettingsAccount from "./settings/SettingsAccount.svelte";
+  import SettingsGeneral from "./settings/SettingsGeneral.svelte";
+
+  const sections: [SettingsSection, string, string][] = [
+    ["profile", "Profile", "person"],
+    ["providers", "Providers", "key"],
+    ["memory", "Memory", "psychology"],
+    ["connect", "Connect data", "hub"],
+    ["rewind", "Rewind", "history"],
+    ["transcription", "Transcription", "mic"],
+    ["notifications", "Notifications", "notifications"],
+    ["privacy", "Privacy", "shield"],
+    ["floatingBar", "Floating Bar", "picture_in_picture_alt"],
+    ["aiChat", "AI Chat", "smart_toy"],
+    ["advanced", "Advanced", "tune"],
+    ["account", "Account", "person"],
+    ["shortcuts", "Shortcuts", "keyboard"],
+    ["diagnostics", "Diagnostics", "monitor_heart"],
+    ["general", "General", "tune"],
+    ["about", "About", "info"],
+  ];
+</script>
+
+<div class="settings">
+  <nav class="settings-nav">
+    {#each sections as [id, label, icon] (id)}
+      <button type="button" class:on={app.settingsSection === id} onclick={() => (app.settingsSection = id)}>
+        <MaterialIcon name={icon} size={16} />
+        {label}
+      </button>
+    {/each}
+  </nav>
+  <section class="settings-body">
+    {#key app.settingsSection}
+      <div class="settings-pane" in:fade={{ duration: 140 }}>
+        {#if app.settingsSection === "profile"}<SettingsProfile />
+        {:else if app.settingsSection === "providers"}<SettingsProviders />
+        {:else if app.settingsSection === "memory"}<SettingsMemory />
+        {:else if app.settingsSection === "connect"}<SettingsConnect />
+        {:else if app.settingsSection === "rewind"}<SettingsRewind />
+        {:else if app.settingsSection === "transcription"}<SettingsTranscription />
+        {:else if app.settingsSection === "notifications"}<SettingsNotifications />
+        {:else if app.settingsSection === "privacy"}<SettingsPrivacy />
+        {:else if app.settingsSection === "floatingBar"}<SettingsFloatingBar />
+        {:else if app.settingsSection === "aiChat"}<SettingsAIChat />
+        {:else if app.settingsSection === "advanced"}<SettingsAdvanced />
+        {:else if app.settingsSection === "shortcuts"}<SettingsShortcuts />
+        {:else if app.settingsSection === "account"}<SettingsAccount />
+        {:else if app.settingsSection === "diagnostics"}<SettingsDiagnostics />
+        {:else if app.settingsSection === "about"}<SettingsAbout />
+        {:else}<SettingsGeneral />
+        {/if}
+      </div>
+    {/key}
+  </section>
+</div>
+
+<style>
+  .settings { flex: 1; min-height: 0; display: flex; border: 1px solid var(--border-subtle); border-radius: 0; overflow: hidden; background: var(--bg-elevated); }
+  .settings-nav { width: 180px; border-right: 1px solid var(--border-subtle); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+  .settings-nav button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text-soft); border-radius: 4px; padding: 10px; font: inherit; cursor: pointer; text-align: left; }
+  .settings-nav button.on, .settings-nav button:hover { background: var(--bg-active); color: var(--text); }
+  .settings-body { flex: 1; position: relative; min-height: 0; }
+  .settings-pane { position: absolute; inset: 0; overflow: auto; padding: 18px 20px; }
+</style>

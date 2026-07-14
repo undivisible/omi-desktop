@@ -1,0 +1,23 @@
+import { expect, test } from "bun:test";
+import { isMobileUserAgent, microphonePermissionGranted, requestMicrophonePermission } from "./runtime";
+
+test("recognizes iOS and Android without treating desktop macOS as mobile", () => {
+  expect(isMobileUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)")).toBe(true);
+  expect(isMobileUserAgent("Mozilla/5.0 (Linux; Android 15; Pixel 9)")).toBe(true);
+  expect(isMobileUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0)")).toBe(false);
+});
+
+test("reads microphone permission from the native webview status", async () => {
+  expect(await microphonePermissionGranted(async () => ({ state: "granted" } as PermissionStatus))).toBe(true);
+  expect(await microphonePermissionGranted(async () => ({ state: "denied" } as PermissionStatus))).toBe(false);
+  expect(await microphonePermissionGranted()).toBe(undefined);
+});
+
+test("keeps mobile onboarding in the app when microphone access is denied", async () => {
+  expect(
+    await requestMicrophonePermission(
+      async () => Promise.reject(new Error("denied")),
+      async () => ({ state: "denied" } as PermissionStatus),
+    ),
+  ).toBe(false);
+});

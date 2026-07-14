@@ -1,0 +1,21 @@
+{
+  "productName": "Omi",
+  "identifier": "com.omi.tauri",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Omi",
+        "fullscreen": false,
+        "resizable": true,
+        "decorations": true,
+        "transparent": false
+      }
+    ]
+  },
+  "bundle": {
+    "android": {
+      "minSdkVersion": 24
+    }
+  }
+}

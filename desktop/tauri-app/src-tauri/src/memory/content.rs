@@ -1,0 +1,494 @@
+use super::*;
+use crate::memory::structs::{slugify, MeetingBrief};
+
+impl MemoryDb {
+    pub fn meeting_brief(&self, title: &str) -> Result<MeetingBrief, String> {
+        let title = title.trim();
+        let terms: Vec<String> = title
+            .split(|c: char| !c.is_alphanumeric())
+            .map(str::to_lowercase)
+            .filter(|term| term.len() >= 3 && !matches!(term.as_str(), "meeting" | "call" | "sync"))
+            .collect();
+        if terms.is_empty() {
+            return Ok(MeetingBrief {
+                title: title.to_string(),
+                context: Vec::new(),
+                people: Vec::new(),
+            });
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut statement = conn.prepare("SELECT title, body FROM pages WHERE tenant_id = 'default' AND deleted = 0 AND source IN ('calendar', 'local', 'capture') ORDER BY updated_at DESC LIMIT 200").map_err(|e| e.to_string())?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(meeting_brief_from_pages(
+            title,
+            &terms,
+            rows.filter_map(Result::ok).collect(),
+        ))
+    }
+
+    pub fn list_nodes(&self) -> Result<Vec<MemoryNode>, String> {
+        let pages = self
+            .brain
+            .list_pages(None, 9999)
+            .map_err(|e| e.to_string())?;
+        Ok(pages
+            .into_iter()
+            .map(|p| MemoryNode {
+                id: p.slug,
+                label: p.title,
+                node_type: p.page_type,
+            })
+            .collect())
+    }
+
+    pub fn list_edges(&self) -> Result<Vec<MemoryEdge>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT from_slug, to_slug, rel FROM links WHERE tenant_id='default'")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(MemoryEdge {
+                    source: r.get(0)?,
+                    target: r.get(1)?,
+                    label: r.get(2)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn upsert_node(&self, n: &MemoryNode) -> Result<(), String> {
+        self.brain
+            .put_page(&n.id, &n.label, &n.node_type, "", "local")
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn upsert_edge(&self, e: &MemoryEdge) -> Result<(), String> {
+        self.brain
+            .add_link(&e.source, &e.target, &e.label)
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn ensure_linked_node(
+        &self,
+        id: &str,
+        label: &str,
+        node_type: &str,
+        edge_from: &str,
+        edge_label: &str,
+    ) -> Result<(), String> {
+        self.upsert_node(&MemoryNode {
+            id: id.into(),
+            label: label.into(),
+            node_type: node_type.into(),
+        })?;
+        self.upsert_edge(&MemoryEdge {
+            source: edge_from.into(),
+            target: id.into(),
+            label: edge_label.into(),
+        })?;
+        Ok(())
+    }
+
+    pub fn import_memories(&self, source: &str, memories: &[String]) -> Result<usize, String> {
+        let mut saved = 0usize;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        for (i, memory) in memories.iter().enumerate() {
+            let text = memory.trim();
+            if text.is_empty() {
+                continue;
+            }
+            let id = format!("mem-{source}-{i}-{}", slugify(text));
+            if conn.execute(
+                "INSERT OR IGNORE INTO pages (tenant_id, slug, title, page_type, body, source, deleted, updated_at)
+                 VALUES ('default', ?1, ?2, 'memory', '', ?3, 0, datetime('now'))",
+                params![id, text, source],
+            )
+            .map_err(|e| e.to_string())? > 0 {
+                saved += 1;
+            }
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO links (tenant_id, from_slug, to_slug, rel, created_at)
+                 VALUES ('default', 'user', ?1, ?2, datetime('now'))",
+                params![id, source],
+            );
+        }
+        let _ = conn.execute("INSERT INTO pages_fts(pages_fts) VALUES('rebuild')", []);
+        Ok(saved)
+    }
+
+    pub fn list_chat(&self) -> Result<Vec<ChatMessage>, String> {
+        self.list_chat_for_thread("t-welcome")
+    }
+
+    fn list_chat_for_thread(&self, thread_id: &str) -> Result<Vec<ChatMessage>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT sender, text, timestamp FROM chat WHERE thread_id = ?1 ORDER BY id ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([thread_id], |r| {
+                Ok(ChatMessage {
+                    sender: r.get(0)?,
+                    text: r.get(1)?,
+                    timestamp: r.get(2)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn list_chat_threads(&self) -> Result<Vec<ChatThread>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, updated_at FROM chat_threads ORDER BY updated_at DESC, id DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        let threads = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        drop(stmt);
+        drop(conn);
+        threads
+            .into_iter()
+            .map(|(id, title, updated_at)| {
+                Ok(ChatThread {
+                    messages: self.list_chat_for_thread(&id)?,
+                    id,
+                    title,
+                    updated_at,
+                })
+            })
+            .collect()
+    }
+
+    pub fn create_chat_thread(&self, id: &str, title: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO chat_threads (id, title) VALUES (?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated_at = datetime('now')",
+            params![id, title],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn append_chat(&self, thread_id: &str, m: &ChatMessage) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO chat (thread_id, sender, text, timestamp) VALUES (?1, ?2, ?3, ?4)",
+            params![thread_id, m.sender, m.text, m.timestamp],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE chat_threads SET updated_at = datetime('now') WHERE id = ?1",
+            [thread_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    // --- Chat Drafts ---
+    pub fn save_draft(&self, thread_id: &str, text: &str) -> Result<(), String> {
+        if text.trim().is_empty() {
+            return self.delete_draft(thread_id);
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let exists: bool = conn
+            .query_row(
+                "SELECT COUNT(*) FROM chat_drafts WHERE thread_id = ?1",
+                params![thread_id],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|c| c > 0)
+            .unwrap_or(false);
+        if exists {
+            conn.execute(
+                "UPDATE chat_drafts SET text = ?1, updated_at = datetime('now') WHERE thread_id = ?2",
+                params![text, thread_id],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            conn.execute(
+                "INSERT INTO chat_drafts (thread_id, text) VALUES (?1, ?2)",
+                params![thread_id, text],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn load_draft(&self, thread_id: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let result = conn.query_row(
+            "SELECT text FROM chat_drafts WHERE thread_id = ?1",
+            params![thread_id],
+            |r| r.get::<_, String>(0),
+        );
+        match result {
+            Ok(text) => Ok(Some(text)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    pub fn list_drafts(&self) -> Result<Vec<(String, String, String)>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT thread_id, substr(text, 1, 80), updated_at FROM chat_drafts ORDER BY updated_at DESC")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn delete_draft(&self, thread_id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM chat_drafts WHERE thread_id = ?1",
+            params![thread_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    // --- Conversations ---
+    pub fn list_conversations(&self, limit: usize) -> Result<Vec<Conversation>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, started_at, ended_at, duration_secs, speaker_count, status, source
+                 FROM conversations ORDER BY started_at DESC LIMIT ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([limit as i64], |r| {
+                Ok(Conversation {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    started_at: r.get(2)?,
+                    ended_at: r.get(3)?,
+                    duration_secs: r.get::<_, i64>(4)? as u64,
+                    speaker_count: r.get::<_, i64>(5)? as usize,
+                    status: r.get(6)?,
+                    source: r.get(7)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn get_conversation(&self, id: &str) -> Result<Option<Conversation>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, started_at, ended_at, duration_secs, speaker_count, status, source
+                 FROM conversations WHERE id = ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt
+            .query_map(params![id], |r| {
+                Ok(Conversation {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    started_at: r.get(2)?,
+                    ended_at: r.get(3)?,
+                    duration_secs: r.get::<_, i64>(4)? as u64,
+                    speaker_count: r.get::<_, i64>(5)? as usize,
+                    status: r.get(6)?,
+                    source: r.get(7)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.next().and_then(|r| r.ok()))
+    }
+
+    pub fn get_conversation_segments(
+        &self,
+        conv_id: &str,
+    ) -> Result<Vec<ConversationSegment>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, speaker_index, speaker_label, text, start_secs, end_secs, is_user, person_id
+                 FROM conversation_segments WHERE conversation_id = ?1 ORDER BY start_secs ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![conv_id], |r| {
+                Ok(ConversationSegment {
+                    id: r.get::<_, i64>(0)? as u64,
+                    speaker_index: r.get::<_, i64>(1)? as usize,
+                    speaker_label: r.get(2)?,
+                    text: r.get(3)?,
+                    start_secs: r.get::<_, f64>(4)?,
+                    end_secs: r.get::<_, Option<f64>>(5)?,
+                    is_user: r.get::<_, i64>(6)? != 0,
+                    person_id: r.get(7)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn insert_conversation(
+        &self,
+        id: &str,
+        title: &str,
+        started_at: &str,
+        source: &str,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR IGNORE INTO conversations (id, title, started_at, source, status)
+             VALUES (?1, ?2, ?3, ?4, 'recording')",
+            params![id, title, started_at, source],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn finalize_conversation(&self, id: &str, title: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute_batch(&format!(
+            "UPDATE conversations SET
+                title = COALESCE(NULLIF('{}', ''), title),
+                status = 'finalized',
+                ended_at = datetime('now'),
+                duration_secs = CAST(ROUND((julianday('now') - julianday(started_at)) * 86400) AS INTEGER)
+             WHERE id = '{}'",
+            title.replace('\'', "''"),
+            id.replace('\'', "''"),
+        ))
+        .map_err(|e| e.to_string())?;
+        if !title.trim().is_empty() {
+            super::sync::record_title(&conn, id, title, chrono::Utc::now().timestamp_millis())?;
+        }
+        // Store as memory graph page
+        let meta = format!("Conversation: {} (finalized)", title);
+        let slug = format!("conv-{}", slugify(id));
+        let _ = self
+            .brain
+            .put_page(&slug, &meta, "conversation", "", "capture");
+        let _ = self.brain.add_link("user", &slug, "had_conversation");
+        Ok(())
+    }
+
+    pub fn delete_conversation(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE conversations SET status = 'archived' WHERE id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn add_conversation_segment(
+        &self,
+        conv_id: &str,
+        seg: &ConversationSegment,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO conversation_segments
+             (conversation_id, speaker_index, speaker_label, text, start_secs, end_secs, is_user, person_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                conv_id,
+                seg.speaker_index as i64,
+                seg.speaker_label,
+                seg.text,
+                seg.start_secs,
+                seg.end_secs,
+                seg.is_user as i64,
+                seg.person_id,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
+fn meeting_brief_from_pages(
+    title: &str,
+    terms: &[String],
+    pages: Vec<(String, String)>,
+) -> MeetingBrief {
+    let mut context = Vec::new();
+    let mut people: Vec<String> = Vec::new();
+    for (page_title, body) in pages {
+        let page = format!("{page_title} {body}");
+        if !terms.iter().any(|term| page.to_lowercase().contains(term)) {
+            continue;
+        }
+        if context.len() < 4 {
+            context.push(page_title);
+        }
+        if let Some(attendees) = page
+            .split("Attendees: ")
+            .nth(1)
+            .and_then(|value| value.split('.').next())
+        {
+            for attendee in attendees
+                .split(',')
+                .map(str::trim)
+                .filter(|attendee| !attendee.is_empty())
+            {
+                if !people
+                    .iter()
+                    .any(|person| person.eq_ignore_ascii_case(attendee))
+                {
+                    people.push(attendee.to_string());
+                }
+            }
+        }
+    }
+    MeetingBrief {
+        title: title.to_string(),
+        context,
+        people,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::meeting_brief_from_pages;
+
+    #[test]
+    fn brief_includes_calendar_attendees_for_matching_meeting() {
+        let brief = meeting_brief_from_pages(
+            "Ada planning",
+            &["ada".into(), "planning".into()],
+            vec![("Calendar event: Ada planning from now to later Attendees: Ada Lovelace, Grace Hopper.".into(), String::new())],
+        );
+        assert_eq!(brief.people, ["Ada Lovelace", "Grace Hopper"]);
+    }
+}

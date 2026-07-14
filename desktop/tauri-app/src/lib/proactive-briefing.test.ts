@@ -1,0 +1,33 @@
+import { expect, test } from "bun:test";
+import { defaultSettings } from "./tauri";
+import { shouldSurfaceBriefing } from "./proactive-briefing";
+
+const briefing = {
+  open_tasks: 1,
+  due_today: 0,
+  calendar_events_today: 0,
+  highlights: [{ kind: "task" as const, title: "Prepare brief", detail: "High priority" }],
+  summary: "One task",
+};
+
+test("morning briefing only surfaces in an opted-in active notch", () => {
+  const settings = {
+    ...defaultSettings(),
+    notchMode: true,
+    notchEnabled: true,
+    dailySummary: true,
+  };
+
+  expect(shouldSurfaceBriefing(settings, briefing)).toBe(true);
+  expect(shouldSurfaceBriefing({ ...settings, notificationsEnabled: false }, briefing)).toBe(false);
+  expect(shouldSurfaceBriefing({ ...settings, notificationFrequency: "off" }, briefing)).toBe(false);
+});
+
+test("empty morning briefings stay out of the notch", () => {
+  expect(
+    shouldSurfaceBriefing(
+      { ...defaultSettings(), notchMode: true, notchEnabled: true, dailySummary: true },
+      { open_tasks: 0, due_today: 0, calendar_events_today: 0, highlights: [], summary: "Nothing due" },
+    ),
+  ).toBe(false);
+});

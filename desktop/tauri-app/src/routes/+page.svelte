@@ -1,0 +1,154 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { fade } from "svelte/transition";
+  import "../app.css";
+  import { app, showToast } from "$lib/app.svelte";
+  import Toast from "$lib/components/Toast.svelte";
+  import AutomationPanel from "$lib/components/AutomationPanel.svelte";
+  import Onboarding from "$lib/components/Onboarding.svelte";
+  import Workspace from "$lib/components/Workspace.svelte";
+  import Notch from "$lib/components/Notch.svelte";
+  import TrafficLights from "$lib/components/TrafficLights.svelte";
+  import { listeningResumeKey } from "$lib/listening-resume";
+  import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
+  import { getSettings, listeningStart, listeningStop, restoreAuthSession } from "$lib/tauri";
+  import { listen } from "@tauri-apps/api/event";
+
+  let mode = $state<"main" | "notch">("main");
+  let ready = $state(false);
+  let togglingRecordShortcut = $state(false);
+
+  async function toggleRecordShortcut() {
+    if (togglingRecordShortcut) return;
+    togglingRecordShortcut = true;
+    try {
+      app.listening = await toggleListeningShortcut({
+        listening: app.listening,
+        apiKey: listeningResumeKey(app.settings),
+        startListening: () => listeningStart(listeningResumeKey(app.settings), app.settings.systemAudioCaptureMode, app.settings.vadGate),
+        stopListening: listeningStop,
+      });
+    } finally {
+      togglingRecordShortcut = false;
+    }
+  }
+
+  onMount(() => {
+    let unlistenShortcut: (() => void) | undefined;
+    void (async () => {
+      let windowLabel = "main";
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        windowLabel = getCurrentWindow().label;
+        mode = windowLabel === "notch" ? "notch" : "main";
+      } catch {
+        mode = "main";
+      }
+
+      if (ownsRecordingShortcut(windowLabel)) {
+        void listen("record-shortcut", () => {
+          if (app.onboardingVoiceDemo) return;
+          void toggleRecordShortcut().catch((error) => {
+            showToast(error instanceof Error ? error.message : "Could not toggle listening.");
+          });
+        }).then((unlisten) => unlistenShortcut = unlisten);
+      }
+
+      if (mode === "main") {
+        try {
+          const settings = await getSettings();
+          app.settings = settings;
+          const deepgramKey = listeningResumeKey(settings);
+          if (deepgramKey) {
+            try {
+              await listeningStart(deepgramKey, settings.systemAudioCaptureMode, settings.vadGate);
+              app.listening = true;
+            } catch {
+              app.listening = false;
+              showToast("Could not resume listening.");
+            }
+          }
+          app.onboarded = Boolean(settings.onboarded || (settings.name && settings.languages?.length)) && (!app.mobile || settings.aiConsentGiven === true);
+          if (settings.scan) app.scan = settings.scan;
+          const session = await restoreAuthSession();
+          if (session.phase === "recovery_required" && settings.firebaseEnabled) {
+            showToast("Your cloud session expired. Reconnect it in Settings when needed.");
+          }
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : "Could not load settings");
+        }
+      }
+      ready = true;
+    })();
+    return () => unlistenShortcut?.();
+  });
+</script>
+
+{#if !ready}
+  <div class="shell boot">Loading Omi…</div>
+{:else if mode === "notch"}
+  <Notch />
+{:else}
+  <div class="shell">
+    {#if !app.mobile}<TrafficLights />{/if}
+    <div class="body">
+      {#if !app.onboarded}
+        <div class="fade-shell" in:fade={{ duration: 240 }}>
+          <Onboarding />
+        </div>
+      {:else}
+        <div class="fade-shell" in:fade={{ duration: 280 }}>
+          <Workspace />
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+<AutomationPanel />
+<Toast />
+
+<style>
+  :global(html),
+  :global(body) {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg, #111110);
+    color: var(--text, #eeeeec);
+    font-family: var(--font);
+  }
+
+  :global(*) {
+    box-sizing: border-box;
+  }
+
+  .shell {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  .body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .boot {
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+  }
+  .fade-shell {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+</style>

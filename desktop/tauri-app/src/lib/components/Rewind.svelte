@@ -1,0 +1,556 @@
+<script lang="ts">
+  import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import {
+    createActionItem,
+    createActiveMeetingAction,
+    createActiveMeetingRecord,
+    captureRewindFrame,
+    createRewindGoal,
+    getRewindStats,
+    getRewindFrame,
+    getRewindAudio,
+    getTranscriptions,
+    getTimeline,
+    listActionItems,
+    listMeetingRecords,
+    listRewindGoals,
+    meetingCaptureFrame,
+    meetingBrief,
+    meetingStart,
+    meetingStop,
+    listRewindSessions,
+    searchTimeline,
+    toggleActionItem,
+    updateRewindGoalProgress,
+    type ActionItem,
+    type GoalRecord,
+    type MeetingBrief,
+    type MeetingInsight,
+    type MeetingRecord,
+    type RewindSession,
+    type RewindStats,
+    type TimelineSegment,
+    type TranscriptionEntry,
+  } from "$lib/tauri";
+  import { onMount } from "svelte";
+  import { app, showToast } from "$lib/app.svelte";
+  import {
+    applyMeetingTranscript,
+    emptyMeetingTranscript,
+    meetingTranscriptText,
+    type MeetingTranscript,
+    type TranscriptChunk,
+  } from "$lib/meeting-transcript";
+  import { listen } from "@tauri-apps/api/event";
+  import RewindFilmstrip from "$lib/components/RewindFilmstrip.svelte";
+  import RewindLightbox from "$lib/components/RewindLightbox.svelte";
+
+  let sessions = $state<RewindSession[]>([]);
+  let loading = $state(true);
+  let recordingNew = $state(false);
+  let timeline = $state<TimelineSegment[]>([]);
+  let actions = $state<ActionItem[]>([]);
+  let goals = $state<GoalRecord[]>([]);
+  let stats = $state<RewindStats | null>(null);
+  let actionDraft = $state("");
+  let goalDraft = $state("");
+  let timelineQuery = $state("");
+  let selectedTimelineId = $state<number | null>(null);
+  let transcriptions = $state<TranscriptionEntry[]>([]);
+  let framePreview = $state<string | null>(null);
+  let audioPreview = $state<string | null>(null);
+  let meetingTitle = $state("");
+  let meetingActive = $state(false);
+  let meetingPrompt = $state("");
+  let meetingInsights = $state<MeetingInsight[]>([]);
+  let brief = $state<MeetingBrief | null>(null);
+  let meetingNote = $state("");
+  let meetingAction = $state("");
+  let meetingRecords = $state<MeetingRecord[]>([]);
+  let meetingTranscript = $state<MeetingTranscript>(emptyMeetingTranscript());
+  let playbackOpen = $state(false);
+  let playbackIndex = $state(0);
+  let playbackFrame = $state<string | null>(null);
+  let playbackLoading = $state(false);
+  let playbackRunning = $state(false);
+  let playbackSpeed = $state(1);
+  let playbackRequest = $state(0);
+  let playbackTimer: ReturnType<typeof setInterval> | null = null;
+  const frameTimeline = $derived(timeline.filter((item) => item.has_frame));
+  let lightboxOpen = $state(false);
+  let lightboxFrameId = $state<string | null>(null);
+
+  async function load() {
+    const [nextSessions, nextTimeline, nextActions, nextGoals, nextStats] = await Promise.all([
+      listRewindSessions(), getTimeline(120), listActionItems(false), listRewindGoals(), getRewindStats(),
+    ]);
+    sessions = nextSessions;
+    timeline = nextTimeline;
+    actions = nextActions;
+    goals = nextGoals;
+    stats = nextStats;
+  }
+
+  onMount(() => {
+    let unlistenPrompt: (() => void) | undefined;
+    let unlistenStopped: (() => void) | undefined;
+    let unlistenTranscript: (() => void) | undefined;
+    void listen<MeetingInsight>("meeting-insight", (event) => { meetingPrompt = event.payload.text; meetingInsights = [event.payload, ...meetingInsights].slice(0, 3); }).then((stop) => { unlistenPrompt = stop; });
+    void listen("meeting-stopped", () => { meetingActive = false; meetingPrompt = ""; meetingTranscript = emptyMeetingTranscript(); }).then((stop) => { unlistenStopped = stop; });
+    void listen<TranscriptChunk>("stt-transcript", (event) => {
+      if (meetingActive) meetingTranscript = applyMeetingTranscript(meetingTranscript, event.payload);
+    }).then((stop) => { unlistenTranscript = stop; });
+    void load().catch(() => { sessions = []; }).finally(() => { loading = false; });
+    return () => { unlistenPrompt?.(); unlistenStopped?.(); unlistenTranscript?.(); stopPlayback(); };
+  });
+
+  async function toggleMeeting() {
+    if (meetingActive) {
+      await meetingStop();
+      meetingActive = false;
+      meetingPrompt = "";
+      meetingTranscript = emptyMeetingTranscript();
+      await load();
+      return;
+    }
+    const apiKey = app.providerKeys.deepgram?.key || app.settings.providerKeys?.deepgram?.key || "";
+    if (!apiKey) {
+      showToast("Add a Deepgram key in Settings → Providers.");
+      return;
+    }
+    try {
+      await meetingStart(apiKey, meetingTitle.trim(), app.settings.systemAudioCaptureMode, app.settings.vadGate);
+      meetingActive = true;
+      meetingInsights = [];
+      meetingTranscript = emptyMeetingTranscript();
+      showToast("Meeting mode started");
+      await load();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Meeting mode failed");
+    }
+  }
+
+  async function refreshBrief() {
+    const title = meetingTitle.trim();
+    brief = title ? await meetingBrief(title) : null;
+  }
+
+  async function addMeetingRecord(kind: "note" | "decision", text = meetingNote) {
+    const value = text.trim();
+    if (!value) return;
+    try {
+      await createActiveMeetingRecord(kind, value);
+      meetingNote = "";
+      showToast(kind === "decision" ? "Decision saved" : "Meeting note saved");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Meeting note failed");
+    }
+  }
+
+  async function addMeetingAction(text = meetingAction) {
+    const value = text.trim();
+    if (!value) return;
+    try {
+      await createActiveMeetingAction(value);
+      meetingAction = "";
+      await load();
+      showToast("Meeting action saved");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Meeting action failed");
+    }
+  }
+
+  async function sampleMeetingFrame() {
+    try {
+      const result = await meetingCaptureFrame(meetingTitle.trim() || "Meeting", app.settings.rewindRetentionDays);
+      if (result.persisted) await load();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Meeting frame failed");
+    }
+  }
+
+  async function startRecording() {
+    recordingNew = true;
+    try {
+      const result = await captureRewindFrame("Omi", document.title);
+      if (result.persisted) await load();
+    } catch (e) {
+      console.error("record failed", e);
+    } finally {
+      recordingNew = false;
+    }
+  }
+
+  async function addAction() {
+    const text = actionDraft.trim();
+    if (!text) return;
+    if (meetingActive) await addMeetingAction(text);
+    else await createActionItem({ text, completed: false, created_at: new Date().toISOString(), source: "rewind" });
+    actionDraft = "";
+    await load();
+  }
+
+  async function addGoal() {
+    const name = goalDraft.trim();
+    if (!name) return;
+    await createRewindGoal({ name, current: 0, target: 1, unit: "complete", completed: false, created_at: new Date().toISOString() });
+    goalDraft = "";
+    await load();
+  }
+
+  async function search() {
+    const query = timelineQuery.trim();
+    timeline = query ? await searchTimeline(query) : await getTimeline(120);
+  }
+
+  async function advanceGoal(goal: GoalRecord) {
+    if (goal.id == null) return;
+    const current = Math.min(goal.current + 1, goal.target ?? goal.current + 1);
+    await updateRewindGoalProgress(goal.id, current, current >= (goal.target ?? Infinity));
+    await load();
+  }
+
+  async function selectTimelineItem(item: TimelineSegment) {
+    selectedTimelineId = item.id;
+    const [nextTranscriptions, nextFramePreview, nextAudioPreview, nextMeetingRecords] = await Promise.all([
+      getTranscriptions(item.id),
+      getRewindFrame(item.id),
+      getRewindAudio(item.id),
+      listMeetingRecords(item.id),
+    ]);
+    transcriptions = nextTranscriptions;
+    framePreview = nextFramePreview;
+    audioPreview = nextAudioPreview;
+    meetingRecords = nextMeetingRecords;
+  }
+
+  async function showPlaybackFrame(index: number) {
+    const item = frameTimeline[index];
+    if (!item) return;
+    playbackIndex = index;
+    playbackLoading = true;
+    const request = ++playbackRequest;
+    try {
+      const frame = await getRewindFrame(item.id);
+      if (request === playbackRequest) playbackFrame = frame;
+    } catch {
+      if (request === playbackRequest) playbackFrame = null;
+    } finally {
+      if (request === playbackRequest) playbackLoading = false;
+    }
+  }
+
+  async function openPlayback() {
+    const selected = frameTimeline.findIndex((item) => item.id === selectedTimelineId);
+    playbackOpen = true;
+    stopPlayback();
+    await showPlaybackFrame(Math.max(0, selected));
+  }
+
+  function stopPlayback() {
+    if (playbackTimer) clearInterval(playbackTimer);
+    playbackRunning = false;
+  }
+
+  function togglePlayback() {
+    if (playbackRunning) {
+      stopPlayback();
+      return;
+    }
+    if (playbackIndex >= frameTimeline.length - 1) void showPlaybackFrame(0);
+    playbackRunning = true;
+    const interval = 1000 / playbackSpeed;
+    const timer = setInterval(() => {
+      if (playbackIndex >= frameTimeline.length - 1) {
+        stopPlayback();
+      } else {
+        void showPlaybackFrame(playbackIndex + 1);
+      }
+    }, interval);
+    if (playbackTimer) clearInterval(playbackTimer);
+    playbackTimer = timer;
+  }
+
+  function closePlayback() {
+    stopPlayback();
+    playbackOpen = false;
+    playbackFrame = null;
+  }
+
+  function onPlaybackKey(event: KeyboardEvent) {
+    if (lightboxOpen) return;
+    if (!playbackOpen) return;
+    if (event.key === "Escape") closePlayback();
+    if (event.key === " ") { event.preventDefault(); togglePlayback(); }
+    if (event.key === "ArrowLeft") void showPlaybackFrame(playbackIndex - 1);
+    if (event.key === "ArrowRight") void showPlaybackFrame(playbackIndex + 1);
+  }
+
+  function formatDate(iso: string): string {
+    if (!iso) return "";
+    try { return new Date(iso).toLocaleString(); } catch { return iso; }
+  }
+
+  function formatDuration(s: number): string {
+    if (s < 60) return `${Math.round(s)}s`;
+    return `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
+  }
+
+  function formatTime(iso: string): string {
+    if (!iso) return "";
+    try { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch { return ""; }
+  }
+
+  function openLightbox(index: number) {
+    const item = frameTimeline[index];
+    if (!item) return;
+    lightboxFrameId = String(item.id);
+    lightboxOpen = true;
+  }
+</script>
+
+<svelte:window onkeydown={onPlaybackKey} />
+
+<div class="rewind">
+  <div class="rewind-header">
+    <h2>Rewind</h2>
+    <button type="button" class="ghost sm" onclick={startRecording} disabled={recordingNew}>
+      <MaterialIcon name="fiber_manual_record" size={14} />
+      {recordingNew ? "Capturing…" : "Capture frame"}
+    </button>
+  </div>
+  <section class="meeting-mode">
+    <div>
+      <h3>Meeting mode</h3>
+      <p class="sub">Uses the existing microphone, transcript, and Rewind paths. Frame capture is manual.</p>
+    </div>
+    <input bind:value={meetingTitle} onblur={() => void refreshBrief()} placeholder="Meeting title or person" disabled={meetingActive} aria-label="Meeting title or person" />
+    {#if !meetingActive}<button type="button" class="ghost xs" onclick={() => void refreshBrief()} disabled={!meetingTitle.trim()}>Brief</button>{/if}
+    <button type="button" class:recording={meetingActive} class="ghost sm" onclick={() => void toggleMeeting()}>
+      <MaterialIcon name={meetingActive ? "stop" : "mic"} size={14} />
+      {meetingActive ? "Stop meeting" : "Start meeting"}
+    </button>
+    {#if meetingActive}
+      <button type="button" class="ghost sm" onclick={() => void sampleMeetingFrame()}><MaterialIcon name="photo_camera" size={14} />Capture frame</button>
+    {/if}
+    {#if brief?.context.length || brief?.people.length}
+      <div class="meeting-brief"><MaterialIcon name="person_search" size={14} />{#if brief.people.length}<span>People</span>{#each brief.people as person (person)}<span>{person}</span>{/each}{/if}{#if brief.context.length}<span>Local context</span>{#each brief.context as item (item)}<span>{item}</span>{/each}{/if}</div>
+    {:else if brief}<div class="meeting-brief"><MaterialIcon name="person_search" size={14} />No matching local calendar or memory context.</div>{/if}
+    {#if meetingPrompt}<div class="meeting-prompt"><MaterialIcon name="auto_awesome" size={14} />{meetingPrompt}</div>{/if}
+    {#if meetingActive}
+      <div class="meeting-transcript" aria-live="polite">
+        <MaterialIcon name="graphic_eq" size={14} />
+        {meetingTranscriptText(meetingTranscript) || "Listening for speech…"}
+      </div>
+      <div class="meeting-capture">
+        <form class="compact-form" onsubmit={(event) => { event.preventDefault(); void addMeetingRecord("note"); }}><input bind:value={meetingNote} placeholder="Capture a note or decision…" aria-label="Meeting note" /><button type="submit" class="ghost xs">Note</button><button type="button" class="ghost xs" onclick={() => void addMeetingRecord("decision")}>Decision</button></form>
+        <form class="compact-form" onsubmit={(event) => { event.preventDefault(); void addMeetingAction(); }}><input bind:value={meetingAction} placeholder="Capture an action…" aria-label="Meeting action" /><button type="submit" class="ghost xs">Action</button></form>
+      </div>
+      {#if meetingInsights.length}<div class="meeting-insights">{#each meetingInsights as insight, index (`${insight.kind}-${index}`)}<button type="button" class="ghost xs" onclick={() => insight.kind === "action" ? void addMeetingAction(insight.source_text) : void addMeetingRecord(insight.kind === "decision" ? "decision" : "note", insight.source_text)}>{insight.text}</button>{/each}</div>{/if}
+    {/if}
+  </section>
+
+  {#if loading}
+    <p class="sub">Loading sessions…</p>
+  {:else if sessions.length === 0 && timeline.length === 0}
+    <div class="empty">
+      <MaterialIcon name="history" size={48} />
+      <p>No rewind sessions yet.</p>
+      <p class="sub">Screen recordings appear here as they're captured.</p>
+    </div>
+  {:else}
+    {#if stats}
+      <div class="stats"><span>{stats.total_observations} observations</span><span>{stats.metadata_indexed_observations} screen metadata</span><span>{stats.ocr_indexed_observations} OCR</span><span>{stats.total_action_items} actions</span><span>{stats.total_goals} goals</span></div>
+    {/if}
+    <RewindFilmstrip frames={frameTimeline} activeFrameId={lightboxFrameId} onSelectFrame={(index) => openLightbox(index)} />
+    <div class="session-list">
+      {#each sessions as s (s.id)}
+        <div class="session-card">
+          <div class="session-main">
+            <MaterialIcon name="videocam" size={20} />
+            <div class="session-info">
+              <span class="session-title">{s.title}</span>
+              <span class="session-meta">{formatDate(s.started_at)} · {formatDuration(s.duration_secs)}</span>
+            </div>
+          </div>
+          {#if s.frame_count > 0}
+            <span class="frame-badge">{s.frame_count} frames</span>
+          {/if}
+        </div>
+      {/each}
+    </div>
+    <div class="rewind-grid">
+      <section>
+        <div class="timeline-heading"><h3>Timeline</h3><button type="button" class="ghost xs" onclick={() => void openPlayback()} disabled={!frameTimeline.length}><MaterialIcon name="play_arrow" size={14} />Playback</button></div>
+        <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void search(); }}><input bind:value={timelineQuery} placeholder="Search captured context…" /><button type="submit" class="ghost xs">Search</button></form>
+        {#each timeline as item (item.id)}
+          <button type="button" class="compact-row action" onclick={() => void selectTimelineItem(item)}>
+            <span class="timeline-time">{formatTime(item.start_timestamp)}</span>
+            <span>{item.app_name || item.segment_type}</span>
+            <span class="timeline-preview">{item.preview_text || "Captured context"}</span>
+            {#if item.has_frame}<MaterialIcon name="photo_camera" size={12} />{/if}
+          </button>
+          {#if selectedTimelineId === item.id && transcriptions.length}
+            {#each transcriptions as transcription (transcription.id)}
+              <p class="transcription">{transcription.speaker_label ? `${transcription.speaker_label}: ` : ""}{transcription.text}</p>
+            {/each}
+          {/if}
+          {#if selectedTimelineId === item.id && meetingRecords.length}
+            {#each meetingRecords as record (record.id)}
+              <p class="meeting-record"><strong>{record.kind}</strong> {record.text}</p>
+            {/each}
+          {/if}
+          {#if selectedTimelineId === item.id && framePreview}
+            <img class="frame-preview" src={framePreview} alt="Captured Rewind frame" />
+          {/if}
+          {#if selectedTimelineId === item.id && audioPreview}
+            <audio class="audio-preview" controls src={audioPreview}><track kind="captions" /></audio>
+          {/if}
+        {:else}<p class="sub">No captured context yet.</p>{/each}
+      </section>
+      <section>
+        <h3>Action items</h3>
+        <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void addAction(); }}><input bind:value={actionDraft} placeholder="Add action…" /><button type="submit" class="ghost xs">Add</button></form>
+        {#each actions as item (item.id)}
+          <button type="button" class="compact-row action" onclick={() => item.id && toggleActionItem(item.id).then(load)}>{item.text}</button>
+        {:else}<p class="sub">No open actions.</p>{/each}
+      </section>
+      <section>
+        <h3>Goals</h3>
+        <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void addGoal(); }}><input bind:value={goalDraft} placeholder="Add goal…" /><button type="submit" class="ghost xs">Add</button></form>
+        {#each goals as goal (goal.id)}
+          <button type="button" class="compact-row action" onclick={() => void advanceGoal(goal)}><span>{goal.name}</span><span>{goal.current}/{goal.target ?? 1}</span></button>
+        {:else}<p class="sub">No goals yet.</p>{/each}
+      </section>
+    </div>
+  {/if}
+</div>
+
+{#if playbackOpen}
+  <div class="playback-backdrop">
+    <div class="playback" role="dialog" aria-modal="true" aria-label="Rewind frame playback" tabindex="-1">
+      <div class="playback-header"><span>{playbackIndex + 1} / {frameTimeline.length}</span><button type="button" class="ghost xs" onclick={closePlayback} aria-label="Close playback"><MaterialIcon name="close" size={14} /></button></div>
+      <div class="playback-frame">
+        {#if playbackLoading}<MaterialIcon name="progress_activity" size={32} />
+        {:else if playbackFrame}<img src={playbackFrame} alt="Rewind frame at {formatDate(frameTimeline[playbackIndex]?.start_timestamp || '')}" />
+        {:else}<span>Frame is no longer available.</span>{/if}
+      </div>
+      <input class="playback-slider" type="range" min="0" max={Math.max(0, frameTimeline.length - 1)} step="1" value={playbackIndex} oninput={(event) => void showPlaybackFrame(Number((event.currentTarget as HTMLInputElement).value))} aria-label="Rewind timeline" />
+      <div class="playback-controls"><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(0)} disabled={playbackIndex === 0}><MaterialIcon name="first_page" size={16} /></button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(playbackIndex - 1)} disabled={playbackIndex === 0}><MaterialIcon name="skip_previous" size={16} /></button><button type="button" class="ghost sm" onclick={togglePlayback}><MaterialIcon name={playbackRunning ? 'pause' : 'play_arrow'} size={16} />{playbackRunning ? 'Pause' : 'Play'}</button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(playbackIndex + 1)} disabled={playbackIndex >= frameTimeline.length - 1}><MaterialIcon name="skip_next" size={16} /></button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(frameTimeline.length - 1)} disabled={playbackIndex >= frameTimeline.length - 1}><MaterialIcon name="last_page" size={16} /></button><select bind:value={playbackSpeed} onchange={() => { if (playbackRunning) { stopPlayback(); togglePlayback(); } }} aria-label="Playback speed"><option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></select></div>
+      {#if frameTimeline[playbackIndex]}<p class="playback-info">{frameTimeline[playbackIndex].app_name || 'Screen'} · {formatDate(frameTimeline[playbackIndex].start_timestamp)}</p>{/if}
+    </div>
+  </div>
+{/if}
+
+{#if lightboxOpen}
+  <RewindLightbox frameId={lightboxFrameId} frames={frameTimeline} onClose={() => { lightboxOpen = false; lightboxFrameId = null; }} />
+{/if}
+
+<style>
+  .rewind {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    gap: 16px;
+    padding: 4px;
+  }
+  .rewind-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .rewind-header h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .meeting-mode { display:flex; align-items:center; gap:8px; padding:12px; border:1px solid var(--border); border-radius:10px; flex-wrap:wrap; }
+  .meeting-mode h3 { margin:0; font-size:13px; }
+  .meeting-mode .sub { margin:3px 0 0; font-size:11px; }
+  .meeting-mode input { min-width:160px; flex:1; }
+  .meeting-prompt { display:flex; align-items:center; gap:6px; width:100%; color:var(--text); font-size:12px; }
+  .meeting-transcript { display:flex; align-items:flex-start; gap:6px; width:100%; max-height:96px; overflow:auto; padding:8px; border-radius:6px; background:var(--bg-element); color:var(--text); font-size:12px; line-height:1.45; white-space:pre-wrap; }
+  .meeting-brief, .meeting-capture, .meeting-insights { display:flex; align-items:center; gap:6px; width:100%; font-size:11px; color:var(--text-muted); flex-wrap:wrap; }
+  .meeting-brief span:not(:first-of-type) { padding:2px 6px; background:var(--bg-element); border-radius:8px; }
+  .meeting-capture .compact-form { flex:1; min-width:220px; }
+  .recording { color:#ff635c; }
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 60px 20px;
+    color: var(--text-muted);
+  }
+  .session-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+    overflow: auto;
+  }
+  .session-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    background: var(--bg-secondary);
+    border-radius: 8px;
+  }
+  .session-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .session-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .session-title { font-size: 13px; color: var(--text); }
+  .session-meta { font-size: 11px; color: var(--text-muted); }
+  .frame-badge {
+    font-size: 11px;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+    padding: 2px 8px;
+    border-radius: 10px;
+  }
+  .stats, .rewind-grid, .compact-form { display:flex; gap:8px; }
+  .timeline-heading { display:flex; align-items:center; justify-content:space-between; }
+  .stats { font-size:11px; color:var(--text-muted); }
+  .rewind-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  section { min-width:0; }
+  h3 { margin:0 0 6px; font-size:11px; text-transform:uppercase; color:var(--text-muted); }
+  .compact-row { display:flex; width:100%; justify-content:space-between; gap:8px; padding:6px 0; border:0; border-bottom:1px solid var(--border-subtle); background:transparent; color:var(--text); font-size:12px; text-align:left; }
+  .compact-row span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-muted); }
+  .action { cursor:pointer; }
+  .compact-form input { min-width:0; flex:1; background:var(--bg-element); border:0; border-radius:4px; color:var(--text); padding:5px 7px; }
+  .transcription { margin:4px 0 6px; color:var(--text-muted); font-size:11px; line-height:1.4; }
+  .meeting-record { margin:4px 0; color:var(--text); font-size:11px; line-height:1.4; }
+  .frame-preview { display:block; width:100%; max-height:180px; margin:6px 0 10px; object-fit:contain; border-radius:4px; background:var(--bg-element); }
+  .playback-backdrop { position:fixed; inset:0; z-index:20; display:grid; place-items:center; padding:24px; background:rgb(0 0 0 / 72%); }
+  .playback { display:flex; flex-direction:column; width:min(100%, 960px); max-height:calc(100vh - 48px); gap:12px; padding:16px; border:1px solid var(--border); border-radius:12px; background:var(--bg-secondary); }
+  .playback-header, .playback-controls { display:flex; align-items:center; gap:8px; }
+  .playback-header { justify-content:space-between; color:var(--text-muted); font-size:12px; }
+  .playback-frame { display:grid; min-height:280px; place-items:center; overflow:hidden; border-radius:8px; background:#000; color:var(--text-muted); }
+  .playback-frame img { display:block; max-width:100%; max-height:calc(100vh - 270px); object-fit:contain; }
+  .playback-slider { width:100%; }
+  .playback-controls { justify-content:center; }
+  .playback-controls select { border:0; border-radius:4px; padding:5px; color:var(--text); background:var(--bg-element); }
+  .playback-info { margin:0; color:var(--text-muted); font-size:12px; text-align:center; }
+
+  .timeline-time {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    min-width: 42px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .timeline-preview {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+    flex: 1;
+  }
+
+</style>

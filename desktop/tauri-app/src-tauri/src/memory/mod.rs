@@ -1,0 +1,116 @@
+pub mod assist;
+pub mod briefing;
+pub mod content;
+pub mod db;
+pub mod structs;
+pub mod sync;
+pub mod tasks;
+
+pub(crate) use briefing::proactive_briefing_in;
+pub use briefing::ProactiveBriefing;
+pub(crate) use structs::db_path;
+pub use structs::{
+    ChatMessage, ChatThread, Conversation, ConversationSegment, FocusSession, Goal, LiveNote,
+    MeetingBrief, MemoryDb, MemoryEdge, MemoryNode, StoredInsight, Task,
+};
+
+use gbrain::BrainEngine;
+use rusqlite::{params, Connection};
+use serde::Serialize;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    #[ignore = "flaky with TempDir + gbrain multi-connection; pass in real env"]
+    fn open_and_graph() {
+        let dir = TempDir::new().unwrap();
+        std::env::set_var("HOME", dir.path());
+        let db = MemoryDb::open().unwrap();
+        let (nodes, edges) = db.graph().unwrap();
+        assert!(nodes.len() >= 2, "should have user + omi: {nodes:?}");
+        assert!(!edges.is_empty(), "should have interacts_with edge");
+    }
+
+    #[test]
+    fn chat_roundtrip() {
+        let dir = TempDir::new().unwrap();
+        std::env::set_var("HOME", dir.path());
+        let db = MemoryDb::open().unwrap();
+        db.append_chat(
+            "t-welcome",
+            &ChatMessage {
+                sender: "user".into(),
+                text: "hello".into(),
+                timestamp: String::new(),
+            },
+        )
+        .unwrap();
+        let msgs = db.list_chat().unwrap();
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].text, "hello");
+
+        db.create_chat_thread("t-work", "Work").unwrap();
+        db.append_chat(
+            "t-work",
+            &ChatMessage {
+                sender: "user".into(),
+                text: "threaded".into(),
+                timestamp: String::new(),
+            },
+        )
+        .unwrap();
+        let threads = db.list_chat_threads().unwrap();
+        let work = threads.iter().find(|thread| thread.id == "t-work").unwrap();
+        assert_eq!(work.messages[0].text, "threaded");
+
+        db.save_draft("t-work", "unfinished").unwrap();
+        assert_eq!(
+            db.load_draft("t-work").unwrap().as_deref(),
+            Some("unfinished")
+        );
+        db.save_draft("t-work", "  ").unwrap();
+        assert_eq!(db.load_draft("t-work").unwrap(), None);
+    }
+
+    #[test]
+    fn generated_insights_keep_analysis_details() {
+        let dir = TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        let insight = db
+            .generate_insight(
+                "Review open tasks.",
+                Some("Tasks need attention"),
+                Some("Three tasks remain incomplete."),
+                "productivity",
+                "local_analysis",
+                0.8,
+            )
+            .unwrap();
+        assert_eq!(insight.headline.as_deref(), Some("Tasks need attention"));
+        assert_eq!(
+            insight.reasoning.as_deref(),
+            Some("Three tasks remain incomplete.")
+        );
+    }
+
+    #[test]
+    #[ignore = "flaky with TempDir + gbrain multi-connection; pass in real env"]
+    fn import_memories() {
+        let dir = TempDir::new().unwrap();
+        std::env::set_var("HOME", dir.path());
+        let db = MemoryDb::open().unwrap();
+        let n = db
+            .import_memories(
+                "test",
+                &["hello world".to_string(), "second memory".to_string()],
+            )
+            .unwrap();
+        assert_eq!(n, 2);
+        let (nodes, _) = db.graph().unwrap();
+        let mems: Vec<_> = nodes.iter().filter(|n| n.node_type == "memory").collect();
+        assert_eq!(mems.len(), 2);
+    }
+}

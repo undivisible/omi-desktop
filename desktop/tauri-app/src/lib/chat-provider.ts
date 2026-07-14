@@ -1,0 +1,44 @@
+import type { Settings } from "./tauri";
+import type { ProviderCredential } from "./provider-models";
+
+export type ChatProviderConfig = {
+  provider: string;
+  key: string;
+  endpoint: string;
+  model: string;
+};
+
+export function chatProviderConfig(
+  settings: Settings,
+  keys: Record<string, ProviderCredential>,
+  models: Record<string, string[]> = {},
+): ChatProviderConfig {
+  const provider = settings.provider;
+  const credential = keys[provider];
+  return {
+    provider,
+    key: credential?.key || settings.apiKey || "",
+    endpoint: chatEndpoint(provider, credential?.endpoint || settings.endpoint),
+    model: settings.chatModel || credential?.model || models[provider]?.[0] || "",
+  };
+}
+
+export function chatEndpoint(provider: string, custom?: string): string {
+  if (custom) return custom;
+  return {
+    openai: "https://api.openai.com/v1",
+    anthropic: "https://api.anthropic.com/v1",
+    grok: "https://api.x.ai/v1",
+    deepseek: "https://api.deepseek.com/v1",
+    gemini: "https://generativelanguage.googleapis.com/v1beta",
+    mistral: "https://api.mistral.ai/v1",
+    groq: "https://api.groq.com/openai/v1",
+    openrouter: "https://openrouter.ai/api/v1",
+    together: "https://api.together.xyz/v1",
+    fireworks: "https://api.fireworks.ai/inference/v1",
+    perplexity: "https://api.perplexity.ai",
+    cohere: "https://api.cohere.com/v2",
+    cerebras: "https://api.cerebras.ai/v1",
+    sambanova: "https://api.sambanova.ai/v1",
+  }[provider] || "https://api.openai.com/v1";
+}

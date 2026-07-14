@@ -1,0 +1,243 @@
+use super::*;
+use crate::memory::structs::db_path;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+impl MemoryDb {
+    pub fn open() -> Result<Self, String> {
+        Self::open_at(db_path())
+    }
+
+    pub(crate) fn open_at(path: PathBuf) -> Result<Self, String> {
+        let dir = path
+            .parent()
+            .ok_or_else(|| "memory database has no parent directory".to_string())?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("create ~/.omi: {e}"))?;
+
+        // 1. Open gbrain engine (creates pages/links/tags/… tables + FTS)
+        let brain =
+            BrainEngine::open_scoped(&path, "default").map_err(|e| format!("gbrain open: {e}"))?;
+
+        // 2. Add chat table (gbrain schema has timeline but not raw chat)
+        let conn = Connection::open(&path).map_err(|e| format!("conn: {e}"))?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS chat (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sender TEXT NOT NULL,
+                text TEXT NOT NULL,
+                timestamp TEXT NOT NULL DEFAULT ''
+            );",
+        )
+        .map_err(|e| format!("chat table: {e}"))?;
+
+        let has_thread_id = conn
+            .prepare("PRAGMA table_info(chat)")
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get::<_, String>(1))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| format!("chat schema: {e}"))?
+            .iter()
+            .any(|column| column == "thread_id");
+        if !has_thread_id {
+            conn.execute(
+                "ALTER TABLE chat ADD COLUMN thread_id TEXT NOT NULL DEFAULT 't-welcome'",
+                [],
+            )
+            .map_err(|e| format!("chat migration: {e}"))?;
+        }
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS chat_threads (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            INSERT OR IGNORE INTO chat_threads (id, title) VALUES ('t-welcome', 'Welcome');",
+        )
+        .map_err(|e| format!("chat threads: {e}"))?;
+
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS live_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                text TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'manual',
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );",
+        )
+        .map_err(|e| format!("live_notes table: {e}"))?;
+
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL DEFAULT '',
+                started_at TEXT NOT NULL,
+                ended_at TEXT,
+                duration_secs INTEGER NOT NULL DEFAULT 0,
+                speaker_count INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'recording',
+                source TEXT DEFAULT 'capture'
+            );
+            CREATE TABLE IF NOT EXISTS conversation_segments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id TEXT NOT NULL,
+                speaker_index INTEGER NOT NULL DEFAULT 0,
+                speaker_label TEXT,
+                text TEXT NOT NULL,
+                start_secs REAL NOT NULL DEFAULT 0,
+                end_secs REAL,
+                is_user INTEGER NOT NULL DEFAULT 0,
+                person_id TEXT,
+                FOREIGN KEY (conversation_id) REFERENCES conversations(id)
+            );
+            CREATE TABLE IF NOT EXISTS chat_drafts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                thread_id TEXT NOT NULL,
+                text TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS tasks (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                category TEXT NOT NULL DEFAULT 'no_deadline',
+                status TEXT NOT NULL DEFAULT 'incomplete',
+                priority TEXT NOT NULL DEFAULT 'medium',
+                due_date TEXT,
+                tags TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS focus_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL DEFAULT '',
+                started_at TEXT NOT NULL,
+                ended_at TEXT,
+                duration_secs INTEGER,
+                app_tracked TEXT NOT NULL DEFAULT '[]',
+                note TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS goals (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                goal_type TEXT NOT NULL DEFAULT 'numeric',
+                target REAL NOT NULL DEFAULT 0,
+                min_val REAL,
+                max_val REAL,
+                progress REAL NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'active',
+                linked_task_ids TEXT NOT NULL DEFAULT '[]',
+                reasoning TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS insights (
+                id TEXT PRIMARY KEY,
+                insight_text TEXT NOT NULL,
+                headline TEXT,
+                reasoning TEXT,
+                category TEXT NOT NULL DEFAULT 'other',
+                source_app TEXT NOT NULL DEFAULT 'Unknown',
+                confidence REAL NOT NULL DEFAULT 0.5,
+                context_summary TEXT NOT NULL DEFAULT '',
+                current_activity TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                is_read INTEGER NOT NULL DEFAULT 0,
+                is_dismissed INTEGER NOT NULL DEFAULT 0
+            );",
+        )
+        .map_err(|e| format!("conversations tables: {e}"))?;
+        super::sync::initialize(&conn)?;
+
+        // 3. Migrate legacy nodes/edges → gbrain pages/links if pages empty
+        let page_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pages WHERE tenant_id='default' AND deleted=0",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        if page_count == 0 {
+            let has_old: bool = conn
+                .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='nodes'")
+                .and_then(|mut s| s.exists([]))
+                .unwrap_or(false);
+            if has_old {
+                let _ = conn.execute_batch(
+                    "INSERT OR IGNORE INTO pages (tenant_id, slug, title, page_type, body, source, deleted, updated_at)
+                     SELECT 'default', id, label, node_type, '', 'legacy', 0, datetime('now') FROM nodes;
+                     INSERT OR IGNORE INTO links (tenant_id, from_slug, to_slug, rel, created_at)
+                     SELECT 'default', source, target, label, datetime('now') FROM edges;",
+                );
+            }
+        }
+
+        // 4. Seed default user+omi if still empty
+        let after: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pages WHERE tenant_id='default' AND deleted=0",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        if after == 0 {
+            brain
+                .put_page("user", "User Profile", "user", "", "local")
+                .map_err(|e| e.to_string())?;
+            brain
+                .put_page("omi", "Omi Assistant", "agent", "", "local")
+                .map_err(|e| e.to_string())?;
+            brain
+                .add_link("user", "omi", "interacts_with")
+                .map_err(|e| e.to_string())?;
+        }
+
+        Ok(MemoryDb {
+            brain,
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn path_display() -> String {
+        db_path().display().to_string()
+    }
+}
+
+impl MemoryDb {
+    /// Expose the underlying BrainEngine for advanced operations.
+    pub fn brain(&self) -> &BrainEngine {
+        &self.brain
+    }
+
+    /// Direct SQL connection for focus/insight/live_notes custom tables.
+    pub fn conn(&self) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
+        self.conn.lock().map_err(|e| e.to_string())
+    }
+
+    pub fn graph(&self) -> Result<(Vec<MemoryNode>, Vec<MemoryEdge>), String> {
+        Ok((self.list_nodes()?, self.list_edges()?))
+    }
+
+    // --- gbrain extras exposed to frontend ---
+    pub fn search_memories(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String, f32)>, String> {
+        // returns (slug, title, score)
+        let hits = self.brain.search(query, limit).map_err(|e| e.to_string())?;
+        Ok(hits
+            .into_iter()
+            .map(|h| (h.slug, h.title, h.score))
+            .collect())
+    }
+
+    pub fn brain_stats(&self) -> Result<(usize, usize, usize), String> {
+        let s = self.brain.brain_stats().map_err(|e| e.to_string())?;
+        Ok((s.page_count, s.link_count, s.tag_count))
+    }
+}

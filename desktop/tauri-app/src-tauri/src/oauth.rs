@@ -1,0 +1,770 @@
+//! Real provider OAuth flows (not fake `omi-desktop` client ids).
+//!
+//! ChatGPT / Codex: openclaw openai-chatgpt-oauth-flow
+//!   client_id app_EMoamEEZ73f0CkXaXp7hrann
+//!   authorize https://auth.openai.com/oauth/authorize
+//!   token     https://auth.openai.com/oauth/token
+//!   redirect  http://localhost:1455/auth/callback
+//!   PKCE S256
+//!
+//! xAI / Grok: pi-xai-oauth
+//!   client_id b1a00492-073a-47ea-816f-4c329264a828
+//!   issuer    https://auth.x.ai
+//!   redirect  http://127.0.0.1:56121/callback
+//!   PKCE S256
+//!
+//! Anthropic / Claude: no public browser OAuth client for third-party apps.
+//! Import Claude Code CLI credentials or accept a setup-token / API key.
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum OAuthState {
+    #[default]
+    Idle,
+    Pending,
+    Connected,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OAuthTokens {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_at: u64,
+    pub provider: String,
+}
+
+pub struct OAuthHub {
+    pub status: Mutex<HashMap<String, OAuthState>>,
+    pub codes: Mutex<HashMap<String, String>>,
+    pub verifiers: Mutex<HashMap<String, String>>,
+    pub redirect_uris: Mutex<HashMap<String, String>>,
+    pub tokens: Mutex<HashMap<String, OAuthTokens>>,
+    pub last_error: Mutex<HashMap<String, String>>,
+}
+
+fn omi_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".omi-tauri")
+}
+
+fn token_path() -> PathBuf {
+    omi_dir().join("oauth_tokens.json")
+}
+
+impl Default for OAuthHub {
+    fn default() -> Self {
+        let hub = Self {
+            status: Mutex::new(HashMap::new()),
+            codes: Mutex::new(HashMap::new()),
+            verifiers: Mutex::new(HashMap::new()),
+            redirect_uris: Mutex::new(HashMap::new()),
+            tokens: Mutex::new(HashMap::new()),
+            last_error: Mutex::new(HashMap::new()),
+        };
+        hub.load_tokens_from_disk();
+        hub
+    }
+}
+
+impl OAuthHub {
+    fn load_tokens_from_disk(&self) {
+        let path = token_path();
+        let Ok(raw) = fs::read_to_string(path) else {
+            return;
+        };
+        let Ok(tokens) = serde_json::from_str::<HashMap<String, OAuthTokens>>(&raw) else {
+            return;
+        };
+        let now = now_ms() as u64 / 1000;
+        let mut token_map = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
+        let mut status_map = self.status.lock().unwrap_or_else(|e| e.into_inner());
+        for (provider, token) in tokens {
+            if token.expires_at > now || !token.refresh_token.is_empty() {
+                status_map.insert(provider.clone(), OAuthState::Connected);
+                token_map.insert(provider, token);
+            }
+        }
+    }
+
+    fn save_tokens_to_disk(&self) -> Result<(), String> {
+        fs::create_dir_all(omi_dir()).map_err(|e| format!("create ~/.omi: {e}"))?;
+        let raw =
+            serde_json::to_string_pretty(&*self.tokens.lock().unwrap_or_else(|e| e.into_inner()))
+                .map_err(|e| format!("serialize oauth tokens: {e}"))?;
+        fs::write(token_path(), raw).map_err(|e| format!("write oauth tokens: {e}"))
+    }
+
+    pub fn store_tokens(&self, provider: &str, tokens: OAuthTokens) -> Result<(), String> {
+        self.tokens
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(provider.to_string(), tokens);
+        self.set(provider, OAuthState::Connected);
+        self.save_tokens_to_disk()
+    }
+}
+
+impl OAuthHub {
+    pub fn set(&self, provider: &str, state: OAuthState) {
+        self.status
+            .lock()
+            .unwrap()
+            .insert(provider.to_string(), state);
+    }
+
+    pub fn get(&self, provider: &str) -> OAuthState {
+        self.status
+            .lock()
+            .unwrap()
+            .get(provider)
+            .cloned()
+            .unwrap_or(OAuthState::Idle)
+    }
+
+    pub fn all(&self) -> HashMap<String, OAuthState> {
+        self.status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn set_error(&self, provider: &str, msg: impl Into<String>) {
+        self.last_error
+            .lock()
+            .unwrap()
+            .insert(provider.to_string(), msg.into());
+        self.set(provider, OAuthState::Failed);
+    }
+
+    pub fn error(&self, provider: &str) -> Option<String> {
+        self.last_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(provider)
+            .cloned()
+    }
+}
+
+// --- ChatGPT / Codex (openclaw) ---
+const OPENAI_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
+const OPENAI_AUTHORIZE: &str = "https://auth.openai.com/oauth/authorize";
+const OPENAI_TOKEN: &str = "https://auth.openai.com/oauth/token";
+// Allowed Codex/Zed redirects only: localhost:1455|1457/auth/callback
+const OPENAI_CALLBACK_PORTS: [u16; 2] = [1455, 1457];
+const OPENAI_SCOPE: &str = "openid profile email offline_access";
+
+// --- xAI / Grok (pi-xai-oauth) ---
+const XAI_CLIENT_ID: &str = "b1a00492-073a-47ea-816f-4c329264a828";
+const XAI_DISCOVERY: &str = "https://auth.x.ai/.well-known/openid-configuration";
+const XAI_SCOPE: &str = "openid profile email offline_access grok-cli:access api:access";
+const XAI_REDIRECT_HOST: &str = "127.0.0.1";
+const XAI_REDIRECT_PORT: u16 = 56121;
+const XAI_REDIRECT_PATH: &str = "/callback";
+
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+}
+
+fn base64url(bytes: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut s = String::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b0 = bytes[i] as u32;
+        let b1 = if i + 1 < bytes.len() {
+            bytes[i + 1] as u32
+        } else {
+            0
+        };
+        let b2 = if i + 2 < bytes.len() {
+            bytes[i + 2] as u32
+        } else {
+            0
+        };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        s.push(T[((triple >> 18) & 63) as usize] as char);
+        s.push(T[((triple >> 12) & 63) as usize] as char);
+        if i + 1 < bytes.len() {
+            s.push(T[((triple >> 6) & 63) as usize] as char);
+        }
+        if i + 2 < bytes.len() {
+            s.push(T[(triple & 63) as usize] as char);
+        }
+        i += 3;
+    }
+    s
+}
+
+fn pkce_pair() -> (String, String) {
+    let mut raw = [0u8; 32];
+    getrandom::getrandom(&mut raw).expect("entropy");
+    let verifier = base64url(&raw);
+    let mut hasher = Sha256::new();
+    hasher.update(verifier.as_bytes());
+    let challenge = base64url(&hasher.finalize());
+    (verifier, challenge)
+}
+
+fn urlencoding_lite(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// Start OAuth for provider; opens browser. Returns authorize URL.
+pub fn start_provider_oauth(
+    hub: std::sync::Arc<OAuthHub>,
+    provider: &str,
+) -> Result<String, String> {
+    match provider {
+        "openai" | "chatgpt" => start_openai(hub),
+        "grok" | "xai" => start_xai(hub),
+        "anthropic" | "claude" => start_anthropic(hub),
+        _ => Err(format!("unknown oauth provider {provider}")),
+    }
+}
+
+fn start_openai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
+    // Match Zed's openai_subscribed OAuth (crates/language_models/.../openai_subscribed.rs):
+    // - client_id app_EMoamEEZ73f0CkXaXp7hrann
+    // - redirect http://localhost:1455|1457/auth/callback only
+    // - scope openid profile email offline_access
+    // - originator=codex_cli_rs
+    // - start listener BEFORE opening browser
+    let provider = "openai";
+    hub.set(provider, OAuthState::Pending);
+    let (verifier, challenge) = pkce_pair();
+    // CSRF state: hex like Zed (not "omi-" prefix which is fine either way)
+    let state = format!("{:x}", now_ms());
+
+    let mut bound_port = None;
+    let mut last_err = String::new();
+    for port in OPENAI_CALLBACK_PORTS {
+        // Bind 0.0.0.0 so localhost resolution works regardless IPv4/IPv6
+        match spawn_loopback_fixed(
+            hub.clone(),
+            provider.into(),
+            state.clone(),
+            "0.0.0.0",
+            port,
+            "/auth/callback",
+            Some(OPENAI_TOKEN),
+            Some(OPENAI_CLIENT_ID),
+        ) {
+            Ok(()) => {
+                bound_port = Some(port);
+                break;
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    let port = bound_port.ok_or_else(|| {
+        format!(
+            "Could not bind OAuth callback on 1455 or 1457 ({last_err}). Free a port and retry."
+        )
+    })?;
+    let redirect = format!("http://localhost:{port}/auth/callback");
+
+    hub.verifiers
+        .lock()
+        .unwrap()
+        .insert(provider.into(), verifier);
+    hub.redirect_uris
+        .lock()
+        .unwrap()
+        .insert(provider.into(), redirect.clone());
+
+    let url = format!(
+        "{OPENAI_AUTHORIZE}?response_type=code&client_id={cid}&redirect_uri={redir}&scope={scope}&code_challenge={ch}&code_challenge_method=S256&state={st}&id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=codex_cli_rs",
+        cid = urlencoding_lite(OPENAI_CLIENT_ID),
+        redir = urlencoding_lite(&redirect),
+        scope = urlencoding_lite(OPENAI_SCOPE),
+        ch = urlencoding_lite(&challenge),
+        st = urlencoding_lite(&state),
+    );
+
+    open_browser(&url)?;
+    Ok(url)
+}
+
+fn start_xai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
+    let provider = "grok";
+    hub.set(provider, OAuthState::Pending);
+    let (verifier, challenge) = pkce_pair();
+    let state = format!("omi-{}", now_ms());
+    let nonce = format!("n-{}", now_ms());
+
+    // discovery
+    let (auth_ep, token_ep) = xai_discovery()?;
+    let redirect = format!("http://{XAI_REDIRECT_HOST}:{XAI_REDIRECT_PORT}{XAI_REDIRECT_PATH}");
+
+    hub.verifiers
+        .lock()
+        .unwrap()
+        .insert(provider.into(), verifier);
+    hub.redirect_uris
+        .lock()
+        .unwrap()
+        .insert(provider.into(), redirect.clone());
+
+    spawn_loopback_fixed(
+        hub.clone(),
+        provider.into(),
+        state.clone(),
+        XAI_REDIRECT_HOST,
+        XAI_REDIRECT_PORT,
+        XAI_REDIRECT_PATH,
+        Some(&token_ep),
+        Some(XAI_CLIENT_ID),
+    )?;
+
+    let url = format!(
+        "{auth}?response_type=code&client_id={cid}&redirect_uri={redir}&scope={scope}&code_challenge={ch}&code_challenge_method=S256&state={st}&nonce={nonce}",
+        auth = auth_ep,
+        cid = urlencoding_lite(XAI_CLIENT_ID),
+        redir = urlencoding_lite(&redirect),
+        scope = urlencoding_lite(XAI_SCOPE),
+        ch = urlencoding_lite(&challenge),
+        st = urlencoding_lite(&state),
+        nonce = urlencoding_lite(&nonce),
+    );
+    open_browser(&url)?;
+    Ok(url)
+}
+
+fn xai_discovery() -> Result<(String, String), String> {
+    // use curl to avoid adding reqwest if not present — but we can use ureq-less std + curl
+    let out = Command::new("curl")
+        .args(["-fsSL", XAI_DISCOVERY])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err("xAI OAuth discovery failed".into());
+    }
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("discovery json: {e}"))?;
+    let auth = v
+        .get("authorization_endpoint")
+        .and_then(|x| x.as_str())
+        .ok_or("missing authorization_endpoint")?
+        .to_string();
+    let token = v
+        .get("token_endpoint")
+        .and_then(|x| x.as_str())
+        .ok_or("missing token_endpoint")?
+        .to_string();
+    if !auth.contains("x.ai") || !token.contains("x.ai") {
+        return Err("unexpected xAI discovery endpoints".into());
+    }
+    Ok((auth, token))
+}
+
+/// Anthropic: import Claude CLI oauth if present; else open Claude Code login docs / console.
+fn start_anthropic(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
+    let provider = "anthropic";
+    hub.set(provider, OAuthState::Pending);
+
+    if let Some(tokens) = import_claude_cli_credentials() {
+        hub.tokens.lock().unwrap().insert(provider.into(), tokens);
+        hub.set(provider, OAuthState::Connected);
+        return Ok("claude-cli://imported".into());
+    }
+
+    // No public third-party Anthropic browser OAuth client.
+    // Prefer Claude Code CLI setup-token (openclaw path).
+    let url = "https://code.claude.com/docs/en/setup";
+    let _ = open_browser(url);
+    hub.set_error(
+        provider,
+        "Claude Code CLI setup-token: run `claude`, then `claude setup-token` (or Claude Code → settings), paste the token below. Or import existing CLI login from ~/.claude.",
+    );
+    hub.set(provider, OAuthState::Pending);
+    Ok(url.into())
+}
+
+fn import_claude_cli_credentials() -> Option<OAuthTokens> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
+    let candidates = [
+        home.join(".claude/.credentials.json"),
+        home.join(".config/claude/credentials.json"),
+        home.join("Library/Application Support/Claude/credentials.json"),
+    ];
+    for path in candidates {
+        if !path.exists() {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        // Claude Code shapes vary; try common fields
+        let access = v
+            .pointer("/claudeAiOauth/accessToken")
+            .or_else(|| v.get("access_token"))
+            .or_else(|| v.pointer("/oauth/accessToken"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        let refresh = v
+            .pointer("/claudeAiOauth/refreshToken")
+            .or_else(|| v.get("refresh_token"))
+            .or_else(|| v.pointer("/oauth/refreshToken"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        if access.is_empty() {
+            continue;
+        }
+        let expires = v
+            .pointer("/claudeAiOauth/expiresAt")
+            .or_else(|| v.get("expires_at"))
+            .and_then(|x| x.as_u64())
+            .unwrap_or_else(|| (now_ms() as u64 / 1000) + 3600);
+        return Some(OAuthTokens {
+            access_token: access.into(),
+            refresh_token: refresh.into(),
+            expires_at: expires,
+            provider: "anthropic".into(),
+        });
+    }
+    None
+}
+
+/// Accept Anthropic setup-token / API key as connected credential.
+pub fn connect_anthropic_token(hub: &OAuthHub, token: &str) -> Result<OAuthState, String> {
+    let t = token.trim();
+    if t.is_empty() {
+        return Err("empty token".into());
+    }
+    if t.len() < 20 {
+        return Err("Claude setup-token looks too short".into());
+    }
+    hub.store_tokens(
+        "anthropic",
+        OAuthTokens {
+            access_token: t.into(),
+            refresh_token: String::new(),
+            expires_at: (now_ms() as u64 / 1000) + 30 * 24 * 3600,
+            provider: "anthropic".into(),
+        },
+    )?;
+    Ok(OAuthState::Connected)
+}
+
+fn open_browser(url: &str) -> Result<(), String> {
+    Command::new("open")
+        .arg(url)
+        .status()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn spawn_loopback_fixed(
+    hub: std::sync::Arc<OAuthHub>,
+    provider: String,
+    expect_state: String,
+    host: &str,
+    port: u16,
+    path: &str,
+    token_url: Option<&str>,
+    client_id: Option<&str>,
+) -> Result<(), String> {
+    let listener = TcpListener::bind((host, port))
+        .or_else(|_| {
+            // if preferred port busy, still try — OpenAI requires 1455
+            TcpListener::bind((host, port))
+        })
+        .map_err(|e| {
+            format!("Could not bind OAuth callback {host}:{port} ({e}). Free the port and retry.")
+        })?;
+    listener.set_nonblocking(false).ok();
+    let path = path.to_string();
+    let token_url = token_url.map(|s| s.to_string());
+    let client_id = client_id.map(|s| s.to_string());
+
+    thread::spawn(move || {
+        let _ = listener.set_nonblocking(true);
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(180) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let mut buf = [0u8; 8192];
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let line = req.lines().next().unwrap_or("");
+                    let Some(req_path) = line.split_whitespace().nth(1) else {
+                        continue;
+                    };
+                    if !req_path.starts_with(&path) && !req_path.contains('?') {
+                        let body = "Not found";
+                        let _ = stream.write_all(
+                            format!(
+                                "HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                body.len()
+                            )
+                            .as_bytes(),
+                        );
+                        continue;
+                    }
+
+                    let q = req_path.split('?').nth(1).unwrap_or("");
+                    let mut code = None;
+                    let mut state = None;
+                    let mut error = None;
+                    for pair in q.split('&') {
+                        let mut it = pair.splitn(2, '=');
+                        let k = it.next().unwrap_or("");
+                        let v = it.next().unwrap_or("");
+                        match k {
+                            "code" => code = Some(url_decode(v)),
+                            "state" => state = Some(url_decode(v)),
+                            "error" => error = Some(url_decode(v)),
+                            _ => {}
+                        }
+                    }
+
+                    if let Some(err) = error {
+                        hub.set_error(&provider, err);
+                        let body = "<html><body style='font-family:sans-serif;background:#111;color:#eee;padding:40px'><h1>Authorization failed</h1><p>You can close this tab.</p></body></html>";
+                        let _ = stream.write_all(html_ok(body).as_bytes());
+                        break;
+                    }
+
+                    if state.as_deref() != Some(expect_state.as_str()) || code.is_none() {
+                        hub.set_error(&provider, "OAuth state mismatch or missing code");
+                        let body = "<html><body style='font-family:sans-serif;background:#111;color:#eee;padding:40px'><h1>State mismatch</h1><p>Return to Omi and try again.</p></body></html>";
+                        let _ = stream.write_all(html_ok(body).as_bytes());
+                        break;
+                    }
+
+                    if let Some(code) = code {
+                        hub.codes
+                            .lock()
+                            .unwrap()
+                            .insert(provider.clone(), code.clone());
+
+                        // exchange code
+                        if let (Some(token_url), Some(client_id)) =
+                            (token_url.as_ref(), client_id.as_ref())
+                        {
+                            match exchange_code(&hub, &provider, token_url, client_id, &code) {
+                                Ok(()) => {
+                                    hub.set(&provider, OAuthState::Connected);
+                                    let body = "<html><body style='font-family:sans-serif;background:#111;color:#eee;padding:40px'><h1>Connected</h1><p>You can close this tab and return to Omi.</p></body></html>";
+                                    let _ = stream.write_all(html_ok(body).as_bytes());
+                                }
+                                Err(e) => {
+                                    hub.set_error(&provider, e);
+                                    let body = "<html><body style='font-family:sans-serif;background:#111;color:#eee;padding:40px'><h1>Token exchange failed</h1><p>Return to Omi.</p></body></html>";
+                                    let _ = stream.write_all(html_ok(body).as_bytes());
+                                }
+                            }
+                        } else {
+                            hub.set(&provider, OAuthState::Connected);
+                            let body = "<html><body style='font-family:sans-serif;background:#111;color:#eee;padding:40px'><h1>Code received</h1></body></html>";
+                            let _ = stream.write_all(html_ok(body).as_bytes());
+                        }
+                    }
+                    break;
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(80));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    Ok(())
+}
+
+fn html_ok(body: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+fn url_decode(s: &str) -> String {
+    let mut out = String::new();
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => {
+                out.push(' ');
+                i += 1;
+            }
+            b'%' if i + 2 < b.len() => {
+                let hex = &s[i + 1..i + 3];
+                if let Ok(v) = u8::from_str_radix(hex, 16) {
+                    out.push(v as char);
+                    i += 3;
+                } else {
+                    out.push('%');
+                    i += 1;
+                }
+            }
+            c => {
+                out.push(c as char);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+fn exchange_code(
+    hub: &OAuthHub,
+    provider: &str,
+    token_url: &str,
+    client_id: &str,
+    code: &str,
+) -> Result<(), String> {
+    let verifier = hub
+        .verifiers
+        .lock()
+        .unwrap()
+        .get(provider)
+        .cloned()
+        .ok_or("missing PKCE verifier")?;
+    let redirect = hub
+        .redirect_uris
+        .lock()
+        .unwrap()
+        .get(provider)
+        .cloned()
+        .ok_or("missing redirect_uri")?;
+
+    let body = format!(
+        "grant_type=authorization_code&client_id={}&code={}&redirect_uri={}&code_verifier={}",
+        urlencoding_lite(client_id),
+        urlencoding_lite(code),
+        urlencoding_lite(&redirect),
+        urlencoding_lite(&verifier),
+    );
+
+    let out = Command::new("curl")
+        .args([
+            "-fsSL",
+            "-X",
+            "POST",
+            token_url,
+            "-H",
+            "Content-Type: application/x-www-form-urlencoded",
+            "-H",
+            "Accept: application/json",
+            "--data",
+            &body,
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!(
+            "token exchange failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("token json: {e}"))?;
+    let access = v
+        .get("access_token")
+        .and_then(|x| x.as_str())
+        .ok_or("no access_token")?
+        .to_string();
+    let refresh = v
+        .get("refresh_token")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    let expires_in = v.get("expires_in").and_then(|x| x.as_u64()).unwrap_or(3600);
+    let expires_at = (now_ms() as u64 / 1000) + expires_in;
+    hub.tokens.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        provider.into(),
+        OAuthTokens {
+            access_token: access,
+            refresh_token: refresh,
+            expires_at,
+            provider: provider.into(),
+        },
+    );
+    Ok(())
+}
+
+/// Paste authorization code from provider page (Grok shows a code when localhost redirect fails).
+pub fn submit_manual_oauth_code(
+    hub: &OAuthHub,
+    provider: &str,
+    code_or_url: &str,
+) -> Result<OAuthState, String> {
+    let raw = code_or_url.trim();
+    if raw.is_empty() {
+        return Err("empty code".into());
+    }
+    let code = if raw.starts_with("http") {
+        let q = raw.split('?').nth(1).unwrap_or("");
+        let mut code = None;
+        for pair in q.split('&') {
+            let mut it = pair.splitn(2, '=');
+            let k = it.next().unwrap_or("");
+            let v = it.next().unwrap_or("");
+            if k == "code" {
+                code = Some(url_decode(v));
+            }
+        }
+        code.ok_or_else(|| "URL missing code param".to_string())?
+    } else {
+        // bare code from Grok / paste
+        raw.to_string()
+    };
+
+    hub.codes
+        .lock()
+        .unwrap()
+        .insert(provider.to_string(), code.clone());
+
+    let (token_url, client_id) = match provider {
+        "openai" | "chatgpt" => (OPENAI_TOKEN.to_string(), OPENAI_CLIENT_ID.to_string()),
+        "grok" | "xai" => {
+            let (_, token) = xai_discovery()?;
+            (token, XAI_CLIENT_ID.to_string())
+        }
+        _ => return Err(format!("manual code not supported for {provider}")),
+    };
+
+    exchange_code(hub, provider, &token_url, &client_id, &code)?;
+    hub.set(provider, OAuthState::Connected);
+    Ok(OAuthState::Connected)
+}
+
+pub fn get_tokens(hub: &OAuthHub, provider: &str) -> Option<OAuthTokens> {
+    hub.tokens
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(provider)
+        .cloned()
+}

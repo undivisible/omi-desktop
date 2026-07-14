@@ -1,0 +1,199 @@
+<script lang="ts">
+  import { app, showToast } from "$lib/app.svelte";
+  import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import {
+    disableNotchMode,
+    enableNotchMode,
+    saveSettings,
+  } from "$lib/tauri";
+
+  async function win() {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    return getCurrentWindow();
+  }
+
+  async function close() {
+    try {
+      await (await win()).close();
+    } catch {
+      /* browser */
+    }
+  }
+  async function minimize() {
+    try {
+      await (await win()).minimize();
+    } catch {
+      /* browser */
+    }
+  }
+  async function toggleMax() {
+    try {
+      const w = await win();
+      if (await w.isMaximized()) await w.unmaximize();
+      else await w.maximize();
+    } catch {
+      /* browser */
+    }
+  }
+
+  async function toggleNotch() {
+    if (!app.onboarded) {
+      showToast("Finish setup first");
+      return;
+    }
+    try {
+      if (app.settings.notchMode) {
+        await disableNotchMode();
+        app.settings.notchMode = false;
+      } else {
+        await enableNotchMode();
+        app.settings.notchMode = true;
+      }
+      await saveSettings(app.settings);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Notch failed");
+    }
+  }
+
+  function openSettings() {
+    if (!app.onboarded) {
+      showToast("Finish setup first");
+      return;
+    }
+    app.settingsSection = "profile";
+    app.screen = "settings";
+  }
+</script>
+
+<div class="bar" data-tauri-drag-region>
+  <div class="lights">
+    <button type="button" class="dot close" aria-label="Close" onclick={() => void close()}>
+      <span class="glyph" aria-hidden="true">×</span>
+    </button>
+    <button type="button" class="dot min" aria-label="Minimize" onclick={() => void minimize()}>
+      <span class="glyph" aria-hidden="true">−</span>
+    </button>
+    <button type="button" class="dot max" aria-label="Zoom" onclick={() => void toggleMax()}>
+      <span class="glyph" aria-hidden="true">+</span>
+    </button>
+  </div>
+
+  <div class="title" data-tauri-drag-region>Omi</div>
+  <div class="spacer" data-tauri-drag-region></div>
+
+  <div class="trailing">
+    <button
+      type="button"
+      class="tool"
+      class:on={app.settings.notchMode}
+      title="Notch"
+      aria-label="Toggle notch"
+      onclick={() => void toggleNotch()}
+    >
+      <MaterialIcon name="picture_in_picture_alt" size={15} />
+    </button>
+    <button
+      type="button"
+      class="tool"
+      class:on={app.screen === "settings"}
+      title="Settings"
+      aria-label="Settings"
+      onclick={openSettings}
+    >
+      <MaterialIcon name="settings" size={15} />
+    </button>
+  </div>
+</div>
+
+<style>
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 0 12px 0 14px;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border-subtle);
+    -webkit-app-region: drag;
+  }
+  .lights {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dot {
+    position: relative;
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    -webkit-app-region: no-drag;
+    transition: filter 120ms ease;
+  }
+  .glyph {
+    font-size: 9px;
+    line-height: 1;
+    font-weight: 700;
+    opacity: 0;
+    color: rgba(0, 0, 0, 0.65);
+    transform: translateY(-0.5px);
+    transition: opacity 100ms ease;
+    pointer-events: none;
+  }
+  .lights:hover .glyph {
+    opacity: 1;
+  }
+  .close {
+    background: #ff5f57;
+  }
+  .min {
+    background: #febc2e;
+  }
+  .max {
+    background: #28c840;
+  }
+  .dot:hover {
+    filter: brightness(1.05);
+  }
+  .title {
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    user-select: none;
+  }
+  .spacer {
+    flex: 1;
+    min-width: 8px;
+    align-self: stretch;
+  }
+  .trailing {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    -webkit-app-region: no-drag;
+  }
+  .tool {
+    width: 30px;
+    height: 30px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-muted);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition:
+      background 140ms ease,
+      color 140ms ease;
+  }
+  .tool:hover,
+  .tool.on {
+    background: var(--bg-active);
+    color: var(--text);
+  }
+</style>
