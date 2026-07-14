@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Conversation, ConversationSegment } from "$lib/tauri";
+  import { renameConversationSpeaker, updateConversationSegment, type Conversation, type ConversationSegment } from "$lib/tauri";
+  import { showToast } from "$lib/app.svelte";
   import MaterialIcon from "./MaterialIcon.svelte";
 
   let {
@@ -13,6 +14,9 @@
     onFinalize: () => void;
     onDelete: () => void;
   } = $props();
+  let editingSegment = $state<number | null>(null);
+  let editingText = $state("");
+  let speakerNames = $state<Record<number, string>>({});
 
   function formatTime(secs: number): string {
     const m = Math.floor(secs / 60);
@@ -21,8 +25,33 @@
   }
 
   function speakerColor(i: number): string {
-    const colors = ["#4ade80", "#60a5fa", "#f472b6", "#fbbf24", "#a78bfa", "#34d399"];
+    const colors = ["#4ade80", "#60a5fa", "#f472b6", "#fbbf24", "#fb923c", "#34d399"];
     return colors[i % colors.length];
+  }
+
+  function startEditing(segment: ConversationSegment) {
+    editingSegment = segment.id;
+    editingText = segment.text;
+  }
+
+  async function saveSegment(segment: ConversationSegment) {
+    const text = editingText.trim();
+    if (!text || text === segment.text) {
+      editingSegment = null;
+      return;
+    }
+    await updateConversationSegment(conv.id, segment.id, text);
+    segment.text = text;
+    editingSegment = null;
+  }
+
+  async function saveSpeaker(segment: ConversationSegment) {
+    const label = (speakerNames[segment.speaker_index] ?? segment.speaker_label ?? "").trim();
+    if (!label || label === segment.speaker_label) return;
+    await renameConversationSpeaker(conv.id, segment.speaker_index, label);
+    for (const item of segments) {
+      if (item.speaker_index === segment.speaker_index) item.speaker_label = label;
+    }
   }
 </script>
 
@@ -43,12 +72,26 @@
         <div class="segment">
           <div class="speaker" style="color:{speakerColor(seg.speaker_index)}">
             <span class="dot" style="background:{speakerColor(seg.speaker_index)}"></span>
-            <span class="label">{seg.speaker_label || `Speaker ${seg.speaker_index + 1}`}</span>
+            <input
+              class="speaker-name"
+              aria-label={`Name speaker ${seg.speaker_index + 1}`}
+              value={speakerNames[seg.speaker_index] ?? seg.speaker_label ?? `Speaker ${seg.speaker_index + 1}`}
+              oninput={(event) => { speakerNames[seg.speaker_index] = event.currentTarget.value; }}
+              onchange={() => void saveSpeaker(seg).catch((error) => showToast(error instanceof Error ? error.message : "Could not rename speaker"))}
+            />
             {#if seg.start_secs > 0}
               <span class="time">{formatTime(seg.start_secs)}</span>
             {/if}
           </div>
-          <div class="text">{seg.text}</div>
+          {#if editingSegment === seg.id}
+            <textarea class="segment-editor" bind:value={editingText} aria-label="Transcript text"></textarea>
+            <div class="edit-actions">
+              <button class="ghost sm" onclick={() => { editingSegment = null; }}>Cancel</button>
+              <button class="ghost sm" onclick={() => void saveSegment(seg).catch((error) => showToast(error instanceof Error ? error.message : "Could not save transcript"))}>Save</button>
+            </div>
+          {:else}
+            <button class="text" onclick={() => startEditing(seg)} title="Edit transcript segment">{seg.text}</button>
+          {/if}
         </div>
       {/each}
     </div>
@@ -83,9 +126,13 @@
   .segments { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 8px 0; }
   .segment { padding: 8px 0; border-bottom: 1px solid var(--border); }
   .speaker { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .speaker-name { min-width: 0; max-width: 180px; border: 0; border-bottom: 1px solid transparent; background: transparent; color: inherit; font: inherit; padding: 0; }
+  .speaker-name:focus { outline: 0; border-bottom-color: currentColor; }
   .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
   .time { font-weight: 400; color: var(--text-muted); font-size: 11px; }
-  .text { font-size: 13px; line-height: 1.5; color: var(--text); padding-left: 14px; }
+  .text { display: block; width: 100%; border: 0; background: transparent; font-size: 13px; line-height: 1.5; color: var(--text); padding: 0 0 0 14px; text-align: left; cursor: text; }
+  .segment-editor { box-sizing: border-box; width: 100%; min-height: 84px; resize: vertical; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; line-height: 1.5; padding: 8px 10px; }
+  .edit-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
   .empty { flex: 1; display: flex; align-items: center; justify-content: center; }
   .actions {
     display: flex; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border);

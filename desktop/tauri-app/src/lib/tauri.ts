@@ -551,10 +551,6 @@ export async function importCalendarEvents(daysBack = 365, daysForward = 30): Pr
   return invoke<ConnectorImportResult>("import_calendar_events", { daysBack, daysForward });
 }
 
-export async function getBackendConversations(authToken?: string, limit = 50): Promise<unknown> {
-  return invoke("get_backend_conversations", { authToken: authToken || null, limit });
-}
-
 export async function importAppleNotes(selectedFolder?: string, limit = 200): Promise<ConnectorImportResult> {
   return invoke<ConnectorImportResult>("import_apple_notes", { selectedFolder: selectedFolder || null, limit });
 }
@@ -565,6 +561,10 @@ export async function importGmailAtom(maxResults = 50): Promise<ConnectorImportR
 
 export async function omiApiGet<T = unknown>(endpoint: string, authToken?: string): Promise<T> {
   return invoke<T>("omi_api_get", { endpoint, authToken: authToken || null });
+}
+
+export async function setAppEnabled(appId: string, enabled: boolean, authToken: string): Promise<void> {
+  await invoke("set_app_enabled", { appId, enabled, authToken });
 }
 
 export async function getUserSubscription(authToken: string): Promise<UserSubscription> {
@@ -654,6 +654,10 @@ export async function listConversations(limit = 50): Promise<Conversation[]> {
   return invoke<Conversation[]>("list_conversations", { limit });
 }
 
+export async function searchConversations(query: string, startedOn?: string, limit = 50): Promise<Conversation[]> {
+  return invoke<Conversation[]>("search_conversations", { query, startedOn: startedOn || null, limit });
+}
+
 export async function getConversation(id: string): Promise<Conversation | null> {
   return invoke<Conversation | null>("get_conversation", { id });
 }
@@ -668,6 +672,14 @@ export async function finalizeConversation(id: string, title: string): Promise<v
 
 export async function deleteConversation(id: string): Promise<void> {
   return invoke("delete_conversation", { id });
+}
+
+export async function updateConversationSegment(conversationId: string, segmentId: number, text: string): Promise<void> {
+  return invoke("update_conversation_segment", { conversationId, segmentId, text });
+}
+
+export async function renameConversationSpeaker(conversationId: string, speakerIndex: number, label: string): Promise<void> {
+  return invoke("rename_conversation_speaker", { conversationId, speakerIndex, label });
 }
 
 export async function startNewConversation(source?: string): Promise<Conversation> {

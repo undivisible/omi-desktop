@@ -3,7 +3,6 @@ pub mod briefing;
 pub mod content;
 pub mod db;
 pub mod structs;
-pub mod sync;
 pub mod tasks;
 
 pub(crate) use briefing::proactive_briefing_in;

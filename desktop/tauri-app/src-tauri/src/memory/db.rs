@@ -168,8 +168,6 @@ impl MemoryDb {
             );",
         )
         .map_err(|e| format!("conversations tables: {e}"))?;
-        super::sync::initialize(&conn)?;
-
         // 3. Migrate legacy nodes/edges → gbrain pages/links if pages empty
         let page_count: i64 = conn
             .query_row(

@@ -6,6 +6,7 @@ mod ble;
 mod capture;
 mod capture_policy;
 mod cloud_sync;
+mod commands;
 mod export;
 mod firebase_config;
 mod firestore;
@@ -95,13 +96,17 @@ use scan::{
 };
 
 use capture_policy::SystemAudioCaptureMode;
-use memory::{
-    Conversation, ConversationSegment, FocusSession, LiveNote, MeetingBrief, MemoryDb, MemoryEdge,
-    MemoryNode, StoredInsight,
+use commands::conversations::{
+    archive_chat_thread, create_chat_thread, delete_chat_draft, delete_chat_thread,
+    delete_conversation, finalize_conversation, get_chat_threads, get_conversation,
+    get_conversation_segments, get_memory_graph, get_memory_path, list_chat_drafts,
+    list_conversations, load_chat_draft, rename_chat_thread, rename_conversation_speaker,
+    save_chat_draft, search_conversations, start_new_conversation, update_conversation_segment,
 };
+use memory::{FocusSession, LiveNote, MeetingBrief, MemoryDb, StoredInsight};
 
 pub struct AppState {
-    pub memory: MemoryDb,
+    pub memory: Arc<MemoryDb>,
     pub last_scan: Mutex<Option<ScanSnapshot>>,
     pub oauth: Arc<OAuthHub>,
     #[cfg(desktop)]
@@ -116,7 +121,7 @@ impl AppState {
             MemoryDb::open().expect("memory db required")
         });
         Self {
-            memory,
+            memory: Arc::new(memory),
             last_scan: Mutex::new(None),
             oauth: Arc::new(OAuthHub::default()),
             #[cfg(desktop)]
@@ -1420,148 +1425,6 @@ fn mark_oauth_connected(state: tauri::State<'_, AppState>, provider: String) -> 
 }
 
 #[tauri::command]
-fn get_chat_threads(state: tauri::State<'_, AppState>) -> Result<Vec<memory::ChatThread>, String> {
-    state.memory.list_chat_threads()
-}
-
-#[tauri::command]
-fn create_chat_thread(
-    state: tauri::State<'_, AppState>,
-    id: String,
-    title: String,
-) -> Result<(), String> {
-    state.memory.create_chat_thread(&id, &title)
-}
-
-#[tauri::command]
-fn rename_chat_thread(
-    state: tauri::State<'_, AppState>,
-    id: String,
-    title: String,
-) -> Result<(), String> {
-    state.memory.rename_chat_thread(&id, &title)
-}
-
-#[tauri::command]
-fn archive_chat_thread(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    state.memory.archive_chat_thread(&id)
-}
-
-#[tauri::command]
-fn delete_chat_thread(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    state.memory.delete_chat_thread(&id)
-}
-
-// --- Chat Drafts ---
-#[tauri::command]
-fn save_chat_draft(
-    state: tauri::State<'_, AppState>,
-    thread_id: String,
-    text: String,
-) -> Result<(), String> {
-    state.memory.save_draft(&thread_id, &text)
-}
-
-#[tauri::command]
-fn load_chat_draft(
-    state: tauri::State<'_, AppState>,
-    thread_id: String,
-) -> Result<Option<String>, String> {
-    state.memory.load_draft(&thread_id)
-}
-
-#[tauri::command]
-fn list_chat_drafts(
-    state: tauri::State<'_, AppState>,
-) -> Result<Vec<(String, String, String)>, String> {
-    state.memory.list_drafts()
-}
-
-#[tauri::command]
-fn delete_chat_draft(state: tauri::State<'_, AppState>, thread_id: String) -> Result<(), String> {
-    state.memory.delete_draft(&thread_id)
-}
-
-#[tauri::command]
-fn get_memory_graph(state: tauri::State<'_, AppState>) -> (Vec<MemoryNode>, Vec<MemoryEdge>) {
-    state.memory.graph().unwrap_or_default()
-}
-
-#[tauri::command]
-fn get_memory_path() -> String {
-    MemoryDb::path_display()
-}
-
-#[tauri::command]
-fn list_conversations(
-    state: tauri::State<'_, AppState>,
-    limit: Option<usize>,
-) -> Vec<Conversation> {
-    state
-        .memory
-        .list_conversations(limit.unwrap_or(50))
-        .unwrap_or_default()
-}
-
-#[tauri::command]
-fn get_conversation(state: tauri::State<'_, AppState>, id: String) -> Option<Conversation> {
-    state.memory.get_conversation(&id).ok().flatten()
-}
-
-#[tauri::command]
-fn get_conversation_segments(
-    state: tauri::State<'_, AppState>,
-    id: String,
-) -> Vec<ConversationSegment> {
-    state
-        .memory
-        .get_conversation_segments(&id)
-        .unwrap_or_default()
-}
-
-#[tauri::command]
-fn finalize_conversation(
-    state: tauri::State<'_, AppState>,
-    id: String,
-    title: String,
-) -> Result<(), String> {
-    state.memory.finalize_conversation(&id, &title)
-}
-
-#[tauri::command]
-fn delete_conversation(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    state.memory.delete_conversation(&id)
-}
-
-#[tauri::command]
-fn start_new_conversation(
-    state: tauri::State<'_, AppState>,
-    source: Option<String>,
-) -> Result<Conversation, String> {
-    let id = format!(
-        "conv-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let now = chrono::Utc::now().to_rfc3339();
-    let title = "New conversation";
-    let src = source.unwrap_or_else(|| "capture".to_string());
-    state.memory.insert_conversation(&id, title, &now, &src)?;
-    Ok(Conversation {
-        id,
-        title: title.to_string(),
-        started_at: now,
-        ended_at: None,
-        duration_secs: 0,
-        speaker_count: 1,
-        status: "recording".into(),
-        source: src,
-    })
-}
-
-#[tauri::command]
 fn delete_insight(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
     state.memory.delete_insight(&id)
 }
@@ -2315,6 +2178,42 @@ async fn omi_api_get(
     serde_json::from_str(&body).map_err(|e| format!("decode API response: {e}"))
 }
 
+#[tauri::command]
+async fn set_app_enabled(app_id: String, enabled: bool, auth_token: String) -> Result<(), String> {
+    let auth_token = auth_token.trim();
+    if auth_token.is_empty() {
+        return Err("Connect your cloud account to manage apps".into());
+    }
+    let base =
+        std::env::var("OMI_PYTHON_API_URL").unwrap_or_else(|_| "https://api.omi.me/".to_string());
+    let path = if enabled {
+        "v1/apps/enable"
+    } else {
+        "v1/apps/disable"
+    };
+    let mut url = reqwest::Url::parse(&format!("{}/{}", base.trim_end_matches('/'), path))
+        .map_err(|_| "Invalid Omi API URL".to_string())?;
+    url.query_pairs_mut().append_pair("app_id", &app_id);
+    let response = reqwest::Client::new()
+        .post(url)
+        .bearer_auth(auth_token)
+        .header("X-App-Platform", "macos")
+        .header("X-App-Version", env!("CARGO_PKG_VERSION"))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status.is_success() {
+        Ok(())
+    } else {
+        let body = response.text().await.map_err(|error| error.to_string())?;
+        Err(format!(
+            "Omi API {status}: {}",
+            body.chars().take(240).collect::<String>()
+        ))
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct CustomerPortalSession {
     url: String,
@@ -2525,58 +2424,6 @@ async fn firestore_delete(
     enabled: bool,
 ) -> Result<(), String> {
     firestore::delete(&path, project_id, auth_token, enabled).await
-}
-
-#[tauri::command]
-async fn get_backend_conversations(
-    state: tauri::State<'_, AppState>,
-    auth_token: Option<String>,
-    limit: Option<u32>,
-) -> Result<serde_json::Value, String> {
-    let base =
-        std::env::var("OMI_PYTHON_API_URL").unwrap_or_else(|_| "https://api.omi.me/".to_string());
-    let base = if base.ends_with('/') {
-        base
-    } else {
-        format!("{base}/")
-    };
-    let url = format!(
-        "{}v1/conversations?limit={}&offset=0",
-        base,
-        limit.unwrap_or(50)
-    );
-    let client = reqwest::Client::new();
-    let mut req = client
-        .get(url)
-        .header("Content-Type", "application/json")
-        .header("X-App-Platform", "macos")
-        .header("X-App-Version", env!("CARGO_PKG_VERSION"));
-    if let Some(token) = auth_token.filter(|t| !t.trim().is_empty()) {
-        req = req.bearer_auth(token);
-    }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    let status = resp.status();
-    let body = resp.text().await.map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        return Err(format!(
-            "Omi API {status}: {}",
-            body.chars().take(240).collect::<String>()
-        ));
-    }
-    let response = serde_json::from_str(&body).map_err(|e| format!("decode conversations: {e}"))?;
-    if !memory::sync::recognizes_backend_response(&response) {
-        return Ok(response);
-    }
-    let local = state
-        .memory
-        .list_conversations(limit.unwrap_or(50) as usize)?;
-    let conn = state.memory.conn()?;
-    memory::sync::reconcile_backend_response(
-        &conn,
-        response,
-        &local,
-        chrono::Utc::now().timestamp_millis(),
-    )
 }
 
 #[tauri::command]
@@ -3187,10 +3034,13 @@ pub fn run() {
             delete_live_note,
             search_live_notes,
             list_conversations,
+            search_conversations,
             get_conversation,
             get_conversation_segments,
             finalize_conversation,
             delete_conversation,
+            update_conversation_segment,
+            rename_conversation_speaker,
             start_new_conversation,
             get_installed_apps,
             set_launch_at_login,
@@ -3203,8 +3053,8 @@ pub fn run() {
             stop_capture,
             is_recording,
             check_backend_health,
-            get_backend_conversations,
             omi_api_get,
+            set_app_enabled,
             create_customer_portal_session,
             get_crisp_unread,
             get_cloud_sync_job_status,

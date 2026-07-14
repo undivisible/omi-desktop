@@ -4,6 +4,7 @@
     type Conversation,
     type ConversationSegment,
     listConversations,
+    searchConversations,
     getConversation,
     getConversationSegments,
     finalizeConversation,
@@ -23,15 +24,26 @@
   let detailConv = $state<Conversation | null>(null);
   let detailSegments = $state<ConversationSegment[]>([]);
   let detailLoading = $state(false);
+  let query = $state("");
+  let startedOn = $state("");
+  const hasFilters = $derived(Boolean(query.trim() || startedOn));
 
   onMount(() => { void refresh(); });
 
   async function refresh() {
     loading = true;
     try {
-      conversations = await listConversations(50);
+      conversations = hasFilters
+        ? await searchConversations(query.trim(), startedOn || undefined, 50)
+        : await listConversations(50);
     } catch {}
     loading = false;
+  }
+
+  function clearFilters() {
+    query = "";
+    startedOn = "";
+    void refresh();
   }
 
   async function openDetail(id: string) {
@@ -100,49 +112,69 @@
     {/if}
   {:else if loading}
     <p class="sub" style="padding:16px">Loading conversations…</p>
-  {:else if conversations.length === 0}
-    <div class="empty-state">
-      <MaterialIcon name="mic_none" size={48} />
-      <h3>No conversations yet</h3>
-      <p>Start recording to create your first conversation.</p>
-    </div>
   {:else}
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 12px">
-      <span class="sub" style="font-size:12px">{conversations.length} conversations</span>
-      <button type="button" class="ghost xs" onclick={() => void exportConversations("json").catch((error) => showToast(error instanceof Error ? error.message : "Export failed"))} title="Export all to JSON">
-        <MaterialIcon name="file_download" size={14} /> Export
-      </button>
-      <button type="button" class="ghost xs" onclick={() => void exportConversations("markdown").catch((error) => showToast(error instanceof Error ? error.message : "Export failed"))} title="Export all to Markdown">Markdown</button>
+    <div class="filters">
+      <div class="query-input">
+        <MaterialIcon name="search" size={16} />
+        <input bind:value={query} oninput={() => void refresh()} placeholder="Search conversations" aria-label="Search conversations" />
+      </div>
+      <input type="date" bind:value={startedOn} onchange={() => void refresh()} aria-label="Conversation date" />
+      {#if hasFilters}
+        <button type="button" class="ghost xs" onclick={clearFilters}>Clear</button>
+      {/if}
     </div>
-    <div class="list">
-      {#each conversations as conv (conv.id)}
-        <button class="conv-row" onclick={() => openDetail(conv.id)}>
-          <div class="conv-left">
-            <MaterialIcon name={conv.source === "capture" ? "mic" : "import_contacts"} size={18} />
-          </div>
-          <div class="conv-body">
-            <div class="conv-title">{conv.title || "Untitled conversation"}</div>
-            <div class="conv-meta">
-              <span>{formatDate(conv.started_at)}</span>
-              <span class="dot">·</span>
-              <span>{formatDuration(conv.duration_secs)}</span>
-              <span class="dot">·</span>
-              <span>{conv.speaker_count} speaker{conv.speaker_count !== 1 ? "s" : ""}</span>
-            </div>
-          </div>
-          <div class="conv-right">
-            <span class="badge" class:finalized={conv.status === "finalized"} class:recording={conv.status === "recording"}>
-              {statusBadge(conv.status)}
-            </span>
-          </div>
+    {#if conversations.length === 0}
+      <div class="empty-state">
+        <MaterialIcon name="mic_none" size={48} />
+        <h3>{hasFilters ? "No matching conversations" : "No conversations yet"}</h3>
+        <p>{hasFilters ? "Try a different search or date." : "Start recording to create your first conversation."}</p>
+        {#if hasFilters}
+          <button type="button" class="ghost" onclick={clearFilters}>Clear filters</button>
+        {/if}
+      </div>
+    {:else}
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 12px">
+        <span class="sub" style="font-size:12px">{conversations.length} conversations</span>
+        <button type="button" class="ghost xs" onclick={() => void exportConversations("json").catch((error) => showToast(error instanceof Error ? error.message : "Export failed"))} title="Export all to JSON">
+          <MaterialIcon name="file_download" size={14} /> Export
         </button>
-      {/each}
-    </div>
+        <button type="button" class="ghost xs" onclick={() => void exportConversations("markdown").catch((error) => showToast(error instanceof Error ? error.message : "Export failed"))} title="Export all to Markdown">Markdown</button>
+      </div>
+      <div class="list">
+        {#each conversations as conv (conv.id)}
+          <button class="conv-row" onclick={() => openDetail(conv.id)}>
+            <div class="conv-left">
+              <MaterialIcon name={conv.source === "capture" ? "mic" : "import_contacts"} size={18} />
+            </div>
+            <div class="conv-body">
+              <div class="conv-title">{conv.title || "Untitled conversation"}</div>
+              <div class="conv-meta">
+                <span>{formatDate(conv.started_at)}</span>
+                <span class="dot">·</span>
+                <span>{formatDuration(conv.duration_secs)}</span>
+                <span class="dot">·</span>
+                <span>{conv.speaker_count} speaker{conv.speaker_count !== 1 ? "s" : ""}</span>
+              </div>
+            </div>
+            <div class="conv-right">
+              <span class="badge" class:finalized={conv.status === "finalized"} class:recording={conv.status === "recording"}>
+                {statusBadge(conv.status)}
+              </span>
+            </div>
+          </button>
+        {/each}
+      </div>
+    {/if}
   {/if}
 </div>
 
 <style>
   .convos { height: 100%; display: flex; flex-direction: column; }
+  .filters { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; }
+  .query-input { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--text-muted); }
+  .query-input:focus-within { border-color: var(--text-muted); }
+  .query-input input { min-width: 0; width: 100%; padding: 7px 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; }
+  .filters > input { padding: 6px 7px; border: 1px solid var(--border); border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 12px; color-scheme: dark; }
   .list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
   .conv-row {
     display: flex; align-items: center; gap: 12px; padding: 10px 12px;
