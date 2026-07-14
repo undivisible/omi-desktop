@@ -364,7 +364,7 @@ fn ai_consent_granted(app: &tauri::AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-fn model_ids(value: &serde_json::Value) -> Vec<String> {
+fn model_ids(value: &serde_json::Value, strip_gemini_prefix: bool) -> Vec<String> {
     let mut ids = value
         .get("data")
         .or_else(|| value.get("models"))
@@ -375,7 +375,13 @@ fn model_ids(value: &serde_json::Value) -> Vec<String> {
         .filter_map(|id| id.as_str())
         .map(str::trim)
         .filter(|id| !id.is_empty())
-        .map(ToOwned::to_owned)
+        .map(|id| {
+            if strip_gemini_prefix {
+                id.trim_start_matches("models/").to_owned()
+            } else {
+                id.to_owned()
+            }
+        })
         .collect::<Vec<_>>();
     ids.sort();
     ids.dedup();
@@ -437,13 +443,17 @@ async fn list_provider_models(
     if !(base.starts_with("https://") || base.starts_with("http://")) {
         return Err("Provider endpoint must start with http:// or https://".into());
     }
-    let response = reqwest::Client::new()
+    let request = reqwest::Client::new()
         .get(format!("{}/models", base.trim_end_matches('/')))
-        .header("Authorization", format!("Bearer {token}"))
-        .timeout(std::time::Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|_| "Could not load provider models")?;
+        .timeout(std::time::Duration::from_secs(10));
+    let response = if provider == "gemini" || backend_bridge::is_gemini_endpoint(Some(&base)) {
+        request.header("x-goog-api-key", token)
+    } else {
+        request.header("Authorization", format!("Bearer {token}"))
+    }
+    .send()
+    .await
+    .map_err(|_| "Could not load provider models")?;
     if !response.status().is_success() {
         return Err(format!(
             "Could not load provider models ({})",
@@ -453,7 +463,12 @@ async fn list_provider_models(
     response
         .json::<serde_json::Value>()
         .await
-        .map(|value| model_ids(&value))
+        .map(|value| {
+            model_ids(
+                &value,
+                provider == "gemini" || backend_bridge::is_gemini_endpoint(Some(&base)),
+            )
+        })
         .map_err(|_| "Could not read provider models".into())
 }
 #[tauri::command]
@@ -1736,26 +1751,38 @@ async fn chat_completion_stream(
         .build()
         .map_err(|error| format!("stream client: {error}"))?;
     let ep = endpoint.unwrap_or_else(|| "https://api.openai.com/v1".into());
-    let url = format!("{ep}/chat/completions");
-
-    let body = serde_json::json!({
-        "model": model,
-        "messages": messages.iter().map(|m| serde_json::json!({
-            "role": m.role,
-            "content": m.text,
-        })).collect::<Vec<_>>(),
-        "stream": true,
-        "max_tokens": 4096,
-    });
-
-    let resp = client
-        .post(&url)
-        .header("Authorization", format!("Bearer {api_key}"))
-        .header("Content-Type", "application/json")
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("stream req: {e}"))?;
+    let gemini = backend_bridge::is_gemini_endpoint(Some(&ep));
+    let url = if gemini {
+        backend_bridge::gemini_url(&ep, &model, true)
+    } else {
+        format!("{ep}/chat/completions")
+    };
+    let resp = if gemini {
+        client
+            .post(&url)
+            .header("x-goog-api-key", &api_key)
+            .header("Content-Type", "application/json")
+            .json(&backend_bridge::gemini_body(&messages))
+            .send()
+            .await
+    } else {
+        client
+            .post(&url)
+            .header("Authorization", format!("Bearer {api_key}"))
+            .header("Content-Type", "application/json")
+            .json(&serde_json::json!({
+                "model": model,
+                "messages": messages.iter().map(|m| serde_json::json!({
+                    "role": m.role,
+                    "content": m.text,
+                })).collect::<Vec<_>>(),
+                "stream": true,
+                "max_tokens": 4096,
+            }))
+            .send()
+            .await
+    }
+    .map_err(|e| format!("stream req: {e}"))?;
 
     if !resp.status().is_success() {
         return Err(format!(
@@ -1808,6 +1835,7 @@ async fn chat_completion_stream(
         }
     }
 
+    let complete = gemini || decoder.is_complete();
     let final_content = full_content;
     if !final_content.is_empty() {
         let _ = state.memory.append_chat(
@@ -1827,14 +1855,14 @@ async fn chat_completion_stream(
             "delta": "",
             "content": final_content,
             "done": true,
-            "interrupted": stalled || !decoder.is_complete(),
+            "interrupted": stalled || !complete,
         }),
     );
 
     Ok(serde_json::json!({
         "content": final_content,
         "model": model,
-        "interrupted": stalled || !decoder.is_complete(),
+        "interrupted": stalled || !complete,
     }))
 }
 
