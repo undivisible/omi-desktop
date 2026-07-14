@@ -231,7 +231,7 @@ fn get_username() -> String {
 use reset::wipe_tauri_data;
 
 #[tauri::command]
-fn get_settings(app: tauri::AppHandle) -> String {
+fn get_settings(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> String {
     let config_dir = app.path().app_config_dir().unwrap_or_default();
     let settings_path = config_dir.join("settings.json");
     let raw = if settings_path.exists() {
@@ -292,6 +292,17 @@ fn get_settings(app: tauri::AppHandle) -> String {
     {
         if let Some(token) = auth_session::current_token() {
             json["authToken"] = serde_json::Value::String(token);
+        }
+    }
+    if !json["oauth"].is_object() {
+        json["oauth"] = serde_json::json!({});
+    }
+    if let Some(oauth) = json["oauth"].as_object_mut() {
+        for provider in ["openai", "grok", "anthropic"] {
+            oauth.insert(
+                provider.to_string(),
+                serde_json::to_value(state.oauth.verified_status(provider)).unwrap_or_default(),
+            );
         }
     }
     serde_json::to_string(&json).unwrap_or_default()
@@ -1366,17 +1377,25 @@ fn oauth_has_tokens(state: tauri::State<'_, AppState>, provider: String) -> bool
 fn get_oauth_status(
     state: tauri::State<'_, AppState>,
 ) -> std::collections::HashMap<String, OAuthState> {
-    state.oauth.all()
+    state
+        .oauth
+        .all()
+        .into_keys()
+        .map(|provider| {
+            let status = state.oauth.verified_status(&provider);
+            (provider, status)
+        })
+        .collect()
 }
 
 #[tauri::command]
 fn poll_oauth(state: tauri::State<'_, AppState>, provider: String) -> OAuthState {
-    state.oauth.get(&provider)
+    state.oauth.verified_status(&provider)
 }
 
 #[tauri::command]
 fn mark_oauth_connected(state: tauri::State<'_, AppState>, provider: String) -> OAuthState {
-    let cur = state.oauth.get(&provider);
+    let cur = state.oauth.verified_status(&provider);
     if cur == OAuthState::Connected {
         return cur;
     }

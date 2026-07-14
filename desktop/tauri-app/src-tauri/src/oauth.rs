@@ -143,6 +143,17 @@ impl OAuthHub {
             .clone()
     }
 
+    pub fn verified_status(&self, provider: &str) -> OAuthState {
+        let status = self.get(provider);
+        if status == OAuthState::Connected
+            && get_tokens(self, provider).is_none_or(|tokens| tokens.access_token.trim().is_empty())
+        {
+            OAuthState::Idle
+        } else {
+            status
+        }
+    }
+
     pub fn set_error(&self, provider: &str, msg: impl Into<String>) {
         self.last_error
             .lock()
@@ -767,4 +778,39 @@ pub fn get_tokens(hub: &OAuthHub, provider: &str) -> Option<OAuthTokens> {
         .unwrap_or_else(|e| e.into_inner())
         .get(provider)
         .cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connected_status_requires_an_access_token() {
+        let hub = OAuthHub {
+            status: Mutex::new(HashMap::new()),
+            codes: Mutex::new(HashMap::new()),
+            verifiers: Mutex::new(HashMap::new()),
+            redirect_uris: Mutex::new(HashMap::new()),
+            tokens: Mutex::new(HashMap::new()),
+            last_error: Mutex::new(HashMap::new()),
+        };
+        hub.set("grok", OAuthState::Connected);
+
+        assert_eq!(hub.verified_status("grok"), OAuthState::Idle);
+
+        hub.tokens
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(
+                "grok".to_string(),
+                OAuthTokens {
+                    access_token: "token".to_string(),
+                    refresh_token: String::new(),
+                    expires_at: 0,
+                    provider: "grok".to_string(),
+                },
+            );
+
+        assert_eq!(hub.verified_status("grok"), OAuthState::Connected);
+    }
 }
