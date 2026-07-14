@@ -1,5 +1,6 @@
-import type { ChatMessage, MemoryEdge, MemoryNode, ScanSnapshot, Settings } from "./tauri";
+import type { ChatMessage, MemoryEdge, MemoryNode, ProactiveEvent, ScanSnapshot, Settings } from "./tauri";
 import { defaultSettings } from "./tauri";
+import { proactiveHomeCards } from "./proactive-events";
 import { isMobileUserAgent } from "./runtime";
 
 export type ChatThread = {
@@ -73,6 +74,7 @@ export const app = $state({
   screen: "dashboard" as AppScreen,
   settingsSection: "profile" as SettingsSection,
   homeCards: [] as HomeCard[],
+  proactiveEvents: [] as ProactiveEvent[],
   listening: false,
   onboardingVoiceDemo: false,
   helpUnread: 0,
@@ -136,7 +138,7 @@ export function filterThreads(q: string): ChatThread[] {
 }
 
 export function seedHomeCardsFromMemory() {
-  const cards: HomeCard[] = [];
+  const cards: HomeCard[] = proactiveHomeCards(app.proactiveEvents);
   for (const n of app.nodes.filter((x) => x.node_type === "project").slice(0, 8)) {
     cards.push({
       id: `m-${n.id}`,

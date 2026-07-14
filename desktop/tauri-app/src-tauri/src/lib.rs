@@ -20,6 +20,7 @@ mod memory;
 mod notch;
 mod oauth;
 mod permissions;
+mod proactive;
 mod profile;
 mod release_readiness;
 mod reset;
@@ -88,6 +89,7 @@ use permissions::{
     app_shortcut, check_permissions, create_settings_drag_alias, open_permission_settings,
     request_permission, reveal_app_for_settings, AppShortcut,
 };
+use proactive::ProactiveEvent;
 use profile::{gather_local_profile, LocalProfile};
 use rewind::RewindSession;
 use scan::{
@@ -989,6 +991,11 @@ fn list_tasks(
     filter: Option<String>,
 ) -> Result<Vec<memory::Task>, String> {
     state.memory.list_tasks(filter.as_deref())
+}
+
+#[tauri::command]
+fn list_proactive_events(state: tauri::State<'_, AppState>) -> Vec<ProactiveEvent> {
+    proactive::list(&state.memory, chrono::Utc::now())
 }
 
 #[tauri::command]
@@ -3162,6 +3169,7 @@ pub fn run() {
             kc_get,
             kc_del,
             list_tasks,
+            list_proactive_events,
             create_task,
             toggle_task,
             update_task,

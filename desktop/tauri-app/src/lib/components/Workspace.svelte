@@ -28,6 +28,7 @@
     getChatThreads,
     createChatThread,
     getMemoryGraph,
+    listProactiveEvents,
     getMemoryPath,
     getSettings,
     saveSettings,
@@ -193,6 +194,7 @@
       const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
       app.nodes = nodes;
       app.edges = edges;
+      app.proactiveEvents = await listProactiveEvents();
       seedHomeCardsFromMemory();
     } catch {
       /* ignore */
@@ -298,6 +300,7 @@
         const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
         app.nodes = nodes;
         app.edges = edges;
+        app.proactiveEvents = await listProactiveEvents();
         try {
           memoryPath = await getMemoryPath();
         } catch {
@@ -677,6 +680,7 @@
                   </div>
                   <ProactiveBriefing {briefing} />
                   <div class="cards">
+                    {#if app.proactiveEvents.length > 0}<div class="suggestion-heading">Suggested now</div>{/if}
                     {#each cards as c (c.id)}
                       <button type="button" class="card" onclick={() => showToast(c.title)}>
                         <div class="card-top">
@@ -916,6 +920,12 @@
     gap: 10px;
     width: min(920px, 100%);
     margin: 0 auto;
+  }
+  .suggestion-heading {
+    grid-column: 1 / -1;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
   }
   .card {
     text-align: left;

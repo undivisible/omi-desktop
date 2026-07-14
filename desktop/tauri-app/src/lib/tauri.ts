@@ -704,6 +704,13 @@ export type Insight = {
   is_dismissed: boolean;
 };
 
+export type ProactiveEvent = {
+  id: string;
+  kind: "task" | "memory" | "appointment";
+  title: string;
+  detail: string;
+};
+
 export async function listInsights(): Promise<Insight[]> {
   return invoke<Insight[]>("list_insights");
 }
@@ -897,6 +904,9 @@ export type Task = {
 
 export async function listTasks(filter?: "incomplete" | "complete"): Promise<Task[]> {
   return invoke("list_tasks", { filter: filter || null });
+}
+export async function listProactiveEvents(): Promise<ProactiveEvent[]> {
+  return invoke("list_proactive_events");
 }
 export async function createTask(
   title: string,
