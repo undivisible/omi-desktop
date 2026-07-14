@@ -39,7 +39,7 @@ sequenceDiagram
   T-->>UI: render response
 ```
 
-Current providers are direct user-configured routes. Gemini has its own `generateContent` adapter; OpenAI-compatible and Anthropic routes use their respective protocol handling. Keys are supplied from the desktop configuration/key storage path. The app does not currently reproduce upstream's managed gateway, service authorization, metering, or unattended external tool execution.
+Current providers are direct user-configured routes. Gemini has its own `generateContent` adapter; OpenAI-compatible and Anthropic routes use their respective protocol handling. The selector merges a small local provider catalog with each connected provider's `/models` response, so OAuth-backed Grok remains usable when discovery is unavailable. Keys are supplied from the desktop configuration/key storage path. The app does not currently reproduce upstream's managed gateway, service authorization, metering, or unattended external tool execution.
 
 ## Memory and context
 
@@ -57,7 +57,7 @@ flowchart TD
   Auth -- no --> UI
 ```
 
-The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. It is not a bidirectional reconciliation system. Focus is local session tracking; it is not yet a task-linked productivity model. Automation UI is intentionally absent, while deterministic local task, insight, briefing, and goal helpers remain available through the command layer.
+The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. The rendered force simulation is bounded to 120 nodes and excludes edges outside that visible set, so large imported graphs cannot lock the desktop UI. It is not a bidirectional reconciliation system. Focus is local session tracking; it is not yet a task-linked productivity model. Automation UI is intentionally absent, while deterministic local task, insight, briefing, and goal helpers remain available through the command layer.
 
 ## Proactive surfaces
 
@@ -82,7 +82,7 @@ flowchart LR
   Shared --> Other["other desktop targets: shared commands only"]
 ```
 
-macOS-specific paths must fail clearly or be hidden on unsupported platforms. User-agent detection may choose layout only; capability decisions belong in Rust.
+macOS-specific paths must fail clearly or be hidden on unsupported platforms. The notch uses the native macOS window frame and status level so its content can occupy the area adjacent to the hardware notch; other targets retain normal window positioning. User-agent detection may choose layout only; capability decisions belong in Rust.
 
 ## Fork branch reconciliation
 

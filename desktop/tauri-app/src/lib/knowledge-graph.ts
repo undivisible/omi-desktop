@@ -1,6 +1,17 @@
 export type GraphNode = { id: string; label: string; node_type: string };
 export type GraphEdge = { source: string; target: string; label: string };
 
+export const MAX_RENDERED_GRAPH_NODES = 120;
+
+export function renderedKnowledgeGraph(nodes: GraphNode[], edges: GraphEdge[]): [GraphNode[], GraphEdge[]] {
+  const renderedNodes = [
+    ...nodes.filter((node) => !["user", "omi"].includes(node.id)),
+    ...nodes.filter((node) => ["user", "omi"].includes(node.id)),
+  ].slice(0, MAX_RENDERED_GRAPH_NODES);
+  const renderedIds = new Set(renderedNodes.map((node) => node.id));
+  return [renderedNodes, edges.filter((edge) => renderedIds.has(edge.source) && renderedIds.has(edge.target))];
+}
+
 export function hasMeaningfulMemoryGraph(nodes: GraphNode[]): boolean {
   return nodes.some((node) => !["user", "omi"].includes(node.id));
 }

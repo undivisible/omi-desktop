@@ -85,6 +85,27 @@ fn top_center_x(monitor_x: i32, monitor_width: u32, scale: f64, logical_w: f64) 
 
 #[cfg(target_os = "macos")]
 fn position_notch_top_center(notch_window: &tauri::WebviewWindow, logical_w: f64, _logical_h: f64) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+
+    // SAFETY: Tauri supplies this live macOS window and these selectors only change its frame.
+    unsafe {
+        if let Ok(ns_window) = notch_window.ns_window() {
+            let ns_window = ns_window as *mut AnyObject;
+            let mut screen: *mut AnyObject = msg_send![ns_window, screen];
+            if screen.is_null() {
+                screen = msg_send![objc2::class!(NSScreen), mainScreen];
+            }
+            if !screen.is_null() {
+                let frame: NSRect = msg_send![screen, frame];
+                let x = frame.origin.x + (frame.size.width - logical_w) / 2.0;
+                let y = frame.origin.y + frame.size.height - _logical_h;
+                let _: () = msg_send![ns_window, setFrame: NSRect { origin: NSPoint { x, y }, size: NSSize { width: logical_w, height: _logical_h } } display: true];
+                return;
+            }
+        }
+    }
+
     if let Some(monitor) = notch_window.current_monitor().ok().flatten() {
         let scale = monitor.scale_factor().max(1.0);
         let x = top_center_x(monitor.position().x, monitor.size().width, scale, logical_w);
@@ -98,7 +119,24 @@ fn position_notch_top_center(notch_window: &tauri::WebviewWindow, logical_w: f64
 fn set_notch_window_level(window: &tauri::WebviewWindow) {
     const LEVEL: i64 = 25; // NSStatusWindowLevel
     const BEHAVIOR: u64 = 257; // canJoinAllSpaces | fullScreenAuxiliary
-    let _ = (LEVEL, BEHAVIOR, NS_WINDOW_SHARING_NONE);
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+
+    // SAFETY: Tauri supplies this live macOS window and these selectors only change presentation properties.
+    unsafe {
+        if let Ok(ns_window) = window.ns_window() {
+            let ns_window = ns_window as *mut AnyObject;
+            let _: () = msg_send![ns_window, setLevel: LEVEL];
+            let _: () = msg_send![ns_window, setHidesOnDeactivate: false];
+            let _: () = msg_send![ns_window, setHasShadow: false];
+            let _: () = msg_send![ns_window, setCollectionBehavior: BEHAVIOR];
+            let _: () = msg_send![ns_window, setOpaque: false];
+            let black: *mut AnyObject = msg_send![objc2::class!(NSColor), blackColor];
+            let _: () = msg_send![ns_window, setBackgroundColor: black];
+            let _: () = msg_send![ns_window, setCanHide: false];
+            let _: () = msg_send![ns_window, setSharingType: NS_WINDOW_SHARING_NONE];
+        }
+    }
     let _ = window.set_visible_on_all_workspaces(true);
 }
 
@@ -107,13 +145,13 @@ fn set_notch_window_level(window: &tauri::WebviewWindow) {
 pub fn enable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
     let main = app.get_webview_window("main");
     let notch = app.get_webview_window("notch").ok_or("no notch window")?;
-    set_notch_expanded(app.clone(), false)?;
+    set_notch_window_level(&notch);
     notch.show().map_err(|e| e.to_string())?;
     notch.set_always_on_top(true).map_err(|e| e.to_string())?;
     notch
         .set_ignore_cursor_events(false)
         .map_err(|e| e.to_string())?;
-    set_notch_window_level(&notch);
+    set_notch_expanded(app.clone(), false)?;
     if let Some(w) = main {
         w.hide().map_err(|e| e.to_string())?;
     }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { MemoryEdge, MemoryNode } from "$lib/tauri";
-  import { hasMeaningfulMemoryGraph } from "$lib/knowledge-graph";
+  import { hasMeaningfulMemoryGraph, renderedKnowledgeGraph } from "$lib/knowledge-graph";
 
   let {
     nodes,
@@ -29,6 +29,11 @@
   let scale = $state(1);
   let animId = $state(0);
   let running = $state(false);
+  let settleTimer: number | undefined;
+
+  const renderedGraph = $derived(renderedKnowledgeGraph(nodes, edges));
+  const renderedNodes = $derived(renderedGraph[0]);
+  const renderedEdges = $derived(renderedGraph[1]);
 
   const RADIUS = $derived(compact ? 10 : 16);
   const REPULSION = 8000;
@@ -61,10 +66,10 @@
 
   function initSim() {
     const nodeMap = new Map<string, number>();
-    simNodes = nodes.map((n, i) => {
+    simNodes = renderedNodes.map((n, i) => {
       nodeMap.set(n.id, i);
-      const angle = (2 * Math.PI * i) / nodes.length;
-      const radius = Math.min(200, 30 + nodes.length * 8);
+      const angle = (2 * Math.PI * i) / renderedNodes.length;
+      const radius = Math.min(200, 30 + renderedNodes.length * 8);
       return {
         id: n.id, label: n.label, type: n.node_type,
         x: 400 + radius * Math.cos(angle),
@@ -72,7 +77,7 @@
         vx: 0, vy: 0, fx: 0, fy: 0, pinned: false,
       };
     });
-    simEdges = edges
+    simEdges = renderedEdges
       .map(e => ({ source: nodeMap.get(e.source), target: nodeMap.get(e.target) }))
       .filter(e => e.source !== undefined && e.target !== undefined) as { source: number; target: number }[];
   }
@@ -82,6 +87,7 @@
     const n = simNodes.length;
 
     // Reset forces
+    // Repulsion (Barnes-Hut simplified - O(n²) for <500 nodes)
     for (let i = 0; i < n; i++) {
       simNodes[i].fx = 0;
       simNodes[i].fy = 0;
@@ -96,7 +102,6 @@
       simNodes[i].fy += (300 - cy) * CENTER;
     }
 
-    // Repulsion (Barnes-Hut simplified - O(n²) for <500 nodes)
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         let dx = simNodes[j].x - simNodes[i].x;
@@ -207,11 +212,13 @@
     if (running) return;
     running = true;
     loop();
+    settleTimer = window.setTimeout(stop, 3000);
   }
 
   function stop() {
     running = false;
     if (animId) { cancelAnimationFrame(animId); animId = 0; }
+    if (settleTimer) { clearTimeout(settleTimer); settleTimer = undefined; }
   }
 
   // Node hit test
@@ -228,6 +235,7 @@
 
   function onPointerDown(e: PointerEvent) {
     if (!canvas) return;
+    start();
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
@@ -260,6 +268,7 @@
     const idx = hitTest(mx, my);
     hoveredId = idx >= 0 ? simNodes[idx]?.id || null : null;
     canvas.style.cursor = idx >= 0 ? "pointer" : "";
+    if (!running) draw();
   }
 
   function onPointerUp(e: PointerEvent) {
@@ -278,6 +287,7 @@
     e.preventDefault();
     const delta = e.deltaY > 0 ? 0.9 : 1.1;
     scale = Math.max(0.2, Math.min(5, scale * delta));
+    if (!running) draw();
   }
 
   function onResize() {
@@ -295,7 +305,7 @@
 
   // Reinit when nodes change
   $effect(() => {
-    if (nodes.length) {
+    if (canvas && hasMeaningfulMemoryGraph(nodes)) {
       initSim();
       start();
     }
@@ -305,7 +315,6 @@
   $effect(() => {
     if (canvas) {
       onResize();
-      start();
       const ro = new ResizeObserver(onResize);
       ro.observe(canvas.parentElement!);
       return () => { ro.disconnect(); stop(); };
@@ -316,7 +325,7 @@
 <div class={`flex min-h-0 flex-col ${compact ? "max-h-full" : "h-full"}`}>
   <div class="mb-1.5 flex shrink-0 items-baseline justify-between">
     <h3 class="m-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-soft)]">Memory graph</h3>
-    <span class="text-[11px] text-[var(--text-muted)]">{nodes.length} nodes · {edges.length} edges</span>
+    <span class="text-[11px] text-[var(--text-muted)]">{renderedNodes.length}{nodes.length > renderedNodes.length ? ` of ${nodes.length}` : ""} nodes · {renderedEdges.length} edges</span>
   </div>
   {#if path && !compact}
     <div class="mb-1.5 shrink-0 overflow-hidden text-ellipsis whitespace-nowrap font-[var(--mono)] text-[10px] text-[var(--text-muted)]" title={path}>{path}</div>

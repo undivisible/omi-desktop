@@ -31,10 +31,8 @@ mod rewind_core;
 mod rewind_ocr;
 mod rewind_scheduler;
 mod scan;
-mod shell;
 mod speech_profile;
 mod stt;
-mod web_search;
 mod writing_tools;
 
 #[cfg(desktop)]
@@ -848,11 +846,6 @@ mod diagnostics_tests {
 }
 
 #[tauri::command]
-fn run_shell_command(program: String, args: Vec<String>) -> Result<String, String> {
-    shell::run(program, args)
-}
-
-#[tauri::command]
 fn collect_diag_cmd() -> DiagInfo {
     collect_diag()
 }
@@ -1650,11 +1643,6 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
         .build(app)?;
 
     Ok(())
-}
-
-#[tauri::command]
-async fn web_search(query: String) -> Result<Vec<web_search::SearchResult>, String> {
-    web_search::search(query).await
 }
 
 #[tauri::command]
@@ -3083,7 +3071,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             configure_writing_tools,
-            web_search,
             get_username,
             get_settings,
             save_settings,
@@ -3247,7 +3234,6 @@ pub fn run() {
             ble_disconnect,
             ble_read_characteristic,
             ble_list_devices,
-            run_shell_command,
             ble_write_storage_command,
             ble_read_storage_list,
             ble_start_storage_stream,

@@ -2,7 +2,7 @@
   import { app, setThreadMessages, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, listProviderModels, loadChatDraft, saveChatDraft, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
-  import { configuredModels, connectedProviders } from "$lib/provider-models";
+  import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import { chatEndpoint, chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
   import { formatRecordingDuration } from "$lib/recording-duration";
   import { listen } from "@tauri-apps/api/event";
@@ -57,7 +57,7 @@
   const availableModels = $derived.by(() => {
     const provider = activeProvider;
     if (!provider) return [];
-    return [...new Set([...(app.providerModels[provider] || []), ...configuredModels(provider, app.providerKeys[provider])])];
+    return availableProviderModels(provider, app.providerKeys[provider], app.providerModels[provider]);
   });
   const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
 

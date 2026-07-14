@@ -10,7 +10,7 @@
   import TrafficLights from "$lib/components/TrafficLights.svelte";
   import { listeningResumeKey } from "$lib/listening-resume";
   import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
-  import { getSettings, listeningStart, listeningStop, restoreAuthSession } from "$lib/tauri";
+  import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession } from "$lib/tauri";
   import { listen } from "@tauri-apps/api/event";
 
   let mode = $state<"main" | "notch">("main");
@@ -57,6 +57,14 @@
       if (mode === "main") {
         try {
           const settings = await getSettings();
+          const oauth = await getOAuthStatus().catch(() => undefined);
+          settings.oauth = {
+            ...settings.oauth,
+            openai: oauth?.openai || "idle",
+            grok: oauth?.grok || "idle",
+            ...oauth,
+          };
+          if (!settings.provider && settings.oauth.grok === "connected") settings.provider = "grok";
           app.settings = settings;
           const deepgramKey = listeningResumeKey(settings);
           if (deepgramKey) {

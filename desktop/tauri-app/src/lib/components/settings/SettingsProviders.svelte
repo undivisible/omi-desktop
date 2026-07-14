@@ -3,7 +3,7 @@
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
-  import { configuredModels, connectedProviders } from "$lib/provider-models";
+  import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import { chatEndpoint, selectedChatModel } from "$lib/chat-provider";
   import { listProviderModels } from "$lib/tauri";
 
@@ -22,13 +22,14 @@
   const providers = $derived(connectedProviders(app.settings, app.providerKeys));
   const models = $derived.by(() => {
     const provider = app.settings.provider;
-    return provider ? [...new Set([...(app.providerModels[provider] || []), ...configuredModels(provider, app.providerKeys[provider])])] : [];
+    return provider ? availableProviderModels(provider, app.providerKeys[provider], app.providerModels[provider]) : [];
   });
   const activeModel = $derived(selectedChatModel(app.settings.provider, app.settings.chatModel, app.providerKeys[app.settings.provider], app.providerModels));
 
   async function saveProvider(id: string) {
     const credential = app.providerKeys[id];
-    if (!credential?.key?.trim() || id === "anthropic") return;
+    const oauthConnected = id === "grok" && app.settings.oauth?.grok === "connected";
+    if ((!credential?.key?.trim() && !oauthConnected) || id === "anthropic") return;
     if (id === "deepgram") {
       app.settings.providerKeys = app.providerKeys;
       await saveSettings(app.settings);
@@ -36,12 +37,10 @@
       return;
     }
     try {
-      const models = await listProviderModels(id, credential.key, chatEndpoint(id, credential.endpoint));
-      if (!models.length && !credential.model?.trim()) throw new Error("This provider returned no models");
+      const models = await listProviderModels(id, credential?.key, chatEndpoint(id, credential?.endpoint));
       app.providerModels = { ...app.providerModels, [id]: models };
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not connect provider");
-      return;
+      app.providerModels = { ...app.providerModels, [id]: [] };
     }
     app.settings.providerKeys = app.providerKeys;
     app.settings.provider = id;

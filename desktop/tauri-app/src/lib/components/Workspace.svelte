@@ -226,7 +226,7 @@
     }).then((unlisten) => { unlistenBriefing = unlisten; });
     if (!app.mobile && !scanDone) { scanDone = true; void ensureScan(); }
     graphPoll = window.setInterval(() => {
-      if (app.screen === "memories") void refreshGraph();
+      if (app.screen === "context") void refreshGraph();
     }, 8000);
     const onKey = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;
@@ -615,37 +615,6 @@
   </aside>
 
   <main class="main">
-    {#if app.screen !== "dashboard"}
-      <header class="topbar">
-        <div class="title-block">
-        <div class="eyebrow">
-          {#if app.screen === "settings"}
-            Settings
-          {:else if app.screen === "focus"}
-            Focus
-          {:else if app.screen === "insights"}
-            Insights
-          {:else if app.screen === "context"}
-            Context
-          {:else if app.screen === "rewind"}
-            Rewind
-          {:else if app.screen === "conversations"}
-            Conversations
-          {:else}
-            {app.threads.find((t) => t.id === app.activeThreadId)?.title || "Home"}
-          {/if}
-        </div>
-        <h1>
-          {#if app.screen === "settings"}
-            {app.settingsSection}
-          {:else}
-            {nav.find((n) => n.id === app.screen)?.label}
-          {/if}
-        </h1>
-        </div>
-      </header>
-    {/if}
-
     <div class="stage">
       {#if !loaded}
         <div class="loading">Loading…</div>
@@ -846,25 +815,6 @@
     display: flex;
     flex-direction: column;
   }
-  .topbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 10px 20px 4px;
-  }
-  .eyebrow {
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-  }
-  h1 {
-    margin: 4px 0 0;
-    font-size: 22px;
-    font-weight: 500;
-    text-transform: capitalize;
-  }
   .stage {
     position: relative;
     flex: 1;
@@ -984,5 +934,12 @@
   }
   .list-page {
     max-width: 720px;
+  }
+  .list-page.full {
+    flex: 1;
+    min-height: 0;
+    max-width: none;
+    display: flex;
+    flex-direction: column;
   }
 </style>

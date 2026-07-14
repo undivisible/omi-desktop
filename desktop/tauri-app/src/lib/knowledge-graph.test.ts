@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hasMeaningfulMemoryGraph, normalizeKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
+import { hasMeaningfulMemoryGraph, MAX_RENDERED_GRAPH_NODES, normalizeKnowledgeGraph, renderedKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
 
 test("normalizes the cloud knowledge graph response", () => {
   expect(JSON.stringify(normalizeKnowledgeGraph({
@@ -14,4 +14,19 @@ test("does not present the seeded local graph as user memory", () => {
   expect(shouldFetchCloudGraph(seed, "token")).toBe(true);
   expect(shouldFetchCloudGraph(seed)).toBe(false);
   expect(hasMeaningfulMemoryGraph([{ id: "project-omi", label: "Omi", node_type: "project" }])).toBe(true);
+});
+
+test("bounds graph simulation input and removes dangling edges", () => {
+  const nodes = [
+    { id: "user", label: "User", node_type: "user" },
+    { id: "omi", label: "Omi", node_type: "agent" },
+    ...Array.from({ length: MAX_RENDERED_GRAPH_NODES }, (_, index) => ({ id: String(index), label: String(index), node_type: "memory" })),
+  ];
+  const [renderedNodes, renderedEdges] = renderedKnowledgeGraph(nodes, [
+    { source: "0", target: "1", label: "kept" },
+    { source: "0", target: "omi", label: "removed" },
+  ]);
+  expect(renderedNodes.length).toBe(MAX_RENDERED_GRAPH_NODES);
+  expect(renderedNodes.some((node) => node.id === "user")).toBe(false);
+  expect(JSON.stringify(renderedEdges)).toBe(JSON.stringify([{ source: "0", target: "1", label: "kept" }]));
 });

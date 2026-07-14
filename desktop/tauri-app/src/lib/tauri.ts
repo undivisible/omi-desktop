@@ -1193,12 +1193,6 @@ export async function firebaseSignInWithCustomToken(token: string): Promise<Auth
   return invoke("firebase_sign_in_with_custom_token", { token });
 }
 
-export type SearchResult = { title: string; snippet: string; url: string };
-
-export async function webSearch(query: string): Promise<SearchResult[]> {
-  return invoke<SearchResult[]>("web_search", { query });
-}
-
 export async function getReleaseReadiness(): Promise<ReleaseReadiness> {
   return invoke("get_release_readiness");
 }
