@@ -1,3 +1,4 @@
+# LIFECYCLE: permanent
 """Canonical module for ``utils.memory.v3.limited_rollout_config`` (WS-G8b).
 
 This module owns V3 limited-rollout configuration.

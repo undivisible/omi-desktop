@@ -1,3 +1,4 @@
+# LIFECYCLE: permanent
 """Shared memory read rollout decision primitives.
 
 Both surface adapters (MCP/chat/developer via ``default_read_rollout``) and the

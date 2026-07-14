@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# LIFECYCLE: permanent
 """Read-only first-user canonical-memory dev proof.
 
 The proof reads Firestore state and calls `/v3/memories`; it never writes

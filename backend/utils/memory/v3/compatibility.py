@@ -1,3 +1,4 @@
+# LIFECYCLE: permanent
 """Canonical module for ``utils.memory.v3.compatibility`` (WS-G8b).
 
 Planner/test-path `/v3` compatibility decisions. Production GET routing uses
