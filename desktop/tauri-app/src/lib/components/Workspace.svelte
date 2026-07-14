@@ -27,6 +27,9 @@
     enableNotchMode,
     getChatThreads,
     createChatThread,
+    renameChatThread,
+    archiveChatThread,
+    deleteChatThread,
     getMemoryGraph,
     listProactiveEvents,
     getMemoryPath,
@@ -66,6 +69,7 @@
   let briefing = $state<ProactiveBriefingData | null>(null);
   let unlistenBriefing: (() => void) | undefined;
   let capturingShortcut = $state(false);
+  let threadMenu = $state<string | null>(null);
 
   function markHelpRead() {
     app.helpUnread = 0;
@@ -389,10 +393,72 @@
   }
 
   function openThread(id: string) {
+    threadMenu = null;
     app.activeThreadId = id;
     const t = app.threads.find((x) => x.id === id);
     app.chat = t?.messages ?? [];
     app.screen = "dashboard";
+  }
+
+  function closeThreadMenu() {
+    threadMenu = null;
+  }
+
+  function handleThreadMenuKeydown(event: KeyboardEvent) {
+    if (event.key === "Escape") closeThreadMenu();
+  }
+
+  function removeThread(id: string) {
+    app.threads = app.threads.filter((thread) => thread.id !== id);
+    if (app.activeThreadId !== id) return;
+    const next = app.threads[0];
+    app.activeThreadId = next?.id ?? "";
+    app.chat = next?.messages ?? [];
+  }
+
+  async function renameThread(thread: typeof app.threads[number]) {
+    const title = window.prompt("Rename chat", thread.title)?.trim();
+    if (!title || title === thread.title) {
+      closeThreadMenu();
+      return;
+    }
+    try {
+      await renameChatThread(thread.id, title);
+      app.threads = app.threads.map((item) => item.id === thread.id ? { ...item, title } : item);
+      showToast("Chat renamed");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not rename chat");
+    } finally {
+      closeThreadMenu();
+    }
+  }
+
+  async function archiveThread(id: string) {
+    try {
+      await archiveChatThread(id);
+      removeThread(id);
+      showToast("Chat archived");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not archive chat");
+    } finally {
+      closeThreadMenu();
+    }
+  }
+
+  async function deleteThread(id: string) {
+    if (!window.confirm("Delete this chat and its related local memory? This cannot be undone.")) {
+      closeThreadMenu();
+      return;
+    }
+    try {
+      await deleteChatThread(id);
+      removeThread(id);
+      showToast("Chat deleted");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not delete chat");
+    } finally {
+      closeThreadMenu();
+    }
   }
 
   function toggleExcluded(appName: string) {
@@ -572,6 +638,8 @@
   }
 </script>
 
+<svelte:window onclick={closeThreadMenu} onkeydown={handleThreadMenuKeydown} />
+
 <div class="workspace">
   <aside class="sidebar">
     <nav class="side-nav" aria-label="Main">
@@ -598,15 +666,36 @@
       </div>
       <div class="thread-list">
         {#each threads as t (t.id)}
-          <button
-            type="button"
-            class="thread"
-            class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
-            onclick={() => openThread(t.id)}
-          >
-            <div class="tt">{t.title}</div>
-            <div class="tp">{t.preview}</div>
-          </button>
+          <div class="thread-row" class:menu-open={threadMenu === t.id}>
+            <button
+              type="button"
+              class="thread"
+              class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
+              onclick={() => openThread(t.id)}
+              oncontextmenu={(event) => { event.preventDefault(); threadMenu = t.id; }}
+              aria-haspopup="menu"
+              aria-expanded={threadMenu === t.id}
+            >
+              <div class="tt">{t.title}</div>
+              <div class="tp">{t.preview}</div>
+            </button>
+            <button
+              type="button"
+              class="thread-archive"
+              onclick={(event) => { event.stopPropagation(); void archiveThread(t.id); }}
+              aria-label={`Archive ${t.title}`}
+              title="Archive chat"
+            >
+              <MaterialIcon name="archive" size={15} />
+            </button>
+            {#if threadMenu === t.id}
+              <div class="thread-menu" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+                <button type="button" role="menuitem" onclick={() => void renameThread(t)}>Rename</button>
+                <button type="button" role="menuitem" onclick={() => void archiveThread(t.id)}>Archive</button>
+                <button type="button" role="menuitem" class="danger" onclick={() => void deleteThread(t.id)}>Delete</button>
+              </div>
+            {/if}
+          </div>
         {:else}
           <div class="empty-side">No chats yet</div>
         {/each}
@@ -775,7 +864,11 @@
     flex-direction: column;
     gap: 2px;
   }
+  .thread-row {
+    position: relative;
+  }
   .thread {
+    width: 100%;
     text-align: left;
     border: 0;
     border-radius: 4px;
@@ -791,6 +884,65 @@
   }
   .thread.active {
     background: var(--bg-active);
+  }
+  .thread-archive {
+    position: absolute;
+    top: 50%;
+    right: 5px;
+    display: grid;
+    width: 24px;
+    height: 24px;
+    place-items: center;
+    transform: translateY(-50%);
+    border: 0;
+    border-radius: 4px;
+    background: var(--bg-active);
+    color: var(--text-muted);
+    cursor: pointer;
+    opacity: 0;
+  }
+  .thread-row:hover .thread-archive,
+  .thread-row:focus-within .thread-archive,
+  .thread-row.menu-open .thread-archive {
+    opacity: 1;
+  }
+  .thread-archive:hover,
+  .thread-archive:focus-visible {
+    color: var(--text);
+    background: var(--bg-element);
+    outline: none;
+  }
+  .thread-menu {
+    position: absolute;
+    z-index: 2;
+    top: calc(100% + 2px);
+    right: 4px;
+    min-width: 128px;
+    padding: 4px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius);
+    background: var(--bg-elevated);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
+  }
+  .thread-menu button {
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+  }
+  .thread-menu button:hover,
+  .thread-menu button:focus-visible {
+    background: var(--bg-element);
+    outline: none;
+  }
+  .thread-menu .danger {
+    color: var(--danger);
   }
   .tt {
     font-size: 12px;

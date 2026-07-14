@@ -424,6 +424,18 @@ export async function createChatThread(id: string, title: string): Promise<void>
   await invoke("create_chat_thread", { id, title });
 }
 
+export async function renameChatThread(id: string, title: string): Promise<void> {
+  await invoke("rename_chat_thread", { id, title });
+}
+
+export async function archiveChatThread(id: string): Promise<void> {
+  await invoke("archive_chat_thread", { id });
+}
+
+export async function deleteChatThread(id: string): Promise<void> {
+  await invoke("delete_chat_thread", { id });
+}
+
 export async function getMemoryGraph(authToken?: string): Promise<[MemoryNode[], MemoryEdge[]]> {
   const graph = await invoke<[MemoryNode[], MemoryEdge[]]>("get_memory_graph");
   if (!shouldFetchCloudGraph(graph[0], authToken)) return renderedKnowledgeGraph(graph[0], graph[1]);
