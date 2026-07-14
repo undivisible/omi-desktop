@@ -58,12 +58,66 @@ pub fn stream_delta(data: &str) -> Option<String> {
             value["choices"][0]["delta"]["content"]
                 .as_str()
                 .map(str::to_owned)
+                .or_else(|| gemini_content(&value))
         })
+}
+
+pub fn is_gemini_endpoint(endpoint: Option<&str>) -> bool {
+    endpoint.is_some_and(|value| value.contains("generativelanguage.googleapis.com"))
+}
+
+pub fn gemini_url(endpoint: &str, model: &str, stream: bool) -> String {
+    let method = if stream {
+        "streamGenerateContent?alt=sse"
+    } else {
+        "generateContent"
+    };
+    format!(
+        "{}/models/{}:{method}",
+        endpoint.trim_end_matches('/'),
+        model.trim_start_matches("models/")
+    )
+}
+
+pub fn gemini_body(messages: &[ChatMsg]) -> serde_json::Value {
+    let system = messages
+        .iter()
+        .filter(|message| message.role == "system")
+        .map(|message| message.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let contents = messages
+        .iter()
+        .filter(|message| message.role != "system")
+        .map(|message| {
+            serde_json::json!({
+                "role": if message.role == "assistant" { "model" } else { "user" },
+                "parts": [{ "text": message.text }],
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut body = serde_json::json!({
+        "contents": contents,
+        "generationConfig": { "maxOutputTokens": 4096 },
+    });
+    if !system.is_empty() {
+        body["systemInstruction"] = serde_json::json!({ "parts": [{ "text": system }] });
+    }
+    body
+}
+
+pub fn gemini_content(value: &serde_json::Value) -> Option<String> {
+    let content = value["candidates"][0]["content"]["parts"]
+        .as_array()?
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect::<String>();
+    (!content.is_empty()).then_some(content)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{stream_delta, SseDecoder};
+    use super::{gemini_body, gemini_url, stream_delta, ChatMsg, SseDecoder};
 
     #[test]
     fn decoder_keeps_an_event_split_across_chunks() {
@@ -96,6 +150,37 @@ mod tests {
         assert!(!decoder.is_complete());
         decoder.push(b"\n\n").unwrap();
         assert!(decoder.is_complete());
+    }
+
+    #[test]
+    fn reads_gemini_stream_content() {
+        assert_eq!(
+            stream_delta(r#"{"candidates":[{"content":{"parts":[{"text":"hi"},{"text":"!"}]}}]}"#)
+                .as_deref(),
+            Some("hi!")
+        );
+    }
+
+    #[test]
+    fn builds_gemini_requests_with_system_instruction() {
+        let messages = vec![
+            ChatMsg {
+                role: "system".into(),
+                text: "Be brief".into(),
+            },
+            ChatMsg {
+                role: "user".into(),
+                text: "Hello".into(),
+            },
+            ChatMsg {
+                role: "assistant".into(),
+                text: "Hi".into(),
+            },
+        ];
+        let body = gemini_body(&messages);
+        assert_eq!(body["systemInstruction"]["parts"][0]["text"], "Be brief");
+        assert_eq!(body["contents"][1]["role"], "model");
+        assert_eq!(gemini_url("https://generativelanguage.googleapis.com/v1beta", "models/gemini-2.0-flash", true), "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse");
     }
 }
 
@@ -133,6 +218,31 @@ pub async fn chat_completion(req: ChatRequest) -> Result<ChatResponse, String> {
         .endpoint
         .as_deref()
         .unwrap_or("https://api.openai.com/v1");
+    if is_gemini_endpoint(Some(endpoint)) {
+        let response = client
+            .post(gemini_url(endpoint, &req.model, false))
+            .header("x-goog-api-key", &req.api_key)
+            .json(&gemini_body(&req.messages))
+            .send()
+            .await
+            .map_err(|error| format!("Request failed: {error}"))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let text = response.text().await.unwrap_or_default();
+            return Err(format!("API error {status}: {text}"));
+        }
+        let data = response
+            .json::<serde_json::Value>()
+            .await
+            .map_err(|error| format!("Parse error: {error}"))?;
+        return gemini_content(&data)
+            .map(|content| ChatResponse {
+                content,
+                model: req.model,
+                usage: None,
+            })
+            .ok_or("Gemini returned no text content".into());
+    }
     let url = format!("{}/chat/completions", endpoint);
 
     let messages: Vec<serde_json::Value> = req

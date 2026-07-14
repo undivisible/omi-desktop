@@ -42,12 +42,8 @@
     { id: "together", label: "Together AI", keyPh: "…" },
     { id: "fireworks", label: "Fireworks", keyPh: "…" },
     { id: "perplexity", label: "Perplexity", keyPh: "pplx-…" },
-    { id: "cohere", label: "Cohere", keyPh: "…" },
     { id: "cerebras", label: "Cerebras", keyPh: "…" },
     { id: "sambanova", label: "SambaNova", keyPh: "…" },
-    { id: "opencode", label: "OpenCode Go", keyPh: "sk-xxxxx" },
-    { id: "azure-openai", label: "Azure OpenAI", keyPh: "Azure key", needsUrl: true, urlPh: "https://YOUR.openai.azure.com", needsModel: true, modelPh: "deployment-name" },
-    { id: "ollama", label: "Ollama", keyPh: "API Key (optional)", needsUrl: true, urlPh: "http://127.0.0.1:11434", needsModel: true, modelPh: "llama3.2" },
     { id: "lmstudio", label: "LM Studio", keyPh: "API Key (optional)", needsUrl: true, urlPh: "http://127.0.0.1:1234/v1", needsModel: true, modelPh: "local-model" },
     { id: "custom-openai", label: "Custom OpenAI-compatible", keyPh: "API Key (optional)", needsUrl: true, urlPh: "https://api.openai.com/v1", needsModel: true, modelPh: "gpt-4o-mini" },
   ];
