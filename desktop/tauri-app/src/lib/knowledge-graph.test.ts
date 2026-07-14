@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hasMeaningfulMemoryGraph, normalizeKnowledgeGraph } from "./knowledge-graph";
+import { hasMeaningfulMemoryGraph, normalizeKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
 
 test("normalizes the cloud knowledge graph response", () => {
   expect(JSON.stringify(normalizeKnowledgeGraph({
@@ -9,6 +9,9 @@ test("normalizes the cloud knowledge graph response", () => {
 });
 
 test("does not present the seeded local graph as user memory", () => {
-  expect(hasMeaningfulMemoryGraph([{ id: "user", label: "User Profile", node_type: "user" }, { id: "omi", label: "Omi Assistant", node_type: "agent" }])).toBe(false);
+  const seed = [{ id: "user", label: "User Profile", node_type: "user" }, { id: "omi", label: "Omi Assistant", node_type: "agent" }];
+  expect(hasMeaningfulMemoryGraph(seed)).toBe(false);
+  expect(shouldFetchCloudGraph(seed, "token")).toBe(true);
+  expect(shouldFetchCloudGraph(seed)).toBe(false);
   expect(hasMeaningfulMemoryGraph([{ id: "project-omi", label: "Omi", node_type: "project" }])).toBe(true);
 });

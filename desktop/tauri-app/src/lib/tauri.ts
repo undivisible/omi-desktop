@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { normalizeKnowledgeGraph } from "./knowledge-graph";
+import { normalizeKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
 import { isMobileUserAgent, microphonePermissionGranted, requestMicrophonePermission } from "./runtime";
 import { mobileCaptureActive, mobileCaptureLevel, startMobileCapture, stopMobileCapture } from "./mobile-audio";
 
@@ -426,7 +426,7 @@ export async function createChatThread(id: string, title: string): Promise<void>
 
 export async function getMemoryGraph(authToken?: string): Promise<[MemoryNode[], MemoryEdge[]]> {
   const graph = await invoke<[MemoryNode[], MemoryEdge[]]>("get_memory_graph");
-  if (graph[0].length || !authToken?.trim()) return graph;
+  if (!shouldFetchCloudGraph(graph[0], authToken)) return graph;
   return normalizeKnowledgeGraph(await omiApiGet("v1/knowledge-graph", authToken));
 }
 
@@ -669,6 +669,10 @@ export type FocusSession = {
   app_tracked: string[];
   note: string;
 };
+
+export function openFocusSession(sessions: FocusSession[]): FocusSession | undefined {
+  return sessions.find((session) => session.ended_at === null);
+}
 
 export async function listFocusSessions(limit?: number): Promise<FocusSession[]> {
   return invoke<FocusSession[]>("list_focus_sessions", { limit: limit ?? null });
