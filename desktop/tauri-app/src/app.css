@@ -1,6 +1,7 @@
 /* Tailwind v4 via @tailwindcss/vite */
 @import "tailwindcss";
 @import "kumo-svelte/styles.css";
+@import "@material-symbols/font-400/outlined.css";
 
 /* Theme tokens as Tailwind theme values */
 @theme {
