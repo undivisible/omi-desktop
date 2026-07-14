@@ -287,7 +287,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 8px 4px 16px;
+    padding: 0 4px 16px;
   }
   .bubble {
     max-width: 88%;

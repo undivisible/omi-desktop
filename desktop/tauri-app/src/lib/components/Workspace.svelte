@@ -827,7 +827,7 @@
     flex-direction: column;
     min-height: 0;
     overflow: auto;
-    padding: 0 16px 16px;
+    padding: 16px;
     /* prevent out-transition layout jump: only fade in */
     will-change: opacity;
   }

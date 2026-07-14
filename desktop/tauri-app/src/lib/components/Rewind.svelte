@@ -451,7 +451,7 @@
     flex-direction: column;
     height: 100%;
     gap: 16px;
-    padding: 4px;
+    padding: 0;
   }
   .rewind-header { display: flex; justify-content: flex-end; }
   .meeting-mode { display:flex; align-items:center; gap:8px; padding:12px; border:1px solid var(--border); border-radius:10px; flex-wrap:wrap; }
