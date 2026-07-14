@@ -135,11 +135,11 @@ class DeferredMarkerTests(unittest.TestCase):
             relative = candidate.relative_to(REPO_ROOT).as_posix()
             changed.write_text(f"{relative}\n", encoding="utf-8")
 
-            candidate.write_text(f"{marker}: missing owner\n", encoding="utf-8")
+            candidate.write_text(f"# {marker}: missing owner\n", encoding="utf-8")
             with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
                 self.assertEqual(module.check_new_markers("origin/main", changed), 1)
 
-            candidate.write_text(f"{marker}(#9448): owned follow-up\n", encoding="utf-8")
+            candidate.write_text(f"# {marker}(#9448): owned follow-up\n", encoding="utf-8")
             with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
                 self.assertEqual(module.check_new_markers("origin/main", changed), 0)
 
