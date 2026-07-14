@@ -10,18 +10,21 @@ use tauri::Manager;
 const NS_WINDOW_SHARING_NONE: i64 = 0;
 
 #[cfg(target_os = "macos")]
+#[allow(dead_code)]
 #[repr(C)]
 struct NSPoint {
     x: f64,
     y: f64,
 }
 #[cfg(target_os = "macos")]
+#[allow(dead_code)]
 #[repr(C)]
 struct NSSize {
     width: f64,
     height: f64,
 }
 #[cfg(target_os = "macos")]
+#[allow(dead_code)]
 #[repr(C)]
 struct NSRect {
     origin: NSPoint,
@@ -76,35 +79,16 @@ fn open_notch_logical() -> (f64, f64) {
 }
 
 #[cfg(target_os = "macos")]
-fn position_notch_top_center(notch_window: &tauri::WebviewWindow, logical_w: f64, logical_h: f64) {
-    use objc2::msg_send;
-    use objc2::runtime::AnyObject;
-    unsafe {
-        if let Ok(ns_window) = notch_window.ns_window() {
-            let ns_ptr = ns_window as *mut AnyObject;
-            let screen: *mut AnyObject = msg_send![objc2::class!(NSScreen), mainScreen];
-            if !screen.is_null() {
-                let scale = notch_window
-                    .current_monitor()
-                    .ok()
-                    .flatten()
-                    .map(|m| m.scale_factor().max(1.0))
-                    .unwrap_or(2.0);
-                let frame: NSRect = msg_send![screen, frame];
-                let (phys_w, phys_h) = (logical_w * scale, logical_h * scale);
-                let mid_x = frame.origin.x + frame.size.width / 2.0;
-                let top_y = frame.origin.y + frame.size.height;
-                let _: () = msg_send![ns_ptr, setFrame: NSRect { origin: NSPoint { x: mid_x - phys_w / 2.0, y: top_y - phys_h }, size: NSSize { width: phys_w, height: phys_h } } display: true];
-                return;
-            }
-        }
-    }
+fn top_center_x(monitor_x: i32, monitor_width: u32, scale: f64, logical_w: f64) -> i32 {
+    monitor_x + ((monitor_width as f64 - logical_w * scale) / 2.0) as i32
+}
+
+#[cfg(target_os = "macos")]
+fn position_notch_top_center(notch_window: &tauri::WebviewWindow, logical_w: f64, _logical_h: f64) {
     if let Some(monitor) = notch_window.current_monitor().ok().flatten() {
         let scale = monitor.scale_factor().max(1.0);
-        let pw = monitor.size().width as f64;
-        let x = monitor.position().x as f64 + (pw - logical_w * scale) / 2.0;
-        let _ =
-            notch_window.set_position(tauri::PhysicalPosition::new(x as i32, monitor.position().y));
+        let x = top_center_x(monitor.position().x, monitor.size().width, scale, logical_w);
+        let _ = notch_window.set_position(tauri::PhysicalPosition::new(x, monitor.position().y));
     } else {
         let _ = notch_window.set_position(tauri::PhysicalPosition::new(0, 0));
     }
@@ -112,24 +96,9 @@ fn position_notch_top_center(notch_window: &tauri::WebviewWindow, logical_w: f64
 
 #[cfg(target_os = "macos")]
 fn set_notch_window_level(window: &tauri::WebviewWindow) {
-    use objc2::msg_send;
-    use objc2::runtime::AnyObject;
     const LEVEL: i64 = 25; // NSStatusWindowLevel
     const BEHAVIOR: u64 = 257; // canJoinAllSpaces | fullScreenAuxiliary
-    unsafe {
-        if let Ok(ns_window) = window.ns_window() {
-            let ns_ptr = ns_window as *mut AnyObject;
-            let _: () = msg_send![ns_ptr, setLevel: LEVEL];
-            let _: () = msg_send![ns_ptr, setHidesOnDeactivate: false];
-            let _: () = msg_send![ns_ptr, setHasShadow: false];
-            let _: () = msg_send![ns_ptr, setCollectionBehavior: BEHAVIOR];
-            let _: () = msg_send![ns_ptr, setOpaque: false];
-            let color: *mut AnyObject = msg_send![objc2::class!(NSColor), blackColor];
-            let _: () = msg_send![ns_ptr, setBackgroundColor: color];
-            let _: () = msg_send![ns_ptr, setCanHide: false];
-            let _: () = msg_send![ns_ptr, setSharingType: NS_WINDOW_SHARING_NONE];
-        }
-    }
+    let _ = (LEVEL, BEHAVIOR, NS_WINDOW_SHARING_NONE);
     let _ = window.set_visible_on_all_workspaces(true);
 }
 
@@ -138,14 +107,16 @@ fn set_notch_window_level(window: &tauri::WebviewWindow) {
 pub fn enable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
     let main = app.get_webview_window("main");
     let notch = app.get_webview_window("notch").ok_or("no notch window")?;
-    let _ = set_notch_expanded(app.clone(), false);
-    if let Some(w) = main {
-        w.hide().ok();
-    }
-    notch.show().ok();
-    let _ = notch.set_always_on_top(true);
-    let _ = notch.set_ignore_cursor_events(false);
+    set_notch_expanded(app.clone(), false)?;
+    notch.show().map_err(|e| e.to_string())?;
+    notch.set_always_on_top(true).map_err(|e| e.to_string())?;
+    notch
+        .set_ignore_cursor_events(false)
+        .map_err(|e| e.to_string())?;
     set_notch_window_level(&notch);
+    if let Some(w) = main {
+        w.hide().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -203,5 +174,12 @@ mod tests {
     #[test]
     fn uses_the_appkit_no_sharing_value() {
         assert_eq!(super::NS_WINDOW_SHARING_NONE, 0);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn centers_notch_on_monitor_in_physical_pixels() {
+        assert_eq!(super::top_center_x(0, 3024, 2.0, 640.0), 872);
+        assert_eq!(super::top_center_x(-1920, 1920, 1.0, 200.0), -1060);
     }
 }

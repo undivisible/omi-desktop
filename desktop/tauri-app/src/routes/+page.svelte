@@ -40,6 +40,7 @@
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         windowLabel = getCurrentWindow().label;
         mode = windowLabel === "notch" ? "notch" : "main";
+        if (mode === "notch") document.documentElement.classList.add("notch-window");
       } catch {
         mode = "main";
       }
@@ -79,7 +80,10 @@
       }
       ready = true;
     })();
-    return () => unlistenShortcut?.();
+    return () => {
+      document.documentElement.classList.remove("notch-window");
+      unlistenShortcut?.();
+    };
   });
 </script>
 
@@ -120,6 +124,11 @@
 
   :global(*) {
     box-sizing: border-box;
+  }
+
+  :global(html.notch-window),
+  :global(html.notch-window body) {
+    background: transparent;
   }
 
   .shell {
