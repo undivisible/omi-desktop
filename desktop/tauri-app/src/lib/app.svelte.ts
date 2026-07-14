@@ -1,6 +1,6 @@
 import type { ChatMessage, MemoryEdge, MemoryNode, ProactiveEvent, ScanSnapshot, Settings } from "./tauri";
 import { defaultSettings } from "./tauri";
-import { proactiveHomeCards } from "./proactive-events";
+import { homeCardsFromMemory, type HomeCard } from "./home-cards";
 import { isMobileUserAgent } from "./runtime";
 
 export type ChatThread = {
@@ -10,14 +10,6 @@ export type ChatThread = {
   updatedAt: number;
   messages: ChatMessage[];
   embeds?: string[];
-};
-
-export type HomeCard = {
-  id: string;
-  kind: "task" | "memory" | "screenshot" | "appointment";
-  title: string;
-  body: string;
-  when?: string;
 };
 
 /** Main content areas matching native Omi sidebar. */
@@ -138,49 +130,5 @@ export function filterThreads(q: string): ChatThread[] {
 }
 
 export function seedHomeCardsFromMemory() {
-  const cards: HomeCard[] = proactiveHomeCards(app.proactiveEvents);
-  for (const n of app.nodes.filter((x) => x.node_type === "project").slice(0, 8)) {
-    cards.push({
-      id: `m-${n.id}`,
-      kind: "memory",
-      title: n.label || "Project",
-      body: "From workspace scan",
-    });
-  }
-  for (const n of app.nodes.filter((x) => x.node_type === "technology").slice(0, 4)) {
-    cards.push({
-      id: `t-${n.id}`,
-      kind: "memory",
-      title: n.label || "Tech",
-      body: "Technology",
-    });
-  }
-  if (app.settings.name) {
-    cards.unshift({
-      id: "task-1",
-      kind: "task",
-      title: "Review onboarding profile",
-      body: `Name set to ${app.settings.name}`,
-      when: "Today",
-    });
-  }
-  if (app.scan?.file_count) {
-    cards.push({
-      id: "shot-1",
-      kind: "screenshot",
-      title: "Workspace index",
-      body: `${app.scan.file_count.toLocaleString()} files · ${app.scan.project_names?.length ?? 0} projects`,
-    });
-  }
-  const hasCal = app.nodes.some((n) => n.node_type === "appointment" || n.id.startsWith("cal-"));
-  if (!hasCal) {
-    cards.push({
-      id: "appt-1",
-      kind: "appointment",
-      title: "No calendar connected",
-      body: "Import Calendar under Settings → Connect data",
-      when: "—",
-    });
-  }
-  app.homeCards = cards;
+  app.homeCards = homeCardsFromMemory(app.proactiveEvents, app.nodes, app.scan);
 }

@@ -1,0 +1,43 @@
+import type { MemoryNode, ProactiveEvent, ScanSnapshot } from "./tauri";
+import { proactiveHomeCards } from "./proactive-events";
+
+export type HomeCard = {
+  id: string;
+  kind: "task" | "memory" | "screenshot" | "appointment";
+  title: string;
+  body: string;
+  when?: string;
+};
+
+export function homeCardsFromMemory(
+  proactiveEvents: ProactiveEvent[],
+  nodes: MemoryNode[],
+  scan: ScanSnapshot | null,
+): HomeCard[] {
+  const cards: HomeCard[] = proactiveHomeCards(proactiveEvents);
+  for (const node of nodes.filter((node) => node.node_type === "project").slice(0, 8)) {
+    cards.push({
+      id: `m-${node.id}`,
+      kind: "memory",
+      title: node.label || "Project",
+      body: "From workspace scan",
+    });
+  }
+  for (const node of nodes.filter((node) => node.node_type === "technology").slice(0, 4)) {
+    cards.push({
+      id: `t-${node.id}`,
+      kind: "memory",
+      title: node.label || "Tech",
+      body: "Technology",
+    });
+  }
+  if (scan?.file_count) {
+    cards.push({
+      id: "shot-1",
+      kind: "screenshot",
+      title: "Workspace index",
+      body: `${scan.file_count.toLocaleString()} files · ${scan.project_names?.length ?? 0} projects`,
+    });
+  }
+  return cards;
+}

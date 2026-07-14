@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { homeCardsFromMemory } from "./home-cards";
 import { isMobileUserAgent, microphonePermissionGranted, requestMicrophonePermission } from "./runtime";
 
 test("recognizes iOS and Android without treating desktop macOS as mobile", () => {
@@ -20,4 +21,8 @@ test("keeps mobile onboarding in the app when microphone access is denied", asyn
       async () => ({ state: "denied" } as PermissionStatus),
     ),
   ).toBe(false);
+});
+
+test("does not manufacture onboarding or disconnected-calendar cards", () => {
+  expect(JSON.stringify(homeCardsFromMemory([], [], null))).toBe("[]");
 });
