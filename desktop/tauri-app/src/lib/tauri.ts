@@ -427,7 +427,11 @@ export async function createChatThread(id: string, title: string): Promise<void>
 export async function getMemoryGraph(authToken?: string): Promise<[MemoryNode[], MemoryEdge[]]> {
   const graph = await invoke<[MemoryNode[], MemoryEdge[]]>("get_memory_graph");
   if (!shouldFetchCloudGraph(graph[0], authToken)) return renderedKnowledgeGraph(graph[0], graph[1]);
-  return normalizeKnowledgeGraph(await omiApiGet("v1/knowledge-graph", authToken));
+  try {
+    return normalizeKnowledgeGraph(await omiApiGet("v1/knowledge-graph", authToken));
+  } catch {
+    return renderedKnowledgeGraph(graph[0], graph[1]);
+  }
 }
 
 

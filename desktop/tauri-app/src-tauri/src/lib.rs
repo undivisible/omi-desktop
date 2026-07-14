@@ -2272,7 +2272,10 @@ async fn omi_api_get(
     };
     let endpoint = endpoint.trim_start_matches('/');
     let url = format!("{base}{endpoint}");
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|error| error.to_string())?;
     let mut req = client
         .get(url)
         .header("Content-Type", "application/json")
