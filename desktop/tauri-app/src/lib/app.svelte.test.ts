@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { homeCardsFromMemory } from "./home-cards";
+import { isPlaceholderThread } from "./thread-placeholders";
 import { isMobileUserAgent, microphonePermissionGranted, requestMicrophonePermission } from "./runtime";
 
 test("recognizes iOS and Android without treating desktop macOS as mobile", () => {
@@ -25,4 +26,10 @@ test("keeps mobile onboarding in the app when microphone access is denied", asyn
 
 test("does not manufacture onboarding or disconnected-calendar cards", () => {
   expect(JSON.stringify(homeCardsFromMemory([], [], null))).toBe("[]");
+});
+
+test("hides only empty seeded chat placeholders", () => {
+  expect(isPlaceholderThread({ title: "Welcome", messages: [] })).toBe(true);
+  expect(isPlaceholderThread({ title: "Floating Bar", messages: [] })).toBe(true);
+  expect(isPlaceholderThread({ title: "Welcome", messages: [{ sender: "user", text: "hi", timestamp: "" }] })).toBe(false);
 });

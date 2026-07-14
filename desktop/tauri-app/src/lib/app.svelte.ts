@@ -85,20 +85,6 @@ export function showToast(message: string, ms = 2800) {
   }, ms);
 }
 
-export function ensureDefaultThreads() {
-  if (app.threads.length) return;
-  const seed: ChatThread = {
-    id: "t-welcome",
-    title: "Welcome",
-    preview: "Say hello to Omi",
-    updatedAt: Date.now(),
-    messages: app.chat,
-    embeds: [],
-  };
-  app.threads = [seed];
-  app.activeThreadId = seed.id;
-}
-
 export function activeThread(): ChatThread | undefined {
   return app.threads.find((t) => t.id === app.activeThreadId);
 }

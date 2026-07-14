@@ -78,12 +78,18 @@
   async function send() {
     const content = draft.trim();
     if (!content || app.busy) return;
-    const threadId = app.activeThreadId;
+    const threadId = app.activeThreadId || `t-${Date.now()}`;
     app.busy = true;
     draft = "";
     try { await deleteChatDraft(threadId); } catch {}
     resize();
     const userMessage = { sender: "user", text: content, timestamp: "" };
+    if (!app.activeThreadId) {
+      const thread = { id: threadId, title: "New chat", preview: content.slice(0, 80), updatedAt: Date.now(), messages: [] };
+      await createChatThread(thread.id, thread.title);
+      app.threads = [thread, ...app.threads];
+      app.activeThreadId = thread.id;
+    }
     const threadMessages = [...(app.threads.find((thread) => thread.id === threadId)?.messages || []), userMessage];
     setThreadMessages(threadId, threadMessages);
     try {

@@ -2,7 +2,6 @@
   import { onDestroy, onMount } from "svelte";
   import {
     app,
-    ensureDefaultThreads,
     filterThreads,
     seedHomeCardsFromMemory,
     showToast,
@@ -10,6 +9,7 @@
     type SettingsSection,
     setThreadMessages,
   } from "$lib/app.svelte";
+  import { isPlaceholderThread } from "$lib/thread-placeholders";
   import { fade } from "svelte/transition";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import Rewind from "$lib/components/Rewind.svelte";
@@ -311,15 +311,16 @@
         if (raw.providerKeys && typeof raw.providerKeys === "object") {
           app.providerKeys = raw.providerKeys;
         }
-        app.threads = storedThreads.map((thread) => ({
-          id: thread.id,
-          title: thread.title,
-          preview: thread.messages.at(-1)?.text.slice(0, 80) || "Empty",
-          updatedAt: Date.parse(thread.updated_at) || Date.now(),
-          messages: thread.messages,
-          embeds: [],
-        }));
-        ensureDefaultThreads();
+        app.threads = storedThreads
+          .filter((thread) => !isPlaceholderThread(thread))
+          .map((thread) => ({
+            id: thread.id,
+            title: thread.title,
+            preview: thread.messages.at(-1)?.text.slice(0, 80) || "Empty",
+            updatedAt: Date.parse(thread.updated_at) || Date.now(),
+            messages: thread.messages,
+            embeds: [],
+          }));
         app.activeThreadId = app.threads[0]?.id || "";
         app.chat = app.threads[0]?.messages || [];
         seedHomeCardsFromMemory();
