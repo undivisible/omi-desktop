@@ -1,5 +1,4 @@
 import type { MemoryNode, ProactiveEvent, ScanSnapshot } from "./tauri";
-import { proactiveHomeCards } from "./proactive-events";
 
 export type HomeCard = {
   id: string;
@@ -14,7 +13,13 @@ export function homeCardsFromMemory(
   nodes: MemoryNode[],
   scan: ScanSnapshot | null,
 ): HomeCard[] {
-  const cards: HomeCard[] = proactiveHomeCards(proactiveEvents);
+  const cards: HomeCard[] = proactiveEvents.map((event) => ({
+    id: `proactive-${event.id}`,
+    kind: event.kind,
+    title: event.title,
+    body: event.detail,
+    when: "Now",
+  }));
   for (const node of nodes.filter((node) => node.node_type === "project").slice(0, 8)) {
     cards.push({
       id: `m-${node.id}`,
