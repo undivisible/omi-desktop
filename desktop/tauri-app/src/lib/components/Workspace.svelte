@@ -296,6 +296,10 @@
   ];
 
   $effect(() => {
+    if (loaded) return;
+    const loadTimeout = window.setTimeout(() => {
+      loaded = true;
+    }, 5_000);
     void (async () => {
       try {
         app.settings = await getSettings();
@@ -339,6 +343,7 @@
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Failed to load");
       } finally {
+        window.clearTimeout(loadTimeout);
         loaded = true;
       }
     })();
