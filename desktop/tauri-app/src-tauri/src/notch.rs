@@ -127,13 +127,7 @@ fn set_notch_window_level(window: &tauri::WebviewWindow) {
         if let Ok(ns_window) = window.ns_window() {
             let ns_window = ns_window as *mut AnyObject;
             let _: () = msg_send![ns_window, setLevel: LEVEL];
-            let _: () = msg_send![ns_window, setHidesOnDeactivate: false];
-            let _: () = msg_send![ns_window, setHasShadow: false];
             let _: () = msg_send![ns_window, setCollectionBehavior: BEHAVIOR];
-            let _: () = msg_send![ns_window, setOpaque: false];
-            let black: *mut AnyObject = msg_send![objc2::class!(NSColor), blackColor];
-            let _: () = msg_send![ns_window, setBackgroundColor: black];
-            let _: () = msg_send![ns_window, setCanHide: false];
             let _: () = msg_send![ns_window, setSharingType: NS_WINDOW_SHARING_NONE];
         }
     }

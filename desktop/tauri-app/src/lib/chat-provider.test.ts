@@ -17,6 +17,6 @@ test("does not send a previous provider's model after switching", () => {
   expect(selectedChatModel("openai", "gpt-4o-mini", { key: "key" }, { openai: ["gpt-4o-mini"] })).toBe("gpt-4o-mini");
 });
 
-test("uses the provider default when its live catalog is unavailable", () => {
-  expect(selectedChatModel("grok", undefined, undefined, {})).toBe("grok-4.3");
+test("requires the authenticated catalog for OAuth-only providers", () => {
+  expect(selectedChatModel("grok", undefined, undefined, {})).toBe("");
 });

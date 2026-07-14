@@ -9,9 +9,9 @@ test("only exposes connected providers with a chat adapter", () => {
   expect(JSON.stringify(configuredModels("custom", { key: "key", model: " local " }))).toBe('["local"]');
 });
 
-test("keeps provider defaults available when discovery is unavailable", () => {
-  expect(JSON.stringify(availableProviderModels("grok", undefined, []))).toBe(JSON.stringify(["grok-4.3", "grok-4.5"]));
+test("uses the authenticated provider catalog without baking Grok models into the app", () => {
+  expect(JSON.stringify(availableProviderModels("grok", undefined, []))).toBe("[]");
   expect(JSON.stringify(availableProviderModels("grok", { key: "xai", model: "team-model" }, ["grok-4.5", "remote-model"]))).toBe(JSON.stringify([
-    "team-model", "grok-4.3", "grok-4.5", "remote-model",
+    "team-model", "grok-4.5", "remote-model",
   ]));
 });

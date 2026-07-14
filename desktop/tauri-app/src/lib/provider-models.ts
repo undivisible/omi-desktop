@@ -10,7 +10,6 @@ const CHAT_PROVIDERS = new Set([
 const DEFAULT_MODELS: Record<string, string[]> = {
   openai: ["gpt-4.1", "gpt-4.1-mini"],
   gemini: ["gemini-2.5-pro", "gemini-2.5-flash"],
-  grok: ["grok-4.3", "grok-4.5"],
   deepseek: ["deepseek-chat", "deepseek-reasoner"],
   mistral: ["mistral-large-latest", "mistral-small-latest"],
   groq: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"],

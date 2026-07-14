@@ -80,8 +80,8 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 
 use oauth::{
-    connect_anthropic_token, get_tokens, start_provider_oauth, submit_manual_oauth_code, OAuthHub,
-    OAuthState,
+    connect_anthropic_token, fresh_xai_access_token, get_tokens, start_provider_oauth,
+    submit_manual_oauth_code, OAuthHub, OAuthState,
 };
 use permissions::{
     app_shortcut, check_permissions, create_settings_drag_alias, open_permission_settings,
@@ -451,6 +451,12 @@ mod provider_model_tests {
         });
         assert_eq!(model_ids(&response, true), ["gemini-2.0-flash"]);
     }
+
+    #[test]
+    fn preserves_authenticated_grok_model_ids() {
+        let response = json!({ "data": [{ "id": "grok-4.5" }] });
+        assert_eq!(model_ids(&response, false), ["grok-4.5"]);
+    }
 }
 
 #[tauri::command]
@@ -463,14 +469,13 @@ async fn list_provider_models(
     if provider == "anthropic" {
         return Ok(Vec::new());
     }
-    let token = api_key
-        .filter(|key| !key.trim().is_empty())
-        .or_else(|| {
-            (provider == "grok")
-                .then(|| get_tokens(&state.oauth, "grok").map(|tokens| tokens.access_token))
-                .flatten()
-        })
-        .ok_or("Connect this provider before loading models")?;
+    let token = if let Some(api_key) = api_key.filter(|key| !key.trim().is_empty()) {
+        api_key
+    } else if provider == "grok" {
+        fresh_xai_access_token(&state.oauth).await?
+    } else {
+        return Err("Connect this provider before loading models".into());
+    };
     let base = endpoint
         .filter(|endpoint| !endpoint.trim().is_empty())
         .unwrap_or_else(|| provider_endpoint(&provider).into());
@@ -1690,14 +1695,12 @@ async fn chat_completion(
         .collect();
 
     let latest_user_message = latest_user_message(&messages);
-    let api_key = if api_key.trim().is_empty()
+    let xai_oauth = api_key.trim().is_empty()
         && endpoint
             .as_deref()
-            .is_some_and(|url| url.contains("api.x.ai"))
-    {
-        get_tokens(&state.oauth, "grok")
-            .map(|tokens| tokens.access_token)
-            .ok_or("Grok sign-in expired. Connect it again in Settings → Providers.")?
+            .is_some_and(|url| url.contains("api.x.ai"));
+    let api_key = if xai_oauth {
+        fresh_xai_access_token(&state.oauth).await?
     } else {
         api_key
     };
@@ -1713,6 +1716,7 @@ async fn chat_completion(
             model,
             api_key,
             endpoint,
+            xai_oauth,
         )
         .await;
     }
@@ -1722,6 +1726,8 @@ async fn chat_completion(
         model: model.clone(),
         api_key,
         endpoint,
+        xai_oauth,
+        xai_session: thread_id.clone(),
     };
 
     let resp = backend_bridge::chat_completion(req).await?;
@@ -1778,6 +1784,7 @@ async fn chat_completion_stream(
     model: String,
     api_key: String,
     endpoint: Option<String>,
+    xai_oauth: bool,
 ) -> Result<serde_json::Value, String> {
     use futures_util::StreamExt;
     use tauri::Emitter;
@@ -1791,6 +1798,8 @@ async fn chat_completion_stream(
     let gemini = backend_bridge::is_gemini_endpoint(Some(&ep));
     let url = if gemini {
         backend_bridge::gemini_url(&ep, &model, true)
+    } else if xai_oauth {
+        backend_bridge::xai_oauth_url(&ep, &model)
     } else {
         format!("{ep}/chat/completions")
     };
@@ -1803,11 +1812,10 @@ async fn chat_completion_stream(
             .send()
             .await
     } else {
-        client
-            .post(&url)
-            .header("Authorization", format!("Bearer {api_key}"))
-            .header("Content-Type", "application/json")
-            .json(&serde_json::json!({
+        let body = if xai_oauth {
+            backend_bridge::xai_responses_body(&messages, &model, true)
+        } else {
+            serde_json::json!({
                 "model": model,
                 "messages": messages.iter().map(|m| serde_json::json!({
                     "role": m.role,
@@ -1815,9 +1823,23 @@ async fn chat_completion_stream(
                 })).collect::<Vec<_>>(),
                 "stream": true,
                 "max_tokens": 4096,
-            }))
-            .send()
-            .await
+            })
+        };
+        let request = client
+            .post(&url)
+            .header("Authorization", format!("Bearer {api_key}"))
+            .header("Content-Type", "application/json")
+            .json(&body);
+        let request = if xai_oauth {
+            backend_bridge::xai_oauth_headers(&model, &thread_id)
+                .into_iter()
+                .fold(request, |request, (name, value)| {
+                    request.header(name, value)
+                })
+        } else {
+            request
+        };
+        request.send().await
     }
     .map_err(|e| format!("stream req: {e}"))?;
 
@@ -1855,7 +1877,12 @@ async fn chat_completion_stream(
     {
         let chunk = chunk_result.map_err(|e| format!("stream chunk: {e}"))?;
         for data in decoder.push(&chunk)? {
-            if let Some(delta) = backend_bridge::stream_delta(&data) {
+            let delta = if xai_oauth {
+                backend_bridge::xai_responses_delta(&data)
+            } else {
+                backend_bridge::stream_delta(&data)
+            };
+            if let Some(delta) = delta {
                 full_content.push_str(&delta);
                 let _ = app.emit(
                     "chat-stream",

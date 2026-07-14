@@ -44,6 +44,8 @@ pub struct OAuthTokens {
     pub refresh_token: String,
     pub expires_at: u64,
     pub provider: String,
+    #[serde(default)]
+    pub token_endpoint: String,
 }
 
 pub struct OAuthHub {
@@ -77,6 +79,11 @@ impl Default for OAuthHub {
             last_error: Mutex::new(HashMap::new()),
         };
         hub.load_tokens_from_disk();
+        if get_tokens(&hub, "grok").is_none() {
+            if let Some(tokens) = import_grok_cli_credentials() {
+                let _ = hub.store_tokens("grok", tokens);
+            }
+        }
         hub
     }
 }
@@ -186,6 +193,8 @@ const XAI_SCOPE: &str = "openid profile email offline_access grok-cli:access api
 const XAI_REDIRECT_HOST: &str = "127.0.0.1";
 const XAI_REDIRECT_PORT: u16 = 56121;
 const XAI_REDIRECT_PATH: &str = "/callback";
+const XAI_TOKEN_ENDPOINT: &str = "https://auth.x.ai/oauth2/token";
+const XAI_CLI_AUTH_SCOPE: &str = "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828";
 
 fn now_ms() -> u128 {
     SystemTime::now()
@@ -234,6 +243,12 @@ fn pkce_pair() -> (String, String) {
     (verifier, challenge)
 }
 
+fn random_state() -> String {
+    let mut raw = [0u8; 32];
+    getrandom::getrandom(&mut raw).expect("entropy");
+    base64url(&raw)
+}
+
 fn urlencoding_lite(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 2);
     for b in s.bytes() {
@@ -271,7 +286,7 @@ fn start_openai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
     hub.set(provider, OAuthState::Pending);
     let (verifier, challenge) = pkce_pair();
     // CSRF state: hex like Zed (not "omi-" prefix which is fine either way)
-    let state = format!("{:x}", now_ms());
+    let state = random_state();
 
     let mut bound_port = None;
     let mut last_err = String::new();
@@ -287,7 +302,7 @@ fn start_openai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
             Some(OPENAI_TOKEN),
             Some(OPENAI_CLIENT_ID),
         ) {
-            Ok(()) => {
+            Ok(port) => {
                 bound_port = Some(port);
                 break;
             }
@@ -327,12 +342,34 @@ fn start_xai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
     let provider = "grok";
     hub.set(provider, OAuthState::Pending);
     let (verifier, challenge) = pkce_pair();
-    let state = format!("omi-{}", now_ms());
-    let nonce = format!("n-{}", now_ms());
+    let state = random_state();
+    let nonce = random_state();
 
     // discovery
     let (auth_ep, token_ep) = xai_discovery()?;
-    let redirect = format!("http://{XAI_REDIRECT_HOST}:{XAI_REDIRECT_PORT}{XAI_REDIRECT_PATH}");
+    let port = spawn_loopback_fixed(
+        hub.clone(),
+        provider.into(),
+        state.clone(),
+        XAI_REDIRECT_HOST,
+        XAI_REDIRECT_PORT,
+        XAI_REDIRECT_PATH,
+        Some(&token_ep),
+        Some(XAI_CLIENT_ID),
+    )
+    .or_else(|_| {
+        spawn_loopback_fixed(
+            hub.clone(),
+            provider.into(),
+            state.clone(),
+            XAI_REDIRECT_HOST,
+            0,
+            XAI_REDIRECT_PATH,
+            Some(&token_ep),
+            Some(XAI_CLIENT_ID),
+        )
+    })?;
+    let redirect = format!("http://{XAI_REDIRECT_HOST}:{port}{XAI_REDIRECT_PATH}");
 
     hub.verifiers
         .lock()
@@ -342,17 +379,6 @@ fn start_xai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
         .lock()
         .unwrap()
         .insert(provider.into(), redirect.clone());
-
-    spawn_loopback_fixed(
-        hub.clone(),
-        provider.into(),
-        state.clone(),
-        XAI_REDIRECT_HOST,
-        XAI_REDIRECT_PORT,
-        XAI_REDIRECT_PATH,
-        Some(&token_ep),
-        Some(XAI_CLIENT_ID),
-    )?;
 
     let url = format!(
         "{auth}?response_type=code&client_id={cid}&redirect_uri={redir}&scope={scope}&code_challenge={ch}&code_challenge_method=S256&state={st}&nonce={nonce}",
@@ -393,6 +419,131 @@ fn xai_discovery() -> Result<(String, String), String> {
         return Err("unexpected xAI discovery endpoints".into());
     }
     Ok((auth, token))
+}
+
+async fn xai_token_endpoint() -> Result<String, String> {
+    let value = reqwest::Client::new()
+        .get(XAI_DISCOVERY)
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|_| "xAI OAuth discovery failed")?
+        .error_for_status()
+        .map_err(|_| "xAI OAuth discovery failed")?
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|_| "xAI OAuth discovery failed")?;
+    let endpoint = value
+        .get("token_endpoint")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("xAI OAuth discovery failed")?;
+    if !endpoint.starts_with("https://auth.x.ai/") {
+        return Err("xAI OAuth discovery failed".into());
+    }
+    Ok(endpoint.into())
+}
+
+pub async fn fresh_xai_access_token(hub: &OAuthHub) -> Result<String, String> {
+    const REFRESH_SKEW_SECONDS: u64 = 120;
+    let current = get_tokens(hub, "grok")
+        .ok_or("Grok sign-in expired. Connect it again in Settings → Providers.")?;
+    let now = now_ms() as u64 / 1000;
+    if !current.access_token.trim().is_empty() && current.expires_at > now + REFRESH_SKEW_SECONDS {
+        return Ok(current.access_token);
+    }
+    if current.refresh_token.trim().is_empty() {
+        return Err("Grok sign-in expired. Connect it again in Settings → Providers.".into());
+    }
+    let token_endpoint = if current.token_endpoint.is_empty() {
+        xai_token_endpoint().await?
+    } else {
+        current.token_endpoint.clone()
+    };
+    let response = reqwest::Client::new()
+        .post(&token_endpoint)
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", current.refresh_token.as_str()),
+            ("client_id", XAI_CLIENT_ID),
+        ])
+        .send()
+        .await
+        .map_err(|_| "Could not refresh Grok sign-in. Connect it again in Settings → Providers.")?;
+    if !response.status().is_success() {
+        return Err("Grok sign-in expired. Connect it again in Settings → Providers.".into());
+    }
+    let payload = response
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|_| "Could not refresh Grok sign-in. Connect it again in Settings → Providers.")?;
+    let access_token = payload
+        .get("access_token")
+        .and_then(serde_json::Value::as_str)
+        .filter(|token| !token.trim().is_empty())
+        .ok_or("Could not refresh Grok sign-in. Connect it again in Settings → Providers.")?
+        .to_string();
+    let refresh_token = payload
+        .get("refresh_token")
+        .and_then(serde_json::Value::as_str)
+        .filter(|token| !token.trim().is_empty())
+        .unwrap_or(&current.refresh_token)
+        .to_string();
+    let expires_at = now
+        + payload
+            .get("expires_in")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(3600);
+    hub.store_tokens(
+        "grok",
+        OAuthTokens {
+            access_token: access_token.clone(),
+            refresh_token,
+            expires_at,
+            provider: "grok".into(),
+            token_endpoint,
+        },
+    )?;
+    Ok(access_token)
+}
+
+fn expiry_seconds(value: Option<&serde_json::Value>) -> Option<u64> {
+    let value = value?.as_u64().or_else(|| value?.as_str()?.parse().ok())?;
+    Some(if value > 10_000_000_000 {
+        value / 1000
+    } else {
+        value
+    })
+}
+
+fn import_grok_cli_credentials() -> Option<OAuthTokens> {
+    let path = std::env::var_os("HOME")
+        .map(PathBuf::from)?
+        .join(".grok/auth.json");
+    let value = serde_json::from_str::<serde_json::Value>(&fs::read_to_string(path).ok()?).ok()?;
+    let scope = value
+        .get(XAI_CLI_AUTH_SCOPE)
+        .or_else(|| value.get("https://accounts.x.ai/sign-in"))?;
+    let access_token = scope
+        .get("key")
+        .or_else(|| scope.get("access_token"))
+        .or_else(|| scope.get("token"))
+        .and_then(serde_json::Value::as_str)?;
+    if access_token.trim().is_empty() {
+        return None;
+    }
+    Some(OAuthTokens {
+        access_token: access_token.into(),
+        refresh_token: scope
+            .get("refresh_token")
+            .or_else(|| scope.get("refresh"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .into(),
+        expires_at: expiry_seconds(scope.get("expires_at"))
+            .unwrap_or_else(|| now_ms() as u64 / 1000 + 6 * 3600),
+        provider: "grok".into(),
+        token_endpoint: XAI_TOKEN_ENDPOINT.into(),
+    })
 }
 
 /// Anthropic: import Claude CLI oauth if present; else open Claude Code login docs / console.
@@ -461,6 +612,7 @@ fn import_claude_cli_credentials() -> Option<OAuthTokens> {
             refresh_token: refresh.into(),
             expires_at: expires,
             provider: "anthropic".into(),
+            token_endpoint: String::new(),
         });
     }
     None
@@ -482,6 +634,7 @@ pub fn connect_anthropic_token(hub: &OAuthHub, token: &str) -> Result<OAuthState
             refresh_token: String::new(),
             expires_at: (now_ms() as u64 / 1000) + 30 * 24 * 3600,
             provider: "anthropic".into(),
+            token_endpoint: String::new(),
         },
     )?;
     Ok(OAuthState::Connected)
@@ -504,15 +657,11 @@ fn spawn_loopback_fixed(
     path: &str,
     token_url: Option<&str>,
     client_id: Option<&str>,
-) -> Result<(), String> {
-    let listener = TcpListener::bind((host, port))
-        .or_else(|_| {
-            // if preferred port busy, still try — OpenAI requires 1455
-            TcpListener::bind((host, port))
-        })
-        .map_err(|e| {
-            format!("Could not bind OAuth callback {host}:{port} ({e}). Free the port and retry.")
-        })?;
+) -> Result<u16, String> {
+    let listener = TcpListener::bind((host, port)).map_err(|e| {
+        format!("Could not bind OAuth callback {host}:{port} ({e}). Free the port and retry.")
+    })?;
+    let bound_port = listener.local_addr().map_err(|e| e.to_string())?.port();
     listener.set_nonblocking(false).ok();
     let path = path.to_string();
     let token_url = token_url.map(|s| s.to_string());
@@ -610,7 +759,7 @@ fn spawn_loopback_fixed(
             }
         }
     });
-    Ok(())
+    Ok(bound_port)
 }
 
 fn html_ok(body: &str) -> String {
@@ -714,16 +863,20 @@ fn exchange_code(
         .to_string();
     let expires_in = v.get("expires_in").and_then(|x| x.as_u64()).unwrap_or(3600);
     let expires_at = (now_ms() as u64 / 1000) + expires_in;
-    hub.tokens.lock().unwrap_or_else(|e| e.into_inner()).insert(
-        provider.into(),
+    hub.store_tokens(
+        provider,
         OAuthTokens {
             access_token: access,
             refresh_token: refresh,
             expires_at,
             provider: provider.into(),
+            token_endpoint: if provider == "grok" {
+                token_url.into()
+            } else {
+                String::new()
+            },
         },
-    );
-    Ok(())
+    )
 }
 
 /// Paste authorization code from provider page (Grok shows a code when localhost redirect fails).
@@ -785,6 +938,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn normalizes_grok_cli_epoch_milliseconds() {
+        assert_eq!(
+            expiry_seconds(Some(&serde_json::json!(1_800_000_000_000i64))),
+            Some(1_800_000_000)
+        );
+    }
+
+    #[test]
     fn connected_status_requires_an_access_token() {
         let hub = OAuthHub {
             status: Mutex::new(HashMap::new()),
@@ -808,6 +969,7 @@ mod tests {
                     refresh_token: String::new(),
                     expires_at: 0,
                     provider: "grok".to_string(),
+                    token_endpoint: String::new(),
                 },
             );
 
