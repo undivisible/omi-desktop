@@ -42,11 +42,22 @@
 
                         <h2>Shortcuts</h2>
                         <p class="sub">Keyboard shortcuts let you control Omi without opening the window.</p>
-                        <div class="setting-row"><span>Start/stop recording</span>
-                          <button type="button" class="keycap" class:capturing={capturingShortcut} onclick={startCaptureShortcut} disabled={capturingShortcut}>{capturingShortcut ? "Press keys…" : app.settings.recordShortcut || "⌘⇧R"}</button>
+                        <div class="recording-shortcut">
+                          <div>
+                            <strong>Record with this shortcut</strong>
+                            <p class="sub">Click the keycap, then press the keys you want to use for recording.</p>
+                          </div>
+                          <button type="button" class="keycap record-keycap" class:capturing={capturingShortcut} onclick={startCaptureShortcut} disabled={capturingShortcut} aria-label="Set recording shortcut">{capturingShortcut ? "Press keys…" : app.settings.recordShortcut || "⌘⇧R"}</button>
                         </div>
                         <div class="setting-row"><span>Open Omi</span><kbd class="keycap">⌘K</kbd></div>
                         <div class="setting-row"><span>Toggle notch</span><kbd class="keycap">⌘⇧N</kbd></div>
                         <div class="setting-row"><span>Ask AI</span><kbd class="keycap">⌘⇧I</kbd></div>
-                        <p class="sub">Click the recording shortcut to capture keypress. Your choice takes effect immediately.</p>
+                        <p class="sub">The recording shortcut starts or stops listening immediately.</p>
 </div>
+
+<style>
+  .recording-shortcut { align-items: center; background: var(--bg-element); border: 1px solid var(--border-subtle); display: flex; gap: 16px; justify-content: space-between; margin: 16px 0; padding: 14px; }
+  .recording-shortcut p { margin: 4px 0 0; }
+  .record-keycap { font-size: 16px; min-width: 112px; padding: 12px 16px; }
+  .record-keycap:not(:disabled):hover { border-color: var(--text); color: var(--text); transform: translateY(-1px); }
+</style>
