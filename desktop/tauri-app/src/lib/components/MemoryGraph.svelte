@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { MemoryEdge, MemoryNode } from "$lib/tauri";
+  import { hasMeaningfulMemoryGraph } from "$lib/knowledge-graph";
 
   let {
     nodes,
@@ -262,12 +263,15 @@
   }
 
   function onPointerUp(e: PointerEvent) {
-    if (draggedIdx >= 0) {
-      simNodes[draggedIdx].pinned = false;
-      draggedIdx = -1;
-      if (canvas) canvas.style.cursor = "";
-      canvas?.releasePointerCapture?.(e.pointerId);
-    }
+    releaseDrag(e.pointerId);
+  }
+
+  function releaseDrag(pointerId?: number) {
+    if (draggedIdx < 0) return;
+    simNodes[draggedIdx].pinned = false;
+    draggedIdx = -1;
+    if (canvas) canvas.style.cursor = "";
+    if (pointerId !== undefined && canvas?.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId);
   }
 
   function onWheel(e: WheelEvent) {
@@ -317,8 +321,8 @@
   {#if path && !compact}
     <div class="mb-1.5 shrink-0 overflow-hidden text-ellipsis whitespace-nowrap font-[var(--mono)] text-[10px] text-[var(--text-muted)]" title={path}>{path}</div>
   {/if}
-  {#if nodes.length === 0}
-    <div class="rounded-[var(--radius)] border border-dashed border-[var(--border-subtle)] p-6 text-center text-[13px] text-[var(--text-muted)]">No nodes yet — scan workspace or chat to grow memory.</div>
+  {#if !hasMeaningfulMemoryGraph(nodes)}
+    <div class="rounded-[var(--radius)] border border-dashed border-[var(--border-subtle)] p-6 text-center text-[13px] text-[var(--text-muted)]">Your graph will appear after Omi has saved memories from chats, scans, or imports.</div>
   {:else}
     <div class="relative min-h-[180px] flex-1 overflow-hidden rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--bg)]">
       <canvas
@@ -328,6 +332,8 @@
         onpointerdown={onPointerDown}
         onpointermove={onPointerMove}
         onpointerup={onPointerUp}
+        onpointercancel={(event) => releaseDrag(event.pointerId)}
+        onlostpointercapture={() => releaseDrag()}
         onwheel={onWheel}
       ></canvas>
     </div>

@@ -30,7 +30,6 @@ export type AppScreen =
   | "focus"
   | "insights"
   | "context"
-  | "help"
   | "settings";
 
 export type SettingsSection =
@@ -51,7 +50,8 @@ export type SettingsSection =
   | "advanced"
   | "about"
   | "account"
-  | "diagnostics";
+  | "diagnostics"
+  | "help";
 
 export const app = $state({
   settings: defaultSettings() as Settings,

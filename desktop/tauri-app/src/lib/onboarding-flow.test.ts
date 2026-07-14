@@ -5,6 +5,7 @@ import {
   canPersistAiConsent,
   onboardingAcquisitionSource,
   onboardingGoalName,
+  onboardingDisplayName,
   onboardingSaveError,
   desktopOnboardingSteps,
   mobileOnboardingSteps,
@@ -25,6 +26,10 @@ test("onboarding only offers back navigation after the first step", () => {
 test("onboarding goal trims input and keeps it optional", () => {
   expect(onboardingGoalName("  Ship the mobile app  ")).toBe("Ship the mobile app");
   expect(onboardingGoalName("   ")).toBe(undefined);
+});
+
+test("onboarding preserves the entered display name", () => {
+  expect(onboardingDisplayName("  Max Lee Carter 祁明思  ")).toBe("Max Lee Carter 祁明思");
 });
 
 test("onboarding records only a validated acquisition source", () => {

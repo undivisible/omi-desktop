@@ -18,9 +18,11 @@
   import SettingsDiagnostics from "./settings/SettingsDiagnostics.svelte";
   import SettingsAccount from "./settings/SettingsAccount.svelte";
   import SettingsGeneral from "./settings/SettingsGeneral.svelte";
+  import Help from "./Help.svelte";
 
   const sections: [SettingsSection, string, string][] = [
     ["profile", "Profile", "person"],
+    ["help", "Help", "support_agent"],
     ["providers", "Providers", "key"],
     ["memory", "Memory", "psychology"],
     ["connect", "Connect data", "hub"],
@@ -52,6 +54,7 @@
     {#key app.settingsSection}
       <div class="settings-pane" in:fade={{ duration: 140 }}>
         {#if app.settingsSection === "profile"}<SettingsProfile />
+        {:else if app.settingsSection === "help"}<Help />
         {:else if app.settingsSection === "providers"}<SettingsProviders />
         {:else if app.settingsSection === "memory"}<SettingsMemory />
         {:else if app.settingsSection === "connect"}<SettingsConnect />

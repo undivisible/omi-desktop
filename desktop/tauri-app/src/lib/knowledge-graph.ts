@@ -1,6 +1,10 @@
 export type GraphNode = { id: string; label: string; node_type: string };
 export type GraphEdge = { source: string; target: string; label: string };
 
+export function hasMeaningfulMemoryGraph(nodes: GraphNode[]): boolean {
+  return nodes.some((node) => !["user", "omi"].includes(node.id));
+}
+
 function string(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }

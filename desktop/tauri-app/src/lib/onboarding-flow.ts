@@ -13,6 +13,10 @@ export function onboardingGoalName(value: string): string | undefined {
   return name || undefined;
 }
 
+export function onboardingDisplayName(value: string): string {
+  return value.trim();
+}
+
 export const onboardingAcquisitionSources = [
   "TikTok",
   "YouTube",

@@ -20,7 +20,7 @@
   import OnboardingStepFloatingBar from "./onboarding/OnboardingStepFloatingBar.svelte";
   import OnboardingStepVoiceShortcut from "./onboarding/OnboardingStepVoiceShortcut.svelte";
   import OnboardingStepVoiceResponse from "./onboarding/OnboardingStepVoiceResponse.svelte";
-  import { canAdvanceOnboarding, canGoBackOnboarding, desktopOnboardingSteps, mobileOnboardingSteps } from "$lib/onboarding-flow";
+  import { canAdvanceOnboarding, canGoBackOnboarding, desktopOnboardingSteps, mobileOnboardingSteps, onboardingDisplayName } from "$lib/onboarding-flow";
   import type { MemoryEdge, MemoryNode } from "$lib/tauri";
 
   import {
@@ -99,7 +99,7 @@
     void (async () => {
       await refreshPerms();
       // keep input empty — names only as suggestion chips from local profile
-      nameInput = "";
+      nameInput = onboardingDisplayName(app.settings.name);
       try {
         const profile = await getLocalProfile(!app.mobile);
         nameSuggestions = profile.name_suggestions ?? [];
@@ -225,7 +225,7 @@
     // ensure profile + keys land in settings.json
     app.busy = true;
     try {
-      app.settings.name = nameInput.trim() || app.settings.name;
+      app.settings.name = onboardingDisplayName(nameInput) || app.settings.name;
       app.settings.scan = app.scan;
       app.settings.onboarded = true;
       await saveSettings(app.settings);
@@ -262,7 +262,7 @@
     if (!canAdvanceOnboarding(1, nameInput, app.settings.languages)) {
       return showToast("Pick a name");
     }
-    app.settings.name = nameInput.trim();
+    app.settings.name = onboardingDisplayName(nameInput);
     try {
       await saveSettings(app.settings);
       app.step = app.mobile ? 3 : 2;

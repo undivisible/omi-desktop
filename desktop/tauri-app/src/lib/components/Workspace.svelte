@@ -17,7 +17,6 @@
   import Tasks from "$lib/components/Tasks.svelte";
   import Insight from "$lib/components/Insight.svelte";
   import ProactiveBriefing from "$lib/components/ProactiveBriefing.svelte";
-  import Help from "$lib/components/Help.svelte";
   import Chat from "./Chat.svelte";
   import ContextPanel from "./ContextPanel.svelte";
   import Conversations from "./Conversations.svelte";
@@ -78,7 +77,7 @@
     try {
       const unread = await getCrispUnread(app.settings.authToken, since || undefined);
       app.helpLatestTimestamp = Math.max(since, ...unread.messages.map((message) => message.timestamp));
-      app.helpUnread = app.screen === "help" ? 0 : unread.unread_count;
+      app.helpUnread = unread.unread_count;
       const lastNotified = Number(localStorage.getItem("omi-crisp-last-notified")) || 0;
       const newMessages = newCrispMessages(unread.messages, lastNotified);
       if (newMessages.length && app.settings.notificationsEnabled !== false && (await isPermissionGranted())) {
@@ -87,7 +86,6 @@
         }
         localStorage.setItem("omi-crisp-last-notified", String(newMessages.at(-1)?.timestamp));
       }
-      if (app.screen === "help") markHelpRead();
     } catch {}
   }
 
@@ -289,7 +287,6 @@
     { id: "focus", label: "Focus", icon: "center_focus_strong" },
     { id: "insights", label: "Insights", icon: "lightbulb" },
     { id: "context", label: "Context", icon: "insights" },
-    { id: "help", label: "Help", icon: "support_agent" },
   ];
 
   $effect(() => {
@@ -534,7 +531,6 @@
 
   function go(screen: AppScreen) {
     app.screen = screen;
-    if (screen === "help") markHelpRead();
     if (screen === "memories" || screen === "context") void refreshGraph();
   }
 
@@ -586,8 +582,6 @@
           <span>{item.label}</span>
           {#if item.id === "memories"}
             <span class="count">{app.nodes.length}</span>
-          {:else if item.id === "help" && app.helpUnread}
-            <span class="count">{app.helpUnread}</span>
           {/if}
         </button>
       {/each}
@@ -618,8 +612,9 @@
   </aside>
 
   <main class="main">
-    <header class="topbar">
-      <div class="title-block">
+    {#if app.screen !== "dashboard"}
+      <header class="topbar">
+        <div class="title-block">
         <div class="eyebrow">
           {#if app.screen === "settings"}
             Settings
@@ -640,14 +635,13 @@
         <h1>
           {#if app.screen === "settings"}
             {app.settingsSection}
-          {:else if app.screen === "dashboard"}
-            Hi {app.settings.name || "there"}
           {:else}
             {nav.find((n) => n.id === app.screen)?.label}
           {/if}
         </h1>
-      </div>
-    </header>
+        </div>
+      </header>
+    {/if}
 
     <div class="stage">
       {#if !loaded}
@@ -665,8 +659,6 @@
               <Rewind />
             {:else if app.screen === "context"}
               <div class="list-page full context-page"><ContextPanel {memoryPath} /></div>
-            {:else if app.screen === "help"}
-              <div class="list-page full" style="padding:0"><Help /></div>
             {:else if app.screen === "conversations"}
               <div class="list-page full" style="padding:0">
                 <Conversations />

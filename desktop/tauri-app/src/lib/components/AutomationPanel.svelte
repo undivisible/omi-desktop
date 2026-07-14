@@ -57,7 +57,6 @@
     "focus",
     "insights",
     "context",
-    "help",
     "settings",
   ];
 </script>
