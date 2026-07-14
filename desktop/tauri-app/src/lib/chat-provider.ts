@@ -19,8 +19,19 @@ export function chatProviderConfig(
     provider,
     key: credential?.key || settings.apiKey || "",
     endpoint: chatEndpoint(provider, credential?.endpoint || settings.endpoint),
-    model: settings.chatModel || credential?.model || models[provider]?.[0] || "",
+    model: selectedChatModel(provider, settings.chatModel, credential, models),
   };
+}
+
+export function selectedChatModel(
+  provider: string,
+  selected: string | undefined,
+  credential: ProviderCredential | undefined,
+  models: Record<string, string[]> = {},
+): string {
+  const available = models[provider] || [];
+  if (selected && available.includes(selected)) return selected;
+  return credential?.model?.trim() || available[0] || "";
 }
 
 export function chatEndpoint(provider: string, custom?: string): string {

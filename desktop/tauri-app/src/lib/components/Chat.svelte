@@ -3,7 +3,7 @@
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, listProviderModels, loadChatDraft, saveChatDraft, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
   import { configuredModels, connectedProviders } from "$lib/provider-models";
-  import { chatProviderConfig } from "$lib/chat-provider";
+  import { chatEndpoint, chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
   import { formatRecordingDuration } from "$lib/recording-duration";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
@@ -59,13 +59,14 @@
     if (!provider) return [];
     return [...new Set([...(app.providerModels[provider] || []), ...configuredModels(provider, app.providerKeys[provider])])];
   });
+  const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
 
   async function refreshModels(provider: string) {
     const credential = app.providerKeys[provider];
     if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) return;
     modelsLoading = true;
     try {
-      app.providerModels = { ...app.providerModels, [provider]: await listProviderModels(provider, credential?.key, credential?.endpoint) };
+      app.providerModels = { ...app.providerModels, [provider]: await listProviderModels(provider, credential?.key, chatEndpoint(provider, credential?.endpoint)) };
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Could not load provider models");
     } finally {
@@ -249,10 +250,10 @@
           <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
         </button>
         {#if recording}<span class="recording-duration">{formatRecordingDuration(recordingSeconds)}</span>{/if}
-        <select class="model-select" value={app.settings.chatModel} onchange={(e) => { app.settings.chatModel = (e.target as HTMLSelectElement).value; }} aria-label="Chat model" disabled={!availableModels.length || modelsLoading}>
+        <select class="model-select" value={activeModel} onchange={(e) => { app.settings.chatModel = (e.target as HTMLSelectElement).value; }} aria-label="Chat model" disabled={!availableModels.length || modelsLoading}>
           {#if !availableModels.length}<option value="">{modelsLoading ? "Loading models…" : "Connect a provider"}</option>{/if}
           {#each availableModels as m (m)}
-            <option value={m} selected={(app.settings.chatModel || availableModels[0]) === m}>{m}</option>
+            <option value={m} selected={activeModel === m}>{m}</option>
           {/each}
         </select>
         <span class="hint">{app.busy ? "…" : "↵ send · ⇧↵ newline"}</span>

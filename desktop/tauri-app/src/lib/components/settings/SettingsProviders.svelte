@@ -4,6 +4,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
   import { configuredModels, connectedProviders } from "$lib/provider-models";
+  import { chatEndpoint, selectedChatModel } from "$lib/chat-provider";
   import { listProviderModels } from "$lib/tauri";
 
   function debouncedSave() {
@@ -23,6 +24,7 @@
     const provider = app.settings.provider;
     return provider ? [...new Set([...(app.providerModels[provider] || []), ...configuredModels(provider, app.providerKeys[provider])])] : [];
   });
+  const activeModel = $derived(selectedChatModel(app.settings.provider, app.settings.chatModel, app.providerKeys[app.settings.provider], app.providerModels));
 
   async function saveProvider(id: string) {
     const credential = app.providerKeys[id];
@@ -34,7 +36,7 @@
       return;
     }
     try {
-      const models = await listProviderModels(id, credential.key, credential.endpoint);
+      const models = await listProviderModels(id, credential.key, chatEndpoint(id, credential.endpoint));
       if (!models.length && !credential.model?.trim()) throw new Error("This provider returned no models");
       app.providerModels = { ...app.providerModels, [id]: models };
     } catch (error) {
@@ -63,7 +65,7 @@
                         <div class="setting-row"><span>Default model</span>
                           <select class="setting-select" disabled={!models.length} onchange={(e) => { app.settings.chatModel = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
                             {#if !models.length}<option value="">Connect a provider</option>{/if}
-                            {#each models as model (model)}<option value={model} selected={(app.settings.chatModel || models[0]) === model}>{model}</option>{/each}
+                            {#each models as model (model)}<option value={model} selected={activeModel === model}>{model}</option>{/each}
                           </select>
                         </div>
                         <h3 class="h3">OAuth login</h3>

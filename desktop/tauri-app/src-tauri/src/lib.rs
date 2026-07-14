@@ -382,6 +382,37 @@ fn model_ids(value: &serde_json::Value) -> Vec<String> {
     ids
 }
 
+fn provider_endpoint(provider: &str) -> &'static str {
+    match provider {
+        "grok" => "https://api.x.ai/v1",
+        "deepseek" => "https://api.deepseek.com/v1",
+        "mistral" => "https://api.mistral.ai/v1",
+        "groq" => "https://api.groq.com/openai/v1",
+        "openrouter" => "https://openrouter.ai/api/v1",
+        "together" => "https://api.together.xyz/v1",
+        "fireworks" => "https://api.fireworks.ai/inference/v1",
+        "perplexity" => "https://api.perplexity.ai",
+        "cohere" => "https://api.cohere.com/v2",
+        "cerebras" => "https://api.cerebras.ai/v1",
+        "sambanova" => "https://api.sambanova.ai/v1",
+        _ => "https://api.openai.com/v1",
+    }
+}
+
+#[cfg(test)]
+mod provider_model_tests {
+    use super::provider_endpoint;
+
+    #[test]
+    fn uses_the_provider_model_endpoint() {
+        assert_eq!(
+            provider_endpoint("openrouter"),
+            "https://openrouter.ai/api/v1"
+        );
+        assert_eq!(provider_endpoint("grok"), "https://api.x.ai/v1");
+    }
+}
+
 #[tauri::command]
 async fn list_provider_models(
     state: tauri::State<'_, AppState>,
@@ -402,13 +433,7 @@ async fn list_provider_models(
         .ok_or("Connect this provider before loading models")?;
     let base = endpoint
         .filter(|endpoint| !endpoint.trim().is_empty())
-        .unwrap_or_else(|| {
-            if provider == "grok" {
-                "https://api.x.ai/v1".into()
-            } else {
-                "https://api.openai.com/v1".into()
-            }
-        });
+        .unwrap_or_else(|| provider_endpoint(&provider).into());
     if !(base.starts_with("https://") || base.starts_with("http://")) {
         return Err("Provider endpoint must start with http:// or https://".into());
     }
