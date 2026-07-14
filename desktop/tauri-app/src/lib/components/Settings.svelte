@@ -82,5 +82,5 @@
   .settings-nav button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text-soft); border-radius: 4px; padding: 10px; font: inherit; cursor: pointer; text-align: left; }
   .settings-nav button.on, .settings-nav button:hover { background: var(--bg-active); color: var(--text); }
   .settings-body { flex: 1; position: relative; min-height: 0; overflow: hidden; }
-  .settings-pane { position: absolute; inset: 0; overflow: auto; padding: 18px 20px; }
+  .settings-pane { position: absolute; inset: 0; overflow: auto; padding: 0; }
 </style>

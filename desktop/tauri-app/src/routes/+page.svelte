@@ -125,8 +125,8 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: var(--bg, #111110);
-    color: var(--text, #eeeeec);
+    background: var(--bg, #0f0f0f);
+    color: var(--text, #fff);
     font-family: var(--font);
   }
 

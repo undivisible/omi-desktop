@@ -56,12 +56,12 @@
 
   function colorFor(t: string): string {
     const c: Record<string, string> = {
-      user: "#eeeeec", agent: "#3b9eff", concept: "#70b8ff",
+      user: "var(--text)", agent: "var(--accent)", concept: "var(--text-soft)",
       technology: "#b5b3ad", project: "#4ade80", memory: "#febc2e",
       feature: "#67e8f9", email: "#f472b6", task: "#b5b3ad",
       conversation: "#fb923c",
     };
-    return c[t] || "#7c7b74";
+    return c[t] || "var(--text-muted)";
   }
 
   function initSim() {

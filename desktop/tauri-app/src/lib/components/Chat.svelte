@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, setThreadMessages, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import { Button, Textarea } from "kumo-svelte";
   import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, listProviderModels, loadChatDraft, saveChatDraft, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import { chatEndpoint, chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
@@ -16,7 +17,6 @@
   let recordingStartedAt = 0;
   let recordingSeconds = $state(0);
   let scroller: HTMLDivElement | undefined = $state();
-  let ta: HTMLTextAreaElement | undefined = $state();
   let draftTimer: number | undefined;
   let loadedDraftThreadId = $state("");
   let draftReady = $state(false);
@@ -125,7 +125,7 @@
       showToast(err instanceof Error ? err.message : "Chat failed");
     } finally {
       app.busy = false;
-      queueMicrotask(() => ta?.focus());
+      queueMicrotask(() => document.getElementById("chat-composer")?.focus());
     }
   }
 
@@ -180,9 +180,10 @@
   }
 
   function resize() {
-    if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`;
+    const textarea = document.getElementById("chat-composer") as HTMLTextAreaElement | null;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
   }
 
   $effect(() => {
@@ -227,28 +228,30 @@
 
   <!-- Zed-style agent input: anchored bottom, soft border, inline send -->
   <div class="agent-input">
-    <textarea
-      bind:this={ta}
+    <Textarea
+      id="chat-composer"
       bind:value={draft}
       onkeydown={onKey}
       oninput={resize}
-      rows="1"
+      class="chat-composer"
       placeholder={app.busy ? "Thinking…" : "Message the agent…"}
       disabled={app.busy}
       aria-label="Message the agent"
-    ></textarea>
+    />
       <div class="agent-toolbar">
       <div class="toolbar-left">
-        <button
+        <Button
           type="button"
+          size="sm"
+          shape="square"
+          variant={recording ? "destructive" : "ghost"}
           class="mic-btn"
-          class:recording
           onclick={toggleRecord}
           aria-label={recording ? "Stop recording" : "Record audio"}
           title={recording ? "Stop recording" : "Record audio"}
         >
           <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
-        </button>
+        </Button>
         {#if recording}<span class="recording-duration">{formatRecordingDuration(recordingSeconds)}</span>{/if}
         <select class="model-select" value={activeModel} onchange={(e) => { app.settings.chatModel = (e.target as HTMLSelectElement).value; }} aria-label="Chat model" disabled={!availableModels.length || modelsLoading}>
           {#if !availableModels.length}<option value="">{modelsLoading ? "Loading models…" : "Connect a provider"}</option>{/if}
@@ -259,15 +262,18 @@
         <span class="hint">{app.busy ? "…" : "↵ send · ⇧↵ newline"}</span>
       </div>
       {#if liveTranscript}<div class="live-transcript">{liveTranscript}</div>{/if}
-      <button
+      <Button
         type="button"
+        size="sm"
+        shape="square"
+        variant="primary"
         class="send"
         onclick={() => void send()}
         disabled={app.busy || !draft.trim()}
         aria-label="Send"
       >
         <MaterialIcon name="arrow_upward" size={16} />
-      </button>
+      </Button>
     </div>
   </div>
 </div>
@@ -287,7 +293,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 0 4px 16px;
+    padding: 0 0 16px;
   }
   .bubble {
     max-width: 88%;
@@ -332,9 +338,9 @@
   }
   .agent-input:focus-within {
     border-color: var(--border-focus);
-    box-shadow: 0 0 0 3px rgba(59, 158, 255, 0.12);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
   }
-  textarea {
+  :global(.chat-composer) {
     width: 100%;
     border: 0;
     outline: none;
@@ -349,10 +355,10 @@
     padding: 0;
     field-sizing: content;
   }
-  textarea::placeholder {
+  :global(.chat-composer)::placeholder {
     color: var(--text-muted);
   }
-  textarea:disabled {
+  :global(.chat-composer):disabled {
     opacity: 0.6;
   }
   .agent-toolbar {
@@ -367,31 +373,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .mic-btn {
-    width: 28px;
-    height: 28px;
-    border: 0;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.04);
-    color: var(--text-muted);
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    transition: background 120ms ease, color 120ms ease;
-  }
-  .mic-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: var(--text);
-  }
-  .mic-btn.recording {
-    background: rgba(255, 95, 87, 0.2);
-    color: var(--danger);
-    animation: pulse 1.2s ease infinite;
-  }
-  @keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.7; }
   }
   .hint {
     font-size: 11px;
@@ -412,25 +393,4 @@
     outline: none;
   }
   .model-select:hover { color: var(--text); }
-  .send {
-    width: 30px;
-    height: 30px;
-    border: 0;
-    border-radius: 8px;
-    display: grid;
-    place-items: center;
-    background: var(--text);
-    color: var(--bg);
-    cursor: pointer;
-    transition:
-      opacity var(--dur-fast) var(--ease-soft),
-      transform var(--dur-fast) var(--ease-out);
-  }
-  .send:hover:not(:disabled) {
-    transform: translateY(-1px);
-  }
-  .send:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
 </style>

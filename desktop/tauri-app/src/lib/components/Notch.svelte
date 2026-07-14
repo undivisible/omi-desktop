@@ -308,8 +308,8 @@
     flex: 0 0 auto;
   }
   .dot.on {
-    background: #3b9eff;
-    box-shadow: 0 0 8px rgba(59, 158, 255, 0.7);
+    background: var(--accent);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent);
   }
   .brand {
     font-size: 11px;
@@ -321,7 +321,7 @@
     font-size: 9px;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #3b9eff;
+    color: var(--accent);
   }
   .open {
     flex: 1;
@@ -444,8 +444,8 @@
     transition: background 120ms ease;
   }
   .send:hover {
-    background: rgba(59, 158, 255, 0.25);
-    color: #eeeeec;
+    background: var(--accent-dim);
+    color: var(--text);
   }
   .send:disabled {
     cursor: wait;

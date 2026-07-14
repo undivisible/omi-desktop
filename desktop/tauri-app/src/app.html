@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="dark">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="%sveltekit.assets%/favicon.png" />
@@ -7,29 +7,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0&display=block" rel="stylesheet" />
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-      tailwind.config = {
-        theme: {
-          extend: {
-            colors: {
-              bg: '#111110', 'bg-elevated': '#191918', 'bg-element': '#222221', 'bg-active': '#31312e',
-              border: '#3b3a37', 'border-subtle': '#2a2a28', 'border-focus': '#104d87',
-              text: '#eeeeec', 'text-muted': '#7c7b74', 'text-soft': '#b5b3ad',
-              accent: '#3b9eff', 'accent-strong': '#0090ff', 'accent-dim': '#0d2847',
-              success: '#4ade80', danger: '#ff5f57', warn: '#febc2e', ok: '#28c840',
-            },
-            fontFamily: {
-              sans: ['"Geist"', '"IBM Plex Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-              mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
-            },
-            borderRadius: {
-              pill: '999px',
-            },
-          },
-        },
-      }
-    </script>
     <title>Omi Desktop</title>
     %sveltekit.head%
   </head>

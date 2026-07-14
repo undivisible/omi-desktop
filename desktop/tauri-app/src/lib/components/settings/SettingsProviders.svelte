@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { Button, Input } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -82,14 +84,14 @@
                           <div class="setting-row">
                             <span>{prov.label}</span>
                             <div style="display:flex;gap:6px;align-items:center">
-                              <input type="password" class="setting-input" style="width:180px" placeholder={prov.ph} value={app.providerKeys[prov.id]?.key || ""} oninput={(e) => { const v = (e.target as HTMLInputElement).value; app.providerKeys = { ...app.providerKeys, [prov.id]: { ...(app.providerKeys[prov.id] || {}), key: v } }; }} />
-                              <button type="button" class="ghost sm" onclick={() => void saveProvider(prov.id)}>Save</button>
+                              <Input type="password" size="sm" style="width:180px" placeholder={prov.ph} value={app.providerKeys[prov.id]?.key || ""} onValueChange={(key) => { app.providerKeys = { ...app.providerKeys, [prov.id]: { ...(app.providerKeys[prov.id] || {}), key } }; }} />
+                              <Button type="button" size="sm" variant="secondary" onclick={() => void saveProvider(prov.id)}>Save</Button>
                             </div>
                           </div>
                         {/each}
                         <h3 class="h3">Custom OpenAI-compatible provider</h3>
-                        <div class="setting-row"><span>Endpoint</span><input class="setting-input" style="width:240px" placeholder="https://api.example.com/v1" value={app.providerKeys.custom?.endpoint || ""} oninput={(e) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), endpoint: (e.target as HTMLInputElement).value } }; }} /></div>
-                        <div class="setting-row"><span>API key</span><input type="password" class="setting-input" style="width:240px" value={app.providerKeys.custom?.key || ""} oninput={(e) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || {}), key: (e.target as HTMLInputElement).value } }; }} /></div>
-                        <div class="setting-row"><span>Model</span><input class="setting-input" style="width:240px" placeholder="Optional fallback model" value={app.providerKeys.custom?.model || ""} oninput={(e) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), model: (e.target as HTMLInputElement).value } }; }} /><button type="button" class="ghost sm" onclick={() => void saveProvider("custom")}>Save</button></div>
-                        <button type="button" class="ghost" onclick={() => void resetSetup()}>Reset onboarding</button>
+                        <div class="setting-row"><span>Endpoint</span><Input size="sm" style="width:240px" placeholder="https://api.example.com/v1" value={app.providerKeys.custom?.endpoint || ""} onValueChange={(endpoint) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), endpoint } }; }} /></div>
+                        <div class="setting-row"><span>API key</span><Input type="password" size="sm" style="width:240px" value={app.providerKeys.custom?.key || ""} onValueChange={(key) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || {}), key } }; }} /></div>
+                        <div class="setting-row"><span>Model</span><Input size="sm" style="width:240px" placeholder="Optional fallback model" value={app.providerKeys.custom?.model || ""} onValueChange={(model) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), model } }; }} /><Button type="button" size="sm" variant="secondary" onclick={() => void saveProvider("custom")}>Save</Button></div>
+                        <Button type="button" size="sm" variant="outline" onclick={() => void resetSetup()}>Reset onboarding</Button>
 </div>
