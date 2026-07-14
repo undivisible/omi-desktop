@@ -12,6 +12,7 @@
   import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
   import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession } from "$lib/tauri";
   import { listen } from "@tauri-apps/api/event";
+  import { TooltipProvider } from "kumo-svelte";
 
   let mode = $state<"main" | "notch">("main");
   let ready = $state(false);
@@ -95,28 +96,30 @@
   });
 </script>
 
-{#if !ready}
-  <div class="shell boot">Loading Omi…</div>
-{:else if mode === "notch"}
-  <Notch />
-{:else}
-  <div class="shell">
-    {#if !app.mobile}<TrafficLights />{/if}
-    <div class="body">
-      {#if !app.onboarded}
-        <div class="fade-shell" in:fade={{ duration: 240 }}>
-          <Onboarding />
-        </div>
-      {:else}
-        <div class="fade-shell" in:fade={{ duration: 280 }}>
-          <Workspace />
-        </div>
-      {/if}
+<TooltipProvider>
+  {#if !ready}
+    <div class="shell boot">Loading Omi…</div>
+  {:else if mode === "notch"}
+    <Notch />
+  {:else}
+    <div class="shell">
+      {#if !app.mobile}<TrafficLights />{/if}
+      <div class="body">
+        {#if !app.onboarded}
+          <div class="fade-shell" in:fade={{ duration: 240 }}>
+            <Onboarding />
+          </div>
+        {:else}
+          <div class="fade-shell" in:fade={{ duration: 280 }}>
+            <Workspace />
+          </div>
+        {/if}
+      </div>
     </div>
-  </div>
-{/if}
+  {/if}
 
-<Toast />
+  <Toast />
+</TooltipProvider>
 
 <style>
   :global(html),

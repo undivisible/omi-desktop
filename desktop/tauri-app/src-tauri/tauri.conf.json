@@ -41,7 +41,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https:; img-src 'self' data:; frame-src https://go.crisp.chat"
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline' cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https: ipc: http://ipc.localhost; img-src 'self' data:; frame-src https://go.crisp.chat"
     },
     "macOSPrivateApi": true
   },
@@ -56,7 +56,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../../macos/Desktop/Sources/GoogleService-Info.plist": "GoogleService-Info.plist"
+      "assets/GoogleService-Info.plist": "GoogleService-Info.plist"
     }
   }
 }

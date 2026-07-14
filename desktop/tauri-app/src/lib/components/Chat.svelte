@@ -7,7 +7,9 @@
   import { chatEndpoint, chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
   import { formatRecordingDuration } from "$lib/recording-duration";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
+
+  let { children }: { children?: Snippet } = $props();
 
   let draft = $state("");
   let recording = $state(false);
@@ -225,12 +227,16 @@
 
 <div class="chat">
   <div class="messages" bind:this={scroller}>
-    {#each app.chat as msg, i (i + msg.sender + msg.text)}
-      <div class="bubble" class:user={msg.sender === "user"} class:agent={msg.sender !== "user"}>
-        <div class="who">{msg.sender === "user" ? "You" : "Omi"}</div>
-        <div class="text">{msg.text}</div>
-      </div>
-    {/each}
+    {#if app.chat.length === 0}
+      {@render children?.()}
+    {:else}
+      {#each app.chat as msg, i (i + msg.sender + msg.text)}
+        <div class="bubble" class:user={msg.sender === "user"} class:agent={msg.sender !== "user"}>
+          <div class="who">{msg.sender === "user" ? "You" : "Omi"}</div>
+          <div class="text">{msg.text}</div>
+        </div>
+      {/each}
+    {/if}
   </div>
 
   <!-- Zed-style agent input: anchored bottom, soft border, inline send -->
@@ -240,7 +246,7 @@
       bind:value={draft}
       onkeydown={onKey}
       oninput={resize}
-      class="chat-composer"
+      class="chat-composer !ring-0 focus:!ring-0"
       placeholder={app.busy ? "Thinking…" : "Message the agent…"}
       disabled={app.busy}
       aria-label="Message the agent"
@@ -269,18 +275,15 @@
         <span class="hint">{app.busy ? "…" : "↵ send · ⇧↵ newline"}</span>
       </div>
       {#if liveTranscript}<div class="live-transcript">{liveTranscript}</div>{/if}
-      <Button
+      <button
         type="button"
-        size="sm"
-        shape="square"
-        variant="primary"
         class="send"
         onclick={() => void send()}
         disabled={app.busy || !draft.trim()}
         aria-label="Send"
       >
         <MaterialIcon name="arrow_upward" size={16} />
-      </Button>
+      </button>
     </div>
   </div>
 </div>
@@ -334,18 +337,10 @@
   .agent-input {
     flex: 0 0 auto;
     margin-top: auto;
-    border: 1px solid var(--border-subtle);
+    border: 0;
     border-radius: 12px;
     background: var(--bg-elevated);
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
     padding: 10px 12px 8px;
-    transition:
-      border-color var(--dur-med) var(--ease-soft),
-      box-shadow var(--dur-med) var(--ease-soft);
-  }
-  .agent-input:focus-within {
-    border-color: var(--border-focus);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
   }
   :global(.chat-composer) {
     width: 100%;
@@ -400,4 +395,15 @@
     outline: none;
   }
   .model-select:hover { color: var(--text); }
+  .send {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    border: 0;
+    border-radius: 7px;
+    background: var(--text);
+    color: var(--bg);
+  }
+  .send:disabled { opacity: 0.4; }
 </style>

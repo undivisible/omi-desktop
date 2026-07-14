@@ -44,7 +44,8 @@ export type SettingsSection =
   | "about"
   | "account"
   | "diagnostics"
-  | "help";
+  | "help"
+  | "apps";
 
 export const app = $state({
   settings: defaultSettings() as Settings,

@@ -33,7 +33,6 @@
     getMemoryGraph,
     listProactiveEvents,
     getMemoryPath,
-    getSettings,
     saveSettings,
     scanFiles,
     getInstalledApps,
@@ -61,7 +60,6 @@
   import { listen } from "@tauri-apps/api/event";
   import { isPermissionGranted, sendNotification } from "@tauri-apps/plugin-notification";
 
-  let loaded = $state(false);
   let memoryPath = $state("");
   let customLangDraft = $state("");
   let installedApps = $state<string[]>([]);
@@ -195,40 +193,24 @@
 
   async function refreshGraph() {
     try {
-      const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
+      const [[nodes, edges], proactiveEvents] = await Promise.all([
+        getMemoryGraph(app.settings.authToken),
+        listProactiveEvents(),
+      ]);
       app.nodes = nodes;
       app.edges = edges;
-      app.proactiveEvents = await listProactiveEvents();
+      app.proactiveEvents = proactiveEvents;
       seedHomeCardsFromMemory();
     } catch {
       /* ignore */
     }
   }
 
-  async function ensureScan() {
-    if (app.mobile) return;
-    if (app.scan?.file_count) return;
-    try {
-      app.scanning = true;
-      const snap = await scanFiles();
-      app.scan = snap;
-      app.settings.scan = snap;
-      await saveSettings(app.settings);
-      await refreshGraph();
-      showToast(`${snap.file_count.toLocaleString()} files indexed`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Scan failed");
-    } finally {
-      app.scanning = false;
-    }
-  }
-
-  let scanDone = false;
   onMount(() => {
+    void hydrateWorkspace();
     void listen("proactive-briefing", () => {
       void getProactiveBriefing().then((next) => { briefing = next; }).catch(() => {});
     }).then((unlisten) => { unlistenBriefing = unlisten; });
-    if (!app.mobile && !scanDone) { scanDone = true; void ensureScan(); }
     graphPoll = window.setInterval(() => {
       if (app.screen === "context") void refreshGraph();
     }, 8000);
@@ -272,8 +254,6 @@
       void refreshTrialNudge();
     };
     window.addEventListener("focus", refreshOnFocus);
-    void refreshHelpUnread();
-    void refreshTrialNudge();
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("focus", refreshOnFocus);
@@ -295,25 +275,10 @@
     { id: "context", label: "Context", icon: "insights" },
   ];
 
-  $effect(() => {
-    if (loaded) return;
-    const loadTimeout = window.setTimeout(() => {
-      loaded = true;
-    }, 5_000);
-    void (async () => {
-      try {
-        app.settings = await getSettings();
+  async function hydrateWorkspace() {
+    try {
         app.settings.languages = [...new Set((app.settings.languages || []).map((l) => l === "Chinese" ? "Chinese (Simplified)" : l))];
         const storedThreads = await getChatThreads();
-        const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
-        app.nodes = nodes;
-        app.edges = edges;
-        app.proactiveEvents = await listProactiveEvents();
-        try {
-          memoryPath = await getMemoryPath();
-        } catch {
-          memoryPath = "~/.omi/memory.db";
-        }
         // restore provider keys if stashed on settings blob
         const raw = app.settings as SettingsWithKeys;
         if (raw.providerKeys && typeof raw.providerKeys === "object") {
@@ -331,7 +296,12 @@
           }));
         app.activeThreadId = app.threads[0]?.id || "";
         app.chat = app.threads[0]?.messages || [];
-        seedHomeCardsFromMemory();
+        await refreshGraph();
+        try {
+          memoryPath = await getMemoryPath();
+        } catch {
+          memoryPath = "~/.omi/memory.db";
+        }
         if (!app.mobile) {
           try { installedApps = await getInstalledApps(); } catch { installedApps = []; }
           try { agentStatus = await getAgentConnectorStatus(); } catch { agentStatus = null; }
@@ -340,14 +310,10 @@
         if (!app.mobile) {
           try { screenPermission = await checkScreenPermission(); } catch { screenPermission = false; }
         }
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "Failed to load");
-      } finally {
-        window.clearTimeout(loadTimeout);
-        loaded = true;
-      }
-    })();
-  });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to load");
+    }
+  }
 
   type SettingsWithKeys = typeof app.settings & {
     providerKeys?: Record<string, { key: string; endpoint?: string; model?: string }>;
@@ -529,10 +495,7 @@
       app.scan = snap;
       app.settings.scan = snap;
       await saveSettings(app.settings);
-      const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
-      app.nodes = nodes;
-      app.edges = edges;
-      seedHomeCardsFromMemory();
+      await refreshGraph();
       showToast(`Indexed ${snap.file_count.toLocaleString()} files · ${snap.project_names.length} projects`);
     } catch (e) {
       showToast(e instanceof Error ? e.message : "Scan failed");
@@ -545,14 +508,12 @@
       if (id === "calendar") {
         const result = await importCalendarEvents();
         await refreshGraph();
-        seedHomeCardsFromMemory();
         showToast(result.message);
         return;
       }
       if (id === "gmail") {
         const result = await importGmailAtom();
         await refreshGraph();
-        seedHomeCardsFromMemory();
         showToast(result.message);
         return;
       }
@@ -561,14 +522,12 @@
         if (!raw) return;
         const result = await importMemoryLog(id, raw);
         await refreshGraph();
-        seedHomeCardsFromMemory();
         showToast(result.message);
         return;
       }
       if (id === "appleNotes") {
         const result = await importAppleNotes();
         await refreshGraph();
-        seedHomeCardsFromMemory();
         showToast(result.message);
         return;
       }
@@ -711,11 +670,8 @@
 
   <main class="main">
     <div class="stage">
-      {#if !loaded}
-        <div class="loading">Loading…</div>
-      {:else}
-        {#key app.screen}
-          <div class="pane" class:settings-stage={app.screen === "settings"} in:fade={{ duration: 160 }}>
+      {#key app.screen}
+        <div class="pane" class:settings-stage={app.screen === "settings"} in:fade={{ duration: 160 }}>
             {#if app.screen === "settings"}
               <Settings />
             {:else if app.screen === "focus"}
@@ -737,35 +693,35 @@
             {:else}
               <!-- Home = chat surface -->
               <div class="home-chat">
-                {#if app.chat.length === 0}
-                  <div class="home-hero">
-                    <div class="greeting">Hi {app.settings.name || "there"}</div>
-                    <div class="question">What should Omi work on?</div>
-                  </div>
-                  <ProactiveBriefing {briefing} />
-                  <div class="cards">
-                    {#if app.proactiveEvents.length > 0}<div class="suggestion-heading">Suggested now</div>{/if}
-                    {#each cards as c (c.id)}
-                      <button type="button" class="card" onclick={() => showToast(c.title)}>
-                        <div class="card-top">
-                          <MaterialIcon name={iconFor(c.kind)} size={18} />
-                          <span class="kind">{c.kind}</span>
-                          {#if c.when}<span class="when">{c.when}</span>{/if}
-                        </div>
-                        <div class="card-title">{c.title}</div>
-                        <div class="card-body">{c.body}</div>
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
                 <div class="chat-wrap" class:empty={app.chat.length === 0}>
-                  <Chat />
+                  <Chat>
+                    <div class="empty-home-content">
+                      <div class="home-hero">
+                        <div class="greeting">Hi {app.settings.name || "there"}</div>
+                        <div class="question">What should Omi work on?</div>
+                      </div>
+                      <ProactiveBriefing {briefing} />
+                      <div class="cards">
+                        {#if app.proactiveEvents.length > 0}<div class="suggestion-heading">Suggested now</div>{/if}
+                        {#each cards as c (c.id)}
+                          <button type="button" class="card" onclick={() => showToast(c.title)}>
+                            <div class="card-top">
+                              <MaterialIcon name={iconFor(c.kind)} size={18} />
+                              <span class="kind">{c.kind}</span>
+                              {#if c.when}<span class="when">{c.when}</span>{/if}
+                            </div>
+                            <div class="card-title">{c.title}</div>
+                            <div class="card-body">{c.body}</div>
+                          </button>
+                        {/each}
+                      </div>
+                    </div>
+                  </Chat>
                 </div>
               </div>
             {/if}
-          </div>
-        {/key}
-      {/if}
+        </div>
+      {/key}
     </div>
   </main>
 </div>
@@ -992,23 +948,24 @@
   .pane.settings-stage {
     padding: 0;
   }
-  .loading {
-    margin: auto;
-    color: var(--text-muted);
-  }
   .home-chat {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
     height: 100%;
-    /* center content vertically when cards visible */
+  }
+  .empty-home-content {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
     justify-content: center;
+    gap: 8px;
   }
   .home-hero {
     text-align: center;
-    padding-top: 16px;
+    padding-top: 0;
     margin-bottom: 8px;
   }
   .greeting {
