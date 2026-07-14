@@ -4,7 +4,6 @@
   import "../app.css";
   import { app, showToast } from "$lib/app.svelte";
   import Toast from "$lib/components/Toast.svelte";
-  import AutomationPanel from "$lib/components/AutomationPanel.svelte";
   import Onboarding from "$lib/components/Onboarding.svelte";
   import Workspace from "$lib/components/Workspace.svelte";
   import Notch from "$lib/components/Notch.svelte";
@@ -105,7 +104,6 @@
   </div>
 {/if}
 
-<AutomationPanel />
 <Toast />
 
 <style>
