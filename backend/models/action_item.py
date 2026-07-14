@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Optional
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from models.task_intelligence import StableId
 
@@ -158,6 +158,13 @@ class ActionItemCreateRequest(CanonicalTaskCreate):
 
     description: str
     conversation_id: Optional[str] = None
+
+    @field_validator('description')
+    @classmethod
+    def require_description(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError('description cannot be blank')
+        return value
 
 
 class ActionItemUpdateRequest(CanonicalTaskUpdate):

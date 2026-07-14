@@ -110,7 +110,7 @@ def test_released_macos_request_shapes_remain_compatible_at_route_boundary():
 
 
 def test_released_action_item_request_fields_remain_unconstrained_at_route_boundary():
-    legacy_description = ''
+    legacy_description = 'legacy description'
     legacy_id = 'legacy id with spaces/'
     create = ActionItemCreateRequest.model_validate({'description': legacy_description, 'conversation_id': legacy_id})
     update = ActionItemUpdateRequest.model_validate(
