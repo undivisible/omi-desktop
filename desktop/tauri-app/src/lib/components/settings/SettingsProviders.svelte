@@ -4,7 +4,7 @@
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
+  import { saveSettings, startOAuth, pollOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import { chatEndpoint, selectedChatModel } from "$lib/chat-provider";
   import { listProviderModels } from "$lib/tauri";
@@ -27,6 +27,52 @@
     return provider ? availableProviderModels(provider, app.providerKeys[provider], app.providerModels[provider]) : [];
   });
   const activeModel = $derived(selectedChatModel(app.settings.provider, app.settings.chatModel, app.providerKeys[app.settings.provider], app.providerModels));
+  let modelsLoading = $state(false);
+  let mounted = true;
+
+  async function loadModels(id: string) {
+    const credential = app.providerKeys[id];
+    if (!connectedProviders(app.settings, app.providerKeys).includes(id)) return;
+    modelsLoading = true;
+    try {
+      app.providerModels = { ...app.providerModels, [id]: await listProviderModels(id, credential?.key, chatEndpoint(id, credential?.endpoint)) };
+    } catch {
+      app.providerModels = { ...app.providerModels, [id]: [] };
+    } finally {
+      modelsLoading = false;
+    }
+  }
+
+  onMount(() => {
+    if (app.settings.provider) void loadModels(app.settings.provider);
+    return () => {
+      mounted = false;
+    };
+  });
+
+  async function startProviderOAuth(id: string, label: string) {
+    try {
+      await startOAuth(id);
+      showToast(`Login ${label}: opening browser…`);
+      for (let attempt = 0; mounted && attempt < 180; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const status = await pollOAuth(id);
+        app.settings.oauth = { ...app.settings.oauth, [id]: status };
+        if (status === "connected") {
+          await loadModels(id);
+          await saveSettings(app.settings);
+          showToast(`${label} connected`);
+          return;
+        }
+        if (status === "failed") {
+          showToast(`${label} login failed`);
+          return;
+        }
+      }
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "OAuth failed");
+    }
+  }
 
   async function saveProvider(id: string) {
     const credential = app.providerKeys[id];
@@ -38,12 +84,7 @@
       showToast("Deepgram key saved");
       return;
     }
-    try {
-      const models = await listProviderModels(id, credential?.key, chatEndpoint(id, credential?.endpoint));
-      app.providerModels = { ...app.providerModels, [id]: models };
-    } catch (error) {
-      app.providerModels = { ...app.providerModels, [id]: [] };
-    }
+    await loadModels(id);
     app.settings.providerKeys = app.providerKeys;
     app.settings.provider = id;
     await saveSettings(app.settings);
@@ -64,7 +105,7 @@
                         </div>
                         <div class="setting-row"><span>Default model</span>
                           <select class="setting-select" disabled={!models.length} onchange={(e) => { app.settings.chatModel = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
-                            {#if !models.length}<option value="">Connect a provider</option>{/if}
+                            {#if !models.length}<option value="">{modelsLoading ? "Loading models…" : "Connect a provider"}</option>{/if}
                             {#each models as model (model)}<option value={model} selected={activeModel === model}>{model}</option>{/each}
                           </select>
                         </div>
@@ -75,7 +116,7 @@
                             {#if app.settings.oauth?.[prov.id] === "connected"}
                               <span class="perm-badge granted">Connected</span>
                             {:else}
-                              <button type="button" class="ghost sm" onclick={async () => { try { await startOAuth(prov.id); showToast(`Login ${prov.label}: opening browser…`); } catch(e) { showToast(e instanceof Error ? e.message : "OAuth failed"); } }}>Login</button>
+                              <Button type="button" size="sm" variant="secondary" onclick={() => void startProviderOAuth(prov.id, prov.label)}>Login</Button>
                             {/if}
                           </div>
                         {/each}

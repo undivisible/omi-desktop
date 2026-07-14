@@ -25,6 +25,7 @@
   const streamingThreads = new Set<string>();
 
   onMount(() => {
+    if (app.settings.provider) void refreshModels(app.settings.provider);
     let unlistenTranscript: (() => void) | undefined;
     let unlistenError: (() => void) | undefined;
     let unlistenChatStream: (() => void) | undefined;
