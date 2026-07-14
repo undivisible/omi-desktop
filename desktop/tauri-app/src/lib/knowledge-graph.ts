@@ -45,5 +45,5 @@ export function normalizeKnowledgeGraph(value: unknown): [GraphNode[], GraphEdge
         return source && target ? [{ source, target, label: string(edge.label) || "related to" }] : [];
       })
     : [];
-  return [nodes, edges];
+  return nodes.length > MAX_RENDERED_GRAPH_NODES ? renderedKnowledgeGraph(nodes, edges) : [nodes, edges];
 }

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { normalizeKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
+import { normalizeKnowledgeGraph, renderedKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
 import { isMobileUserAgent, microphonePermissionGranted, requestMicrophonePermission } from "./runtime";
 import { mobileCaptureActive, mobileCaptureLevel, startMobileCapture, stopMobileCapture } from "./mobile-audio";
 
@@ -426,7 +426,7 @@ export async function createChatThread(id: string, title: string): Promise<void>
 
 export async function getMemoryGraph(authToken?: string): Promise<[MemoryNode[], MemoryEdge[]]> {
   const graph = await invoke<[MemoryNode[], MemoryEdge[]]>("get_memory_graph");
-  if (!shouldFetchCloudGraph(graph[0], authToken)) return graph;
+  if (!shouldFetchCloudGraph(graph[0], authToken)) return renderedKnowledgeGraph(graph[0], graph[1]);
   return normalizeKnowledgeGraph(await omiApiGet("v1/knowledge-graph", authToken));
 }
 

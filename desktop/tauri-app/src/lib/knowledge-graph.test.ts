@@ -30,3 +30,12 @@ test("bounds graph simulation input and removes dangling edges", () => {
   expect(renderedNodes.some((node) => node.id === "user")).toBe(false);
   expect(JSON.stringify(renderedEdges)).toBe(JSON.stringify([{ source: "0", target: "1", label: "kept" }]));
 });
+
+test("bounds cloud graph data before it reaches the context screen", () => {
+  const [nodes, edges] = normalizeKnowledgeGraph({
+    nodes: Array.from({ length: MAX_RENDERED_GRAPH_NODES + 1 }, (_, index) => ({ id: String(index), label: String(index) })),
+    edges: [{ source_id: "0", target_id: String(MAX_RENDERED_GRAPH_NODES), label: "dropped" }],
+  });
+  expect(nodes.length).toBe(MAX_RENDERED_GRAPH_NODES);
+  expect(JSON.stringify(edges)).toBe("[]");
+});
