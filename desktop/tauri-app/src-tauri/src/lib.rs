@@ -1433,6 +1433,25 @@ fn create_chat_thread(
     state.memory.create_chat_thread(&id, &title)
 }
 
+#[tauri::command]
+fn rename_chat_thread(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    title: String,
+) -> Result<(), String> {
+    state.memory.rename_chat_thread(&id, &title)
+}
+
+#[tauri::command]
+fn archive_chat_thread(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    state.memory.archive_chat_thread(&id)
+}
+
+#[tauri::command]
+fn delete_chat_thread(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    state.memory.delete_chat_thread(&id)
+}
+
 // --- Chat Drafts ---
 #[tauri::command]
 fn save_chat_draft(
@@ -3146,6 +3165,9 @@ pub fn run() {
             mark_oauth_connected,
             get_chat_threads,
             create_chat_thread,
+            rename_chat_thread,
+            archive_chat_thread,
+            delete_chat_thread,
             get_memory_graph,
             get_memory_path,
             list_focus_sessions,

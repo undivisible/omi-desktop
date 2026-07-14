@@ -151,7 +151,8 @@ impl MemoryDb {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, title, updated_at FROM chat_threads ORDER BY updated_at DESC, id DESC",
+                "SELECT id, title, updated_at, archived FROM chat_threads
+                 WHERE archived = 0 ORDER BY updated_at DESC, id DESC",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
@@ -160,6 +161,7 @@ impl MemoryDb {
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)? != 0,
                 ))
             })
             .map_err(|e| e.to_string())?;
@@ -170,12 +172,13 @@ impl MemoryDb {
         drop(conn);
         threads
             .into_iter()
-            .map(|(id, title, updated_at)| {
+            .map(|(id, title, updated_at, archived)| {
                 Ok(ChatThread {
                     messages: self.list_chat_for_thread(&id)?,
                     id,
                     title,
                     updated_at,
+                    archived,
                 })
             })
             .collect()
@@ -189,6 +192,43 @@ impl MemoryDb {
             params![id, title],
         )
         .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn rename_chat_thread(&self, id: &str, title: &str) -> Result<(), String> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err("chat title cannot be empty".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE chat_threads SET title = ?1, updated_at = datetime('now') WHERE id = ?2",
+            params![title, id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn archive_chat_thread(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE chat_threads SET archived = 1, updated_at = datetime('now') WHERE id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn delete_chat_thread(&self, id: &str) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM chat WHERE thread_id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM chat_drafts WHERE thread_id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM chat_threads WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }
 

@@ -50,11 +50,28 @@ impl MemoryDb {
             "CREATE TABLE IF NOT EXISTS chat_threads (
                 id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
-                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                archived INTEGER NOT NULL DEFAULT 0
             );
             INSERT OR IGNORE INTO chat_threads (id, title) VALUES ('t-welcome', 'Welcome');",
         )
         .map_err(|e| format!("chat threads: {e}"))?;
+        let has_archived = conn
+            .prepare("PRAGMA table_info(chat_threads)")
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get::<_, String>(1))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| format!("chat threads schema: {e}"))?
+            .iter()
+            .any(|column| column == "archived");
+        if !has_archived {
+            conn.execute(
+                "ALTER TABLE chat_threads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .map_err(|e| format!("chat threads migration: {e}"))?;
+        }
 
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS live_notes (
