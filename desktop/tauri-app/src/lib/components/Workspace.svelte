@@ -620,7 +620,7 @@
         <div class="loading">Loading…</div>
       {:else}
         {#key app.screen}
-          <div class="pane" in:fade={{ duration: 160 }}>
+          <div class="pane" class:settings-stage={app.screen === "settings"} in:fade={{ duration: 160 }}>
             {#if app.screen === "settings"}
               <Settings />
             {:else if app.screen === "focus"}
@@ -830,6 +830,9 @@
     padding: var(--pane-inset);
     /* prevent out-transition layout jump: only fade in */
     will-change: opacity;
+  }
+  .pane.settings-stage {
+    padding: 0;
   }
   .loading {
     margin: auto;
