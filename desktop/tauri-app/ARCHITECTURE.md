@@ -15,6 +15,7 @@ flowchart LR
   Memory --> Context["context graph, notes, tasks, goals"]
   Capture --> Context
   Chat --> Context
+  Context --> Suggestions["ranked Suggested now events"]
   Context --> Svelte
 ```
 
@@ -58,6 +59,20 @@ flowchart TD
 
 The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. It is not a bidirectional reconciliation system. Focus is local session tracking; it is not yet a task-linked productivity model. Automation UI is intentionally absent, while deterministic local task, insight, briefing, and goal helpers remain available through the command layer.
 
+## Proactive surfaces
+
+```mermaid
+flowchart LR
+  Tasks["incomplete tasks"] --> Rank["proactive::list"]
+  Insights["unread, confident insights"] --> Rank
+  Calendar["imported calendar pages"] --> Rank
+  Rank --> Command["list_proactive_events"]
+  Command --> Cards["Suggested now cards"]
+  Briefing["consent-gated morning briefing"] --> Notch["notch and home briefing"]
+```
+
+`proactive::list` is read-only. It ranks overdue/near-due or high-priority tasks, unread high-confidence insights, and active or next-day calendar events; only the top six are exposed. It does not schedule work, call providers, or execute tools. The existing briefing remains the opt-in scheduled surface.
+
 ## Platform boundary
 
 ```mermaid
@@ -68,6 +83,26 @@ flowchart LR
 ```
 
 macOS-specific paths must fail clearly or be hidden on unsupported platforms. User-agent detection may choose layout only; capability decisions belong in Rust.
+
+## Fork branch reconciliation
+
+The fork retains every source branch. They are evidence and rollback points, not branches to merge as snapshots. Current `main` reconciles their portable behavior feature-by-feature.
+
+| Source branch | Reconciled Tauri surface | Current disposition |
+| --- | --- | --- |
+| `feat/currants-proactive` | ranked tasks, insights, and calendar `Suggested now` cards | ported in `codex/tauri-proactive-events` |
+| `feat/meeting-stt-hud` | shared capture, meeting detection, persisted utterances, local meeting insights | already superseded on `main` |
+| `feat/proactive-briefings` | consent-gated local briefing, Home/notch delivery | already superseded on `main` |
+| `feat/tauri-mobile-runtime` | Android/iOS targets, mobile capture, capability gating, safe onboarding | already superseded on `main` |
+| `tauri-app-latest` | original Tauri foundation, gbrain memory, local connectors | already incorporated and advanced on `main` |
+| `upstream/rust-backend-auth` | `oauth.rs`, `keychain.rs` with OS-safe storage | already superseded on `main` |
+| `upstream/rust-backend-cloud` | Gmail and Firestore clients with fractional Firestore value support | already superseded on `main` |
+| `upstream/rust-backend-core` | split memory, profile, and scan modules | already superseded on `main` |
+| `upstream/rust-backend-insight` | deterministic local insight engine | already superseded on `main`; direct unmanaged LLM path excluded |
+| `upstream/rust-backend-media` | platform-gated capture, VAD, lifecycle persistence | already superseded on `main` |
+| `upstream/rust-backend-system` | permission gates and dispatching global shortcuts | already superseded on `main` |
+
+No reconciliation imports upstream Swift, Flutter, or Python service snapshots into the desktop target. It keeps the Tauri product as the authority and preserves upstream behavior only where it has a verified local equivalent.
 
 ## Verification boundary
 
