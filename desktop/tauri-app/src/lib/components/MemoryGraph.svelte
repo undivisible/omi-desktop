@@ -28,7 +28,7 @@
   let offsetY = $state(0);
   let scale = $state(1);
   let animId = $state(0);
-  let running = $state(false);
+  let running = false;
   let settleTimer: number | undefined;
 
   const renderedGraph = $derived(renderedKnowledgeGraph(nodes, edges));
@@ -300,7 +300,10 @@
       canvas.style.width = `${parent.clientWidth}px`;
       canvas.style.height = `${parent.clientHeight}px`;
       ctx = canvas.getContext("2d");
-      if (ctx) ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+      if (ctx) {
+        ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+        draw();
+      }
     }
   }
 

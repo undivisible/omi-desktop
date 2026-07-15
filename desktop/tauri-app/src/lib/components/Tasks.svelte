@@ -75,7 +75,7 @@
   {#if !loaded}
     <div class="tasks-skeleton" aria-label="Loading tasks" aria-busy="true"><span></span><span></span><span></span></div>
   {:else if tasks.length === 0}
-    <div class="empty-inline">No tasks yet</div>
+    <div class="tasks-empty"><MaterialIcon name="task_alt" size={20} /><strong>No tasks yet</strong><span>Add one above to keep it in Omi's local task list.</span></div>
   {:else}
     <div class="tasks-list">
       {#each tasks as task (task.id)}
@@ -101,12 +101,14 @@
 </div>
 
 <style>
-  .tasks-page { display:flex; flex-direction:column; gap:12px; }
+  .tasks-page { display:flex; flex-direction:column; min-height:100%; gap:12px; }
   .tasks-stats { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--text-muted); }
   .tasks-filters { display:flex; gap:4px; }
-  .tasks-add { display:flex; gap:6px; align-items:center; }
+  .tasks-add { display:grid; grid-template-columns:minmax(12rem, 1fr) minmax(8rem, 11rem) minmax(7rem, 9rem) auto; gap:6px; align-items:center; }
   .tasks-add input { flex:1; background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:6px 10px; color:var(--text); }
   .tasks-list { display:flex; flex-direction:column; gap:4px; }
+  .tasks-empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; min-height:220px; color:var(--text-muted); text-align:center; font-size:12px; }
+  .tasks-empty strong { color:var(--text-soft); font-size:14px; }
   .tasks-skeleton { display:grid; gap:4px; }
   .tasks-skeleton span { height:42px; border-radius:6px; background:var(--surface); animation:pulse 1.2s ease-in-out infinite alternate; }
   .task-row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:6px; background:var(--surface); }
@@ -118,5 +120,6 @@
   .task-category { text-transform:capitalize; }
   .task-priority { text-transform:capitalize; }
   .task-priority.high { color:var(--warn); }
+  @media (max-width: 720px) { .tasks-add { grid-template-columns:minmax(0, 1fr) auto; } .tasks-add input { grid-column:1 / -1; min-width:0; } .tasks-add :global([data-kumo-component="select"]) { min-width:0; } }
   @keyframes pulse { from { opacity:.55; } to { opacity:1; } }
 </style>

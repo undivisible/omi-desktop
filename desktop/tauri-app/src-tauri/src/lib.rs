@@ -1647,10 +1647,14 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
                 }
             }
             "notch" => {
-                if notch_mode_enabled() {
-                    let _ = disable_notch_mode(app.clone());
+                let enabled = !notch_mode_enabled();
+                let result = if enabled {
+                    enable_notch_mode(app.clone())
                 } else {
-                    let _ = enable_notch_mode(app.clone());
+                    disable_notch_mode(app.clone())
+                };
+                if result.is_ok() {
+                    let _ = app.emit("notch-mode-changed", enabled);
                 }
             }
             "listening" | "capture" => {

@@ -27,6 +27,9 @@
   --color-warn: #f59e0b;
   --color-danger: #ef4444;
   --color-ok: #10b981;
+  --success-tint: rgba(16, 185, 129, 0.12);
+  --warn-tint: rgba(245, 158, 11, 0.12);
+  --danger-tint: rgba(239, 68, 68, 0.12);
   --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -94,7 +97,7 @@
   --color-kumo-elevated: var(--color-bg-element);
   --color-kumo-control: var(--color-bg-element);
   --color-kumo-recessed: var(--color-bg);
-  --color-kumo-tint: var(--color-accent-dim);
+  --color-kumo-tint: rgba(96, 165, 250, 0.12);
   --color-kumo-line: var(--color-border);
   --color-kumo-hairline: var(--color-border-subtle);
   --color-kumo-focus: var(--color-accent);
@@ -113,6 +116,10 @@
   --text-color-kumo-success: var(--color-success);
   --text-color-kumo-warning: var(--color-warn);
   --text-color-kumo-info: #3b82f6;
+}
+
+[data-kumo-component="Select"] {
+  transition: color var(--dur-fast) var(--ease-soft), background-color var(--dur-fast) var(--ease-soft), border-color var(--dur-fast) var(--ease-soft), box-shadow var(--dur-fast) var(--ease-soft);
 }
 
 @media (prefers-reduced-motion: reduce) {

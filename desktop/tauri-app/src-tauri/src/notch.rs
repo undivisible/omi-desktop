@@ -5,7 +5,7 @@
 use objc2::MainThreadMarker;
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{
-    NSBackingStoreType, NSPanel, NSWindow, NSWindowCollectionBehavior, NSWindowLevel,
+    NSBackingStoreType, NSColor, NSPanel, NSWindow, NSWindowCollectionBehavior, NSWindowLevel,
     NSWindowStyleMask,
 };
 #[cfg(target_os = "macos")]
@@ -102,6 +102,9 @@ fn install_notch_panel(notch_window: &tauri::WebviewWindow) -> Result<(), String
             panel.setFloatingPanel(true);
             panel.setMovable(false);
             panel.setHasShadow(false);
+            panel.setOpaque(false);
+            let background = NSColor::clearColor();
+            panel.setBackgroundColor(Some(&background));
             panel.setLevel(NOTCH_WINDOW_LEVEL);
             panel.setCollectionBehavior(
                 NSWindowCollectionBehavior::CanJoinAllSpaces
@@ -175,7 +178,6 @@ fn raise_notch_above_menu_bar(notch_window: &tauri::WebviewWindow) -> Result<(),
 #[cfg(target_os = "macos")]
 #[tauri::command]
 pub fn enable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
-    let main = app.get_webview_window("main");
     let notch = app.get_webview_window("notch").ok_or("no notch window")?;
     install_notch_panel(&notch)?;
     set_notch_expanded(app.clone(), false)?;
@@ -191,9 +193,6 @@ pub fn enable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
         notch.show().map_err(|e| e.to_string())?;
     }
     raise_notch_above_menu_bar(&notch)?;
-    if let Some(w) = main {
-        w.hide().map_err(|e| e.to_string())?;
-    }
     NOTCH_MODE_ENABLED.store(true, Ordering::Relaxed);
     Ok(())
 }
@@ -265,9 +264,6 @@ pub fn disable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
     }
     if let Some(notch) = app.get_webview_window("notch") {
         notch.hide().ok();
-    }
-    if let Some(main) = app.get_webview_window("main") {
-        main.show().ok();
     }
     NOTCH_MODE_ENABLED.store(false, Ordering::Relaxed);
     Ok(())

@@ -24,10 +24,10 @@
   let draftReady = $state(false);
   let liveTranscript = $state("");
   let modelsLoading = $state(false);
+  let modelRequest = 0;
   const streamingThreads = new Set<string>();
 
   onMount(() => {
-    if (app.settings.provider) void refreshModels(app.settings.provider);
     let unlistenTranscript: (() => void) | undefined;
     let unlistenError: (() => void) | undefined;
     let unlistenChatStream: (() => void) | undefined;
@@ -67,13 +67,15 @@
   async function refreshModels(provider: string) {
     const credential = app.providerKeys[provider];
     if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) return;
+    const request = ++modelRequest;
     modelsLoading = true;
     try {
-      app.providerModels = { ...app.providerModels, [provider]: await listProviderModels(provider, credential?.key, chatEndpoint(provider, credential?.endpoint)) };
+      const models = await listProviderModels(provider, credential?.key, chatEndpoint(provider, credential?.endpoint));
+      if (request === modelRequest && provider === activeProvider) app.providerModels = { ...app.providerModels, [provider]: models };
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not load provider models");
+      if (request === modelRequest) showToast(error instanceof Error ? error.message : "Could not load provider models");
     } finally {
-      modelsLoading = false;
+      if (request === modelRequest) modelsLoading = false;
     }
   }
 
@@ -392,7 +394,7 @@
   }
   :global(.model-select) {
     height: 24px;
-    max-width: 210px;
+    width: 156px;
     background: transparent;
     border: 0;
     color: var(--text-muted);

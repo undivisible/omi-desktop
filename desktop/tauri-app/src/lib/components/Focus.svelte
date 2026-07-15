@@ -77,11 +77,7 @@
   function elapsed(startedAt: string) { return Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000 / 60)); }
 </script>
 
-<div class="focus">
-  <header>
-    <h1>Focus</h1>
-    <p class="intro">Choose one task, start a local session, and keep an honest record of the time you spend.</p>
-  </header>
+<div class="focus" class:idle={showGuide}>
   <div class="status" class:active>
     <MaterialIcon name={active ? "play_circle" : "pause_circle"} size={16} />
     {active ? `In progress · ${elapsed(sessions.find((session) => session.id === focusId)?.started_at || new Date(now).toISOString())}m` : "Ready when you are"}
@@ -99,7 +95,7 @@
   <form class="controls" onsubmit={(event) => { event.preventDefault(); void toggle(); }}>
     <label for="focus-name">What are you working on?</label>
     <Input id="focus-name" size="sm" bind:value={focusName} placeholder="Optional — e.g. finish the project brief" disabled={active} />
-    <Button type="submit" size="sm" variant={active ? "destructive" : "primary"}>
+    <Button type="submit" size="sm" variant={active ? "destructive" : "secondary"}>
       <MaterialIcon name={active ? "stop" : "play_arrow"} size={14} />
       {active ? "Stop focus" : "Start focus"}
     </Button>
@@ -120,12 +116,11 @@
 </div>
 <style>
   .focus { display: flex; flex-direction: column; gap: 12px; max-width: 900px; margin: 0 auto; padding-top: 12px; }
-  header { display: grid; gap: 4px; }
-  h1 { margin: 0; color: var(--text); font-size: 28px; line-height: 1.15; }
-  .controls { display: flex; gap: 8px; align-items: center; }
+  .focus.idle { min-height: 420px; justify-content: center; max-width: 560px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .controls label { font-size: 12px; color: var(--text-soft); white-space: nowrap; }
   .controls :global(input) { flex: 1; }
-  .intro, .guide p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.45; }
+  .guide p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.45; }
   .guide { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-element); }
   .status { display: flex; align-items: center; gap: 7px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 8px; color: var(--text-soft); font-size: 13px; background: var(--bg-element); }
   .status.active { color: var(--text); }

@@ -304,15 +304,13 @@
     flex-direction: column;
     /* OLED pure black — boring.notch */
     background: #000;
-    /* closed: soft pill under hardware notch (top 6 / bottom 14) */
-    border-radius: 6px 6px 14px 14px;
+    border-radius: 0 0 18px 18px;
     overflow: hidden;
     transition: border-radius 220ms cubic-bezier(0.22, 1, 0.36, 1);
     box-shadow: none;
   }
   .shell.expanded .notch-body {
-    /* opened: top 19 / bottom 24 */
-    border-radius: 19px 19px 24px 24px;
+    border-radius: 0 0 24px 24px;
   }
   .closed {
     flex: 1;
@@ -351,14 +349,14 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px 10px 10px;
+    padding: 0 10px 10px;
     -webkit-app-region: no-drag;
   }
   .open-head {
     display: grid;
     grid-template-columns: 1fr 180px 1fr;
     align-items: center;
-    min-height: 32px;
+    min-height: 48px;
   }
   .open-left {
     display: flex;

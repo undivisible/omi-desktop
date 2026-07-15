@@ -4,7 +4,7 @@
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { disconnectOAuth, listProviderModels, pollOAuth, saveSettings, startOAuth } from "$lib/tauri";
+  import { disconnectOAuth, listProviderModels, pollOAuth, saveSettings, startOAuth, submitOAuthCode } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import { chatEndpoint, selectedChatModel } from "$lib/chat-provider";
 
@@ -23,6 +23,7 @@
   let modelLoadError = $state("");
   let disconnecting = $state("");
   let recentlyDisconnected = $state("");
+  let oauthCode = $state("");
   let mounted = true;
 
   async function loadModels(id: string) {
@@ -72,6 +73,22 @@
     }
   }
 
+  async function submitProviderCode(id: string, label: string) {
+    try {
+      const status = await submitOAuthCode(id, oauthCode);
+      app.settings.oauth = { ...app.settings.oauth, [id]: status };
+      if (status === "connected") {
+        oauthCode = "";
+        app.settings.provider = id;
+        await loadModels(id);
+        await saveSettings(app.settings);
+        showToast(`${label} connected`);
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Code exchange failed");
+    }
+  }
+
   async function disconnectProvider(id: string, label: string) {
     disconnecting = id;
     try {
@@ -114,7 +131,7 @@
 
                         <div class="setting-row">
                           <span>Active provider</span>
-                          <Select size="sm" value={app.settings.provider} options={[{ value: "", label: "None" }, ...providers.map((value) => ({ value, label: value }))]} onValueChange={(provider) => { const id = String(provider); app.settings.provider = id; void loadModels(id); debouncedSave(); }} aria-label="Active provider" />
+                          <Select size="sm" value={app.settings.provider} options={[{ value: "", label: "None" }, ...providers.map((value) => ({ value, label: value }))]} onValueChange={(provider) => { app.settings.provider = String(provider); debouncedSave(); }} aria-label="Active provider" />
                         </div>
                         <div class="setting-row"><span>Default model</span>
                           <Select size="sm" value={activeModel} options={models.map((value) => ({ value, label: value }))} placeholder={modelsLoading ? "Loading models…" : modelLoadError || "Connect a provider"} loading={modelsLoading} disabled={!models.length} onValueChange={(chatModel) => { app.settings.chatModel = String(chatModel); debouncedSave(); }} aria-label="Default model" />
@@ -125,6 +142,8 @@
                             <div style="display:flex;align-items:center;gap:8px"><MaterialIcon name={prov.icon} size={16} /><span>{prov.label}</span></div>
                             {#if app.settings.oauth?.[prov.id] === "connected"}
                               <Button type="button" size="sm" variant="outline" class="oauth-status" disabled={disconnecting === prov.id} onclick={() => void disconnectProvider(prov.id, prov.label)}><span class="oauth-connected">{disconnecting === prov.id ? "Disconnecting…" : "Connected"}</span><span class="oauth-disconnect">Disconnect?</span></Button>
+                            {:else if app.settings.oauth?.[prov.id] === "pending"}
+                              <div class="oauth-code"><Input size="sm" placeholder="Paste sign-in code" bind:value={oauthCode} /><Button type="button" size="sm" variant="secondary" onclick={() => void submitProviderCode(prov.id, prov.label)}>Finish sign-in</Button></div>
                             {:else if recentlyDisconnected === prov.id}
                               <Button type="button" size="sm" variant="outline" class="oauth-status oauth-disconnected" onmouseleave={() => (recentlyDisconnected = "")}>Disconnected</Button>
                             {:else}
@@ -151,7 +170,10 @@
 
 <style>
   :global(.oauth-status .oauth-disconnect) { display: none; }
+  :global(.oauth-status) { color:var(--success); background:var(--success-tint); border-color:color-mix(in srgb, var(--success) 35%, var(--border-subtle)); transition:color var(--dur-fast) var(--ease-soft), background-color var(--dur-fast) var(--ease-soft), border-color var(--dur-fast) var(--ease-soft); }
   :global(.oauth-status:hover .oauth-connected) { display: none; }
-  :global(.oauth-status:hover .oauth-disconnect) { display: inline; color: var(--warn); }
-  :global(.oauth-disconnected) { color: var(--danger); }
+  :global(.oauth-status:hover) { color:var(--warn); background:var(--warn-tint); border-color:color-mix(in srgb, var(--warn) 35%, var(--border-subtle)); }
+  :global(.oauth-status:hover .oauth-disconnect) { display: inline; }
+  :global(.oauth-disconnected) { color:var(--danger); background:var(--danger-tint); }
+  .oauth-code { display:flex; align-items:center; gap:6px; }
 </style>

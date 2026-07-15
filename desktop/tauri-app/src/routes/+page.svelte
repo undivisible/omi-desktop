@@ -10,7 +10,7 @@
   import TrafficLights from "$lib/components/TrafficLights.svelte";
   import { listeningResumeKey } from "$lib/listening-resume";
   import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
-  import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession } from "$lib/tauri";
+  import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession, saveSettings } from "$lib/tauri";
   import { listen } from "@tauri-apps/api/event";
   import { TooltipProvider } from "kumo-svelte";
 
@@ -35,6 +35,7 @@
 
   onMount(() => {
     let unlistenShortcut: (() => void) | undefined;
+    let unlistenNotch: (() => void) | undefined;
     void (async () => {
       let windowLabel = "main";
       try {
@@ -53,6 +54,13 @@
             showToast(error instanceof Error ? error.message : "Could not toggle listening.");
           });
         }).then((unlisten) => unlistenShortcut = unlisten);
+      }
+
+      if (mode === "main") {
+        void listen<boolean>("notch-mode-changed", ({ payload }) => {
+          app.settings.notchMode = payload;
+          void saveSettings(app.settings);
+        }).then((unlisten) => unlistenNotch = unlisten);
       }
 
       if (mode === "main") {
@@ -93,6 +101,7 @@
     return () => {
       document.documentElement.classList.remove("notch-window");
       unlistenShortcut?.();
+      unlistenNotch?.();
     };
   });
 </script>

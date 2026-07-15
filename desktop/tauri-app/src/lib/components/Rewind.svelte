@@ -314,6 +314,7 @@
 
 <div class="rewind">
   <div class="rewind-header">
+    <div><strong>Rewind</strong><span>Capture and revisit local context.</span></div>
     <button type="button" class="ghost sm" onclick={startRecording} disabled={recordingNew}>
       <MaterialIcon name="fiber_manual_record" size={14} />
       {recordingNew ? "Capturing…" : "Capture frame"}
@@ -362,7 +363,7 @@
     {#if stats}
       <div class="stats"><span>{stats.total_observations} observations</span><span>{stats.metadata_indexed_observations} screen metadata</span><span>{stats.ocr_indexed_observations} OCR</span><span>{stats.total_action_items} actions</span><span>{stats.total_goals} goals</span></div>
     {/if}
-    <RewindFilmstrip frames={frameTimeline} activeFrameId={lightboxFrameId} onSelectFrame={(index) => openLightbox(index)} />
+    <div class="rewind-panel"><RewindFilmstrip frames={frameTimeline} activeFrameId={lightboxFrameId} onSelectFrame={(index) => openLightbox(index)} /></div>
     <div class="session-list">
       {#each sessions as s (s.id)}
         <div class="session-card">
@@ -380,7 +381,7 @@
       {/each}
     </div>
     <div class="rewind-grid">
-      <section>
+      <section class="rewind-panel">
         <div class="timeline-heading"><h3>Timeline</h3><button type="button" class="ghost xs" onclick={() => void openPlayback()} disabled={!frameTimeline.length}><MaterialIcon name="play_arrow" size={14} />Playback</button></div>
         <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void search(); }}><input bind:value={timelineQuery} placeholder="Search captured context…" /><button type="submit" class="ghost xs">Search</button></form>
         {#each timeline as item (item.id)}
@@ -408,14 +409,14 @@
           {/if}
         {:else}<p class="sub">No captured context yet.</p>{/each}
       </section>
-      <section>
+      <section class="rewind-panel">
         <h3>Action items</h3>
         <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void addAction(); }}><input bind:value={actionDraft} placeholder="Add action…" /><button type="submit" class="ghost xs">Add</button></form>
         {#each actions as item (item.id)}
           <button type="button" class="compact-row action" onclick={() => item.id && toggleActionItem(item.id).then(load)}>{item.text}</button>
         {:else}<p class="sub">No open actions.</p>{/each}
       </section>
-      <section>
+      <section class="rewind-panel">
         <h3>Goals</h3>
         <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void addGoal(); }}><input bind:value={goalDraft} placeholder="Add goal…" /><button type="submit" class="ghost xs">Add</button></form>
         {#each goals as goal (goal.id)}
@@ -454,8 +455,10 @@
     gap: 16px;
     padding: 0;
   }
-  .rewind-header { display: flex; justify-content: flex-end; }
-  .meeting-mode { display:flex; align-items:center; gap:8px; padding:12px; border:1px solid var(--border); border-radius:10px; flex-wrap:wrap; }
+  .rewind-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .rewind-header div { display:grid; gap:3px; font-size:13px; color:var(--text); }
+  .rewind-header span { color:var(--text-muted); font-size:12px; }
+  .meeting-mode { display:flex; align-items:center; gap:8px; padding:12px; border:1px solid var(--border-subtle); border-radius:8px; background:var(--bg-elevated); flex-wrap:wrap; }
   .meeting-mode h3 { margin:0; font-size:13px; }
   .meeting-mode .sub { margin:3px 0 0; font-size:11px; }
   .meeting-mode input { min-width:160px; flex:1; }
@@ -471,7 +474,9 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    padding: 60px 20px;
+    flex:1;
+    min-height:320px;
+    padding:20px;
     color: var(--text-muted);
   }
   .rewind-skeleton { display:grid; gap:8px; }
@@ -512,9 +517,11 @@
   }
   .stats, .rewind-grid, .compact-form { display:flex; gap:8px; }
   .timeline-heading { display:flex; align-items:center; justify-content:space-between; }
-  .stats { font-size:11px; color:var(--text-muted); }
+  .stats { flex-wrap:wrap; font-size:11px; color:var(--text-muted); }
+  .stats span { padding:3px 7px; border-radius:999px; background:var(--bg-element); }
   .rewind-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
   section { min-width:0; }
+  .rewind-panel { min-width:0; padding:12px; border:1px solid var(--border-subtle); border-radius:8px; background:var(--bg-elevated); }
   h3 { margin:0 0 6px; font-size:11px; text-transform:uppercase; color:var(--text-muted); }
   .compact-row { display:flex; width:100%; justify-content:space-between; gap:8px; padding:6px 0; border:0; border-bottom:1px solid var(--border-subtle); background:transparent; color:var(--text); font-size:12px; text-align:left; }
   .compact-row span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-muted); }
@@ -532,6 +539,8 @@
   .playback-slider { width:100%; }
   .playback-controls { justify-content:center; }
   .playback-info { margin:0; color:var(--text-muted); font-size:12px; text-align:center; }
+
+  @media (max-width: 820px) { .rewind-grid { grid-template-columns:1fr; } }
 
   .timeline-time {
     font-size: 10px;
