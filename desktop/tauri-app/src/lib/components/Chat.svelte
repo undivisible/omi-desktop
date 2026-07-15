@@ -1,10 +1,12 @@
 <script lang="ts">
   import { app, setThreadMessages, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { Button, Select, Textarea } from "kumo-svelte";
-  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, loadChatDraft, saveChatDraft, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
+  import { Textarea } from "kumo-svelte";
+  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, loadChatDraft, saveChatDraft, saveSettings, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
+  import ProviderModelPicker from "$lib/components/ProviderModelPicker.svelte";
   import { chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
+  import { chatCommandHelp, parseChatCommand, resolveModelSelection } from "$lib/chat-commands";
   import { refreshProviderModels } from "$lib/provider-model-refresh";
   import { formatRecordingDuration } from "$lib/recording-duration";
   import { listen } from "@tauri-apps/api/event";
@@ -25,6 +27,9 @@
   let draftReady = $state(false);
   let liveTranscript = $state("");
   let modelsLoading = $state(false);
+  let modelPickerOpen = $state(false);
+  let modelQuery = $state("");
+  let highlightedModel = $state<{ provider: string; model: string } | null>(null);
   const streamingThreads = new Set<string>();
 
   onMount(() => {
@@ -58,12 +63,8 @@
   }
 
   const activeProvider = $derived(app.settings.provider);
-  const availableModels = $derived.by(() => {
-    const provider = activeProvider;
-    if (!provider) return [];
-    return availableProviderModels(provider, app.providerKeys[provider], app.providerModels[provider]);
-  });
   const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
+  const chatProviders = $derived(connectedProviders(app.settings, app.providerKeys));
 
   async function refreshModels(provider: string) {
     const credential = app.providerKeys[provider];
@@ -78,9 +79,80 @@
     }
   }
 
+  function selectModel(provider: string, model: string) {
+    app.settings.provider = provider;
+    app.settings.chatModel = model;
+    modelPickerOpen = false;
+    modelQuery = "";
+    highlightedModel = null;
+    void saveSettings(app.settings);
+    showToast(`${provider} · ${model}`);
+  }
+
+  function openModelPicker(query = "") {
+    if (!chatProviders.length) {
+      showToast("Connect a provider in Settings → Providers.");
+      return;
+    }
+    modelPickerOpen = true;
+    modelQuery = query;
+    if (activeProvider) void refreshModels(activeProvider);
+    queueMicrotask(() => document.getElementById("chat-composer")?.focus());
+  }
+
+  function closeModelPicker() {
+    modelPickerOpen = false;
+    modelQuery = "";
+    highlightedModel = null;
+  }
+
+  function confirmHighlightedModel() {
+    if (!highlightedModel) return;
+    selectModel(highlightedModel.provider, highlightedModel.model);
+  }
+
+  function moveHighlightedModel(delta: number) {
+    const provider = highlightedModel?.provider || activeProvider || chatProviders[0];
+    if (!provider) return;
+    const models = availableProviderModels(provider, app.providerKeys[provider], app.providerModels[provider]).filter((name) => {
+      const term = modelQuery.trim().toLowerCase();
+      return !term || name.toLowerCase().includes(term) || provider.toLowerCase().includes(term);
+    });
+    if (!models.length) return;
+    const current = highlightedModel?.provider === provider ? models.indexOf(highlightedModel.model) : -1;
+    const next = (current < 0 ? 0 : current + delta + models.length) % models.length;
+    highlightedModel = { provider, model: models[next] };
+  }
+
+  function handleSlashCommand(content: string): boolean {
+    const command = parseChatCommand(content);
+    if (!command) return false;
+    if (command.kind === "help") {
+      showToast(chatCommandHelp());
+      draft = "";
+      resize();
+      return true;
+    }
+    if (command.query) {
+      const match = resolveModelSelection(command.query, chatProviders, app.providerKeys, app.providerModels);
+      if (match) {
+        selectModel(match.provider, match.model);
+        draft = "";
+        resize();
+        return true;
+      }
+    }
+    openModelPicker(command.query);
+    draft = "";
+    resize();
+    return true;
+  }
+
   async function send() {
+    if (modelPickerOpen) return;
     const content = draft.trim();
     if (!content || app.busy) return;
+    if (handleSlashCommand(content)) return;
     const threadId = app.activeThreadId || `t-${Date.now()}`;
     app.busy = true;
     draft = "";
@@ -183,13 +255,41 @@
   });
 
   function onKey(e: KeyboardEvent) {
+    if (modelPickerOpen) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeModelPicker();
+        return;
+      }
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        moveHighlightedModel(1);
+        return;
+      }
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        moveHighlightedModel(-1);
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        confirmHighlightedModel();
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void send();
     }
   }
 
+  function toggleModelPicker() {
+    if (modelPickerOpen) closeModelPicker();
+    else openModelPicker();
+  }
+
   function resize() {
+    if (modelPickerOpen) return;
     const textarea = document.getElementById("chat-composer") as HTMLTextAreaElement | null;
     if (!textarea) return;
     textarea.style.height = "auto";
@@ -240,56 +340,94 @@
     {/if}
   </div>
 
-  <!-- Zed-style agent input: anchored bottom, soft border, inline send -->
-  <div class="agent-input">
-    <Textarea
-      id="chat-composer"
-      bind:value={draft}
-      onkeydown={onKey}
-      oninput={resize}
-      class="chat-composer !ring-0 focus:!ring-0"
-      placeholder={app.busy ? "Thinking…" : "Message the agent…"}
-      disabled={app.busy}
-      aria-label="Message the agent"
-    />
-      <div class="agent-toolbar">
-      <div class="toolbar-left">
-        <Button
-          type="button"
-          size="sm"
-          shape="square"
-          variant={recording ? "destructive" : "ghost"}
-          class="mic-btn"
-          onclick={toggleRecord}
-          aria-label={recording ? "Stop recording" : "Record audio"}
-          title={recording ? "Stop recording" : "Record audio"}
-        >
-          <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
-        </Button>
-        {#if recording}<span class="recording-duration">{formatRecordingDuration(recordingSeconds)}</span>{/if}
-        <Select
-          size="sm"
-          class="model-select"
-          value={activeModel}
-          options={availableModels.map((value) => ({ value, label: value }))}
-          placeholder={modelsLoading ? "Loading models…" : "Connect a provider"}
-          loading={modelsLoading}
-          disabled={!availableModels.length}
-          onValueChange={(model) => { app.settings.chatModel = String(model); }}
-          aria-label="Chat model"
-        />
-        <span class="hint">{app.busy ? "…" : "↵ send · ⇧↵ newline"}</span>
+  <div class="mt-auto shrink-0 overflow-hidden rounded-[10px] bg-[var(--bg-active)] font-[system-ui,sans-serif] antialiased [font-synthesis:none]">
+    {#if modelPickerOpen}
+      <ProviderModelPicker
+        providers={chatProviders}
+        credentials={app.providerKeys}
+        discovered={app.providerModels}
+        provider={activeProvider}
+        model={activeModel}
+        loading={modelsLoading}
+        bind:query={modelQuery}
+        bind:open={modelPickerOpen}
+        bind:highlighted={highlightedModel}
+        onValueChange={selectModel}
+      />
+    {/if}
+
+    <div class="relative min-h-[60px] overflow-hidden rounded-[10px] bg-[var(--bg-elevated)]">
+      <Textarea
+        id="chat-composer"
+        value={modelPickerOpen ? modelQuery : draft}
+        onValueChange={(value) => {
+          const next = String(value ?? "");
+          if (modelPickerOpen) {
+            modelQuery = next;
+            return;
+          }
+          draft = next;
+          resize();
+        }}
+        onkeydown={onKey}
+        class="chat-composer !min-h-[60px] !max-h-40 !resize-none !rounded-[10px] !border-0 !bg-transparent !px-3.5 !py-5 !text-base !leading-5 !text-[var(--text)] !ring-0 focus:!ring-0 placeholder:!text-[var(--text-muted)]"
+        placeholder={modelPickerOpen ? "Search for models..." : app.busy ? "Thinking…" : "Talk to omi..."}
+        disabled={app.busy && !modelPickerOpen}
+        aria-label={modelPickerOpen ? "Search for models" : "Talk to omi"}
+      />
+    </div>
+
+    <div class="flex h-[30px] items-center gap-2.5 px-2.5">
+      <div class="flex min-w-0 flex-1 items-center justify-between gap-2.5">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            class="m-0 inline-flex shrink-0 items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer opacity-90 hover:opacity-100"
+            onclick={toggleModelPicker}
+            aria-expanded={modelPickerOpen}
+            aria-label="Open model picker"
+          >
+            <MaterialIcon name="add" size={14} />
+          </button>
+          <button
+            type="button"
+            class="m-0 inline-flex min-w-0 items-center gap-1.5 border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer disabled:opacity-50"
+            onclick={toggleModelPicker}
+            disabled={!chatProviders.length && !modelsLoading}
+            aria-expanded={modelPickerOpen}
+            aria-label="Chat model"
+          >
+            <span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap">
+              {modelsLoading && !activeModel ? "Loading models…" : activeModel || "Choose model"}
+            </span>
+          </button>
+          {#if recording}<span class="text-xs leading-4 text-[var(--danger)] tabular-nums">{formatRecordingDuration(recordingSeconds)}</span>{/if}
+          {#if liveTranscript}<span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap text-xs leading-4 text-[var(--text-muted)]">{liveTranscript}</span>{/if}
+        </div>
+        <div class="flex shrink-0 items-center gap-2.5">
+          <button
+            type="button"
+            class="m-0 inline-flex items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer {recording ? 'text-[var(--danger)]' : ''}"
+            onclick={toggleRecord}
+            aria-label={recording ? "Stop recording" : "Record audio"}
+            title={recording ? "Stop recording" : "Record audio"}
+          >
+            <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
+          </button>
+          <button
+            type="button"
+            class="m-0 inline-flex items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer disabled:opacity-40"
+            onclick={() => {
+              if (modelPickerOpen) confirmHighlightedModel();
+              else void send();
+            }}
+            disabled={modelPickerOpen ? !highlightedModel : app.busy || !draft.trim()}
+            aria-label={modelPickerOpen ? "Select model" : "Send"}
+          >
+            <MaterialIcon name="arrow_upward" size={14} />
+          </button>
+        </div>
       </div>
-      {#if liveTranscript}<div class="live-transcript">{liveTranscript}</div>{/if}
-      <button
-        type="button"
-        class="send"
-        onclick={() => void send()}
-        disabled={app.busy || !draft.trim()}
-        aria-label="Send"
-      >
-        <MaterialIcon name="arrow_upward" size={16} />
-      </button>
     </div>
   </div>
 </div>
@@ -314,8 +452,7 @@
   .bubble {
     max-width: 88%;
     padding: 12px 14px;
-    border-radius: 14px;
-    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
     background: var(--bg-element);
   }
   .bubble.user {
@@ -338,16 +475,6 @@
     color: var(--text);
     white-space: pre-wrap;
   }
-
-  /* Zed agent input */
-  .agent-input {
-    flex: 0 0 auto;
-    margin-top: auto;
-    border: 0;
-    border-radius: 12px;
-    background: var(--bg-elevated);
-    padding: 10px 12px 8px;
-  }
   :global(.chat-composer) {
     width: 100%;
     border: 0;
@@ -356,60 +483,9 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 14px;
-    line-height: 1.45;
-    min-height: 24px;
-    max-height: 160px;
-    padding: 0;
     field-sizing: content;
-  }
-  :global(.chat-composer)::placeholder {
-    color: var(--text-muted);
   }
   :global(.chat-composer):disabled {
     opacity: 0.6;
   }
-  .agent-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-top: 8px;
-  }
-  .live-transcript { padding: 0 12px 8px; color: var(--text-muted); font-size: 12px; }
-  .toolbar-left {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .hint {
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-  .recording-duration {
-    color: var(--danger);
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-  }
-  :global(.model-select) {
-    height: 24px;
-    width: 156px;
-    background: transparent;
-    border: 0;
-    color: var(--text-muted);
-    font: 11px var(--font);
-    outline: none;
-  }
-  :global(.model-select):hover { color: var(--text); }
-  .send {
-    display: grid;
-    width: 28px;
-    height: 28px;
-    place-items: center;
-    border: 0;
-    border-radius: 7px;
-    background: var(--text);
-    color: var(--bg);
-  }
-  .send:disabled { opacity: 0.4; }
 </style>

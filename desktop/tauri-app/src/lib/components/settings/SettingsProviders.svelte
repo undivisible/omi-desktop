@@ -3,9 +3,10 @@
   import { Button, Input, Select } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import ProviderModelPicker from "$lib/components/ProviderModelPicker.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { disconnectOAuth, pollOAuth, saveSettings, startOAuth, submitOAuthCode } from "$lib/tauri";
-  import { availableProviderModels, connectedProviders } from "$lib/provider-models";
+  import { connectedProviders } from "$lib/provider-models";
   import { selectedChatModel } from "$lib/chat-provider";
   import { refreshProviderModels } from "$lib/provider-model-refresh";
 
@@ -15,13 +16,11 @@
   }
 
   const providers = $derived(connectedProviders(app.settings, app.providerKeys));
-  const models = $derived.by(() => {
-    const provider = app.settings.provider;
-    return provider ? availableProviderModels(provider, app.providerKeys[provider], app.providerModels[provider]) : [];
-  });
   const activeModel = $derived(selectedChatModel(app.settings.provider, app.settings.chatModel, app.providerKeys[app.settings.provider], app.providerModels));
   let modelsLoading = $state(false);
   let modelLoadError = $state("");
+  let modelsOpen = $state(false);
+  let modelQuery = $state("");
   let disconnecting = $state("");
   let recentlyDisconnected = $state("");
   let oauthCode = $state("");
@@ -50,6 +49,14 @@
     debouncedSave();
   }
 
+  function selectDefaultModel(provider: string, model: string) {
+    app.settings.provider = provider;
+    app.settings.chatModel = model;
+    modelsOpen = false;
+    modelQuery = "";
+    debouncedSave();
+  }
+
   onMount(() => {
     if (app.settings.provider) void loadModels(app.settings.provider);
     return () => {
@@ -66,6 +73,7 @@
         const status = await pollOAuth(id);
         app.settings.oauth = { ...app.settings.oauth, [id]: status };
         if (status === "connected") {
+          app.settings.provider = id;
           await loadModels(id);
           await saveSettings(app.settings);
           showToast(`${label} connected`);
@@ -139,10 +147,23 @@
 
                         <div class="setting-row">
                           <span>Active provider</span>
-                          <Select size="sm" value={app.settings.provider} options={[{ value: "", label: "None" }, ...providers.map((value) => ({ value, label: value }))]} onValueChange={(provider) => selectProvider(String(provider))} aria-label="Active provider" />
+                          <Select size="sm" contentClass="rounded-md" value={app.settings.provider} options={[{ value: "", label: "None" }, ...providers.map((value) => ({ value, label: value }))]} onValueChange={(provider) => selectProvider(String(provider))} aria-label="Active provider" />
                         </div>
                         <div class="setting-row"><span>Default model</span>
-                          <Select size="sm" value={activeModel} options={models.map((value) => ({ value, label: value }))} placeholder={modelsLoading ? "Loading models…" : modelLoadError || "Connect a provider"} loading={modelsLoading} disabled={!models.length} onValueChange={(chatModel) => { app.settings.chatModel = String(chatModel); debouncedSave(); }} aria-label="Default model" />
+                          <div class="relative min-w-[220px]">
+                            <button type="button" class="inline-flex max-w-full items-center gap-1.5 border-0 bg-transparent p-0 text-[12px] text-[var(--text-muted)] cursor-pointer hover:text-[var(--text)]" onclick={() => (modelsOpen = !modelsOpen)} aria-expanded={modelsOpen} aria-label="Default model">
+                              <span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap">{modelsLoading && !activeModel ? "Loading models…" : activeModel || modelLoadError || "Connect a provider"}</span>
+                              {#if app.settings.provider}<span class="capitalize text-[var(--text-soft)]">{app.settings.provider}</span>{/if}
+                            </button>
+                            {#if modelsOpen}
+                              <div class="absolute right-0 top-[calc(100%+8px)] z-20 w-[min(420px,80vw)] overflow-hidden rounded-[10px] bg-[var(--bg-active)] shadow-[var(--shadow)]">
+                                <ProviderModelPicker providers={providers} credentials={app.providerKeys} discovered={app.providerModels} provider={app.settings.provider} model={activeModel} loading={modelsLoading} placeholder={modelLoadError || "Connect a provider"} bind:open={modelsOpen} bind:query={modelQuery} onValueChange={selectDefaultModel} />
+                                <div class="relative h-[48px] overflow-hidden rounded-[10px] bg-[var(--bg-elevated)]">
+                                  <input class="absolute inset-0 w-full border-0 bg-transparent px-3.5 text-sm text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]" type="search" bind:value={modelQuery} placeholder="Search for models..." aria-label="Search for models" />
+                                </div>
+                              </div>
+                            {/if}
+                          </div>
                         </div>
                         <h3 class="h3">OAuth login</h3>
                         {#each [{id:"openai",label:"ChatGPT",icon:"smart_toy"},{id:"grok",label:"Grok / xAI",icon:"rocket_launch"}] as prov (prov.id)}
