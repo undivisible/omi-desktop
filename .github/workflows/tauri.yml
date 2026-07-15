@@ -1,0 +1,30 @@
+name: Tauri
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/tauri-app/**"
+      - ".github/workflows/tauri.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "desktop/tauri-app/**"
+      - ".github/workflows/tauri.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: desktop/tauri-app
+      - run: make preflight

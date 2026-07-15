@@ -33,18 +33,11 @@ The Omi DevKit 2 is designed for developers who want to build, test, and customi
     If you see no LED activity at all, firmware installation is required before the device will function.
     </Warning>
   </Step>
-  <Step title="Download the Omi App" icon="mobile">
-    <CardGroup cols={2}>
-      <Card title="App Store" icon="apple" href="https://apps.apple.com/us/app/friend-ai-wearable/id6502156163">
-        Download for iOS
-      </Card>
-      <Card title="Play Store" icon="google-play" href="https://play.google.com/store/apps/details?id=com.friend.ios&hl=en_US&pli=1">
-        Download for Android
-      </Card>
-    </CardGroup>
+  <Step title="Launch Omi Desktop" icon="desktop">
+    Build and launch [Omi Desktop](https://github.com/undivisible/omi/tree/main/desktop/tauri-app).
   </Step>
-  <Step title="Pair with App" icon="bluetooth">
-    1. Open the Omi app
+  <Step title="Pair with Desktop" icon="bluetooth">
+    1. Open Omi Desktop
     2. Follow pairing instructions
     3. The DevKit should appear as a discoverable device
     4. Test transcription by speaking near the device
@@ -115,8 +108,8 @@ The Omi DevKit 2 is designed for developers who want to build, test, and customi
   <Accordion title="Building Custom Apps" icon="puzzle-piece">
     Learn how to build your own Omi apps with our [comprehensive guide](/doc/developer/apps/Introduction). You can create apps in just 2 minutes!
   </Accordion>
-  <Accordion title="Backend Integration" icon="server">
-    Understand how to integrate with the Omi backend: [Backend Setup Guide](/doc/developer/backend/Backend_Setup)
+  <Accordion title="Desktop Integration" icon="desktop">
+    Build the local Tauri desktop app: [Omi Desktop](https://github.com/undivisible/omi/tree/main/desktop/tauri-app)
   </Accordion>
   <Accordion title="Audio Streaming" icon="wave-square">
     Access real-time audio data: [Audio Streaming Documentation](/doc/developer/apps/AudioStreaming)
@@ -124,8 +117,8 @@ The Omi DevKit 2 is designed for developers who want to build, test, and customi
   <Accordion title="Firmware Development" icon="microchip">
     Customize the device firmware: [Firmware Compilation Guide](/doc/developer/firmware/Compile_firmware)
   </Accordion>
-  <Accordion title="App Setup" icon="mobile">
-    Set up the Flutter development environment: [App Setup Guide](/doc/developer/AppSetup)
+  <Accordion title="Desktop Setup" icon="desktop">
+    Set up the desktop development environment: [Omi Desktop](https://github.com/undivisible/omi/tree/main/desktop/tauri-app)
   </Accordion>
 </AccordionGroup>
 
@@ -166,7 +159,7 @@ The Omi DevKit 2 is designed for developers who want to build, test, and customi
     - Try a different USB port
   </Accordion>
   <Accordion title="Development environment issues" icon="code">
-    - Review [development setup guide](/doc/developer/AppSetup)
+    - Review the [desktop development guide](https://github.com/undivisible/omi/tree/main/desktop/tauri-app)
     - Check [contribution guidelines](/doc/developer/Contribution)
     - Ensure all dependencies are installed
     - Ask for help in our [Discord](http://discord.omi.me)

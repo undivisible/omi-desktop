@@ -21,6 +21,8 @@ dump/
 !backend/testing/release_fixtures/transcription-release-probe.wav
 node_modules
 yarn.lock
+/desktop/tauri-app/src-tauri/gen/android/app/src/main/assets/
+/desktop/tauri-app/src-tauri/gen/apple/assets/
 
 # Coordination (AI agent collab manifests)
 .coordination/

@@ -1,72 +1,27 @@
-ROOT := $(shell git rev-parse --show-toplevel)
-HOOKS_DIR := $(shell git rev-parse --git-path hooks)
-PYTHON ?= $(shell if [ -x backend/venv/bin/python ]; then printf backend/venv/bin/python; else printf python3; fi)
-DESKTOP_USER ?= alice
-DESKTOP_APP_NAME ?=
+TAURI_DIR := desktop/tauri-app
 
-.PHONY: setup setup-main setup-hooks preflight dev-check dev-up dev-status dev-summary dev-reset dev-down dev-logs dev dev-desktop dev-init dev-verify list-memory-scenarios seed-memory-scenario reset-memory-scenario desktop-run-local run-canonical-promotion
+.PHONY: setup check contracts test build rust-check preflight dev
 
-setup: setup-main setup-hooks
-	@echo "Worktree setup complete."
+setup:
+	cd $(TAURI_DIR) && bun install --frozen-lockfile
 
-setup-main:
-	@bash scripts/setup-refresh-main.sh
+check:
+	cd $(TAURI_DIR) && bun run check
 
-setup-hooks:
-	@bash scripts/install-git-hooks.sh
+contracts:
+	cd $(TAURI_DIR) && bun run check:contracts
 
-preflight:
-	python3 .github/scripts/pr_preflight.py --lane local --base origin/main
+test:
+	cd $(TAURI_DIR) && bun test
 
-dev-check:
-	bash scripts/dev-harness/dev-check.sh
+build:
+	cd $(TAURI_DIR) && bun run build
 
-dev-up:
-	bash scripts/dev-harness/dev-up.sh
+rust-check:
+	cargo fmt --manifest-path $(TAURI_DIR)/src-tauri/Cargo.toml --check
+	cargo test --manifest-path $(TAURI_DIR)/src-tauri/Cargo.toml
+
+preflight: check contracts test build rust-check
 
 dev:
-	$(MAKE) dev-up
-
-dev-desktop:
-	$(MAKE) dev
-	$(MAKE) desktop-run-local
-
-dev-init:
-	bash scripts/dev-harness/dev-init.sh
-
-dev-verify:
-	bash scripts/dev-harness/verify-desktop-local-launch.sh
-
-dev-status:
-	bash scripts/dev-harness/dev-status.sh
-
-dev-summary:
-	bash scripts/dev-harness/dev-summary.sh
-
-dev-reset:
-	bash scripts/dev-harness/dev-reset.sh
-
-dev-down:
-	bash scripts/dev-harness/dev-down.sh
-
-dev-logs:
-	bash scripts/dev-harness/dev-logs.sh
-
-list-memory-scenarios:
-	$(PYTHON) scripts/dev-harness/list-memory-scenarios.py
-
-seed-memory-scenario:
-	$(PYTHON) scripts/dev-harness/seed-memory-scenario.py $(SCENARIO)
-
-reset-memory-scenario:
-	$(PYTHON) scripts/dev-harness/reset-memory-scenario.py $(SCENARIO)
-
-desktop-run-local:
-	@if [ -n "$(DESKTOP_APP_NAME)" ]; then \
-		PYTHON="$(PYTHON)" OMI_APP_NAME="$(DESKTOP_APP_NAME)" bash scripts/dev-harness/desktop-run-local.sh "$(DESKTOP_USER)"; \
-	else \
-		PYTHON="$(PYTHON)" bash scripts/dev-harness/desktop-run-local.sh "$(DESKTOP_USER)"; \
-	fi
-
-run-canonical-promotion:
-	PYTHON="$(PYTHON)" PYTHONPATH="scripts/dev-harness:backend$(if $(PYTHONPATH),:$(PYTHONPATH),)" $(PYTHON) scripts/dev-harness/run-canonical-promotion.py "$(PROMOTION_USER)"
+	bash scripts/run-tauri.sh

@@ -36,9 +36,7 @@ HOOK
 chmod +x \
   "$ROOT/scripts/changed-files" \
   "$ROOT/scripts/pre-commit" \
-  "$ROOT/scripts/pre-push" \
-  "$ROOT/scripts/pre-push-singleflight" \
-  "$ROOT/scripts/pr-preflight"
+  "$ROOT/scripts/pre-push"
 install_dispatch_hook pre-commit
 install_dispatch_hook pre-push
 

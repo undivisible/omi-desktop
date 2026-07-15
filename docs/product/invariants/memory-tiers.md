@@ -1,60 +1,25 @@
-# INV-MEM-1: Exactly three product memory tiers
+# INV-MEM-1: One local memory authority
 
 **Status:** locked
-**Statement:** Product memory has exactly three tiers — `short_term`,
-`long_term`, and `archive` — with one canonical product-memory collection and a
-default access policy of Short-term + Long-term.
+**Statement:** gbrain-backed local storage is the authoritative memory store for Omi Desktop. Pages, links, notes, tasks, goals, and conversation content share that store and are projected into the UI from Rust commands.
 
 ## MUST NOT
 
-- Invent additional user-visible product tiers (e.g. “context-only” as a tier).
-- Create separate canonical Short-term and Archive collections.
-- Make Archive part of default chat/agent/MCP/third-party memory access without
-  an explicit Archive operation and applicable policy.
+- Create a second authoritative local memory database for one UI surface.
+- Make frontend cache data the source of truth for graph or task state.
+- Replace established local memory with cloud data.
 
 ## Surfaces
 
-- Backend memory APIs and storage
-- Chat / agent / MCP memory retrieval
-- Mobile and desktop memory UI (tier labels, filter, provenance, delete)
+- `desktop/tauri-app/src-tauri/src/memory/`
+- `desktop/tauri-app/src-tauri/src/commands/conversations.rs`
+- `desktop/tauri-app/src/lib/tauri.ts`
+- `desktop/tauri-app/src/lib/components/MemoryGraph.svelte`
 
-## Guard tests
+## Guard
 
-- `backend/tests/unit/test_inv_mem_1_guard.py` — default access policy
-  (`short_term` + `long_term` only), canonical `memory_items` collection path,
-  source ratchet against new tier-store collections and non-canonical tier literals
-- Normative architecture and domain model remain the contract; see linked docs for
-  authoritative schema and policy
-
-## Path globs
-
-- `docs/epics/memory_normative_architecture.md`
-- `docs/memory/**`
-- `backend/database/memories.py`
-- `backend/database/memory_*.py`
-- `backend/database/product_memory_items.py`
-- `backend/database/short_term_memories.py`
-- `backend/utils/memory/**`
-- `backend/utils/memory_ingestion/**`
-- `backend/utils/mcp_memories.py`
-- `backend/routers/memories.py`
-- `backend/routers/memory_*.py`
-- `app/lib/pages/memories/**`
-- `app/lib/backend/schema/memory.dart`
-- `desktop/macos/Desktop/Sources/MainWindow/Pages/MemoryGraph/**`
-- `desktop/macos/Desktop/Sources/MemoryExportService.swift`
-- `desktop/macos/Desktop/Sources/MemoryBankConnector.swift`
-- `desktop/macos/Desktop/Sources/Rewind/Core/MemoryStorage.swift`
-- `desktop/macos/Desktop/Sources/Rewind/Core/MemoryModels.swift`
-- `web/app/src/components/memories/**`
-- `web/app/src/lib/memoryExport.ts`
-- `web/frontend/src/components/memories/**`
+`cargo test` exercises local memory operations; `bun test` covers graph and memory adapters.
 
 ## PR rule
 
-Name `INV-MEM-1` in the PR body if you touch the path globs above.
-
-## Canonical docs (do not duplicate)
-
-- [`docs/epics/memory_normative_architecture.md`](../../epics/memory_normative_architecture.md)
-- [`docs/memory/domain_model.md`](../../memory/domain_model.md)
+Name `INV-MEM-1` when changing local-memory ownership or persistence.

@@ -1,49 +1,25 @@
-# INV-INT-1: Integrations harness over heuristics
+# INV-INT-1: Explicit local connector state
 
 **Status:** locked
-**Statement:** For connectors and data sources on surfaces we do not own, the
-harness is the product and the automation is disposable. Code owns contracts;
-agents only drive what code cannot reach; “Connected” means verified recently
-via a functional probe.
+**Statement:** Connectors and providers are local desktop integrations. A connected state must derive from saved credentials or an explicit successful local flow, never from a hardcoded UI flag.
 
 ## MUST NOT
 
-- Add another hardcoded element-anchoring heuristic to
-  `CloudConnectorFormAutomation`.
-- Gate “Connected” on a timestamp latch or a one-time success.
-- Send an agent to do a job a deterministic file write or API/CLI could do.
-- Perceive a web flow through Vision/OCR when a DOM is available.
-- Compile volatile provider knowledge into the Swift binary.
-- Ship a setup flow with no functional probe at the end.
-- Upload a connector trace without stripping cookies, tokens, and PII.
+- Claim that a provider is connected without the credential state that backs it.
+- Put connector credentials in frontend state or memory content.
+- Use an opaque web-automation heuristic when a provider protocol or local import is available.
 
 ## Surfaces
 
-- Desktop “Connect data” sources and “Connect your AI” connectors
-- Memory export / MCP connector setup
-- Cloud connector form automation and assisted overlays
+- `desktop/tauri-app/src-tauri/src/oauth.rs`
+- `desktop/tauri-app/src-tauri/src/gmail.rs`
+- `desktop/tauri-app/src-tauri/src/scan.rs`
+- `desktop/tauri-app/src/lib/components/settings/`
 
-## Guard tests
+## Guard
 
-- Philosophy + checklist are the contract. Prefer functional-probe and harness
-  tests when adding connectors.
-- Checklist: [`desktop/macos/docs/connector-checklist.md`](../../../desktop/macos/docs/connector-checklist.md)
-
-## Path globs
-
-- `desktop/macos/docs/integrations-philosophy.md`
-- `desktop/macos/docs/connector-checklist.md`
-- `desktop/macos/docs/cloud-connectors-roadmap.md`
-- `desktop/macos/Desktop/Sources/**/*Connector*`
-- `desktop/macos/Desktop/Sources/**/*CloudConnector*`
-- `desktop/macos/Desktop/Sources/**/MemoryExport*`
-- `desktop/macos/Desktop/Sources/**/MemoryBank*`
-- `desktop/macos/Desktop/Sources/**/*ReaderService*`
+`cargo test`, `bun test`, and the provider-model tests cover the saved-state and model-selection path.
 
 ## PR rule
 
-Name `INV-INT-1` in the PR body if you touch the path globs above.
-
-## Canonical docs (do not duplicate)
-
-- [`desktop/macos/docs/integrations-philosophy.md`](../../../desktop/macos/docs/integrations-philosophy.md)
+Name `INV-INT-1` when changing connector credentials, imports, or readiness state.
