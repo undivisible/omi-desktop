@@ -15,6 +15,10 @@ pub fn delete_note(memory: &MemoryDb, id: i64) -> Result<(), String> {
     memory.delete_live_note(id)
 }
 
+pub fn update_note(memory: &MemoryDb, id: i64, text: &str) -> Result<(), String> {
+    memory.update_live_note(id, text)
+}
+
 pub fn search_notes(memory: &MemoryDb, query: &str, limit: usize) -> Vec<LiveNote> {
     memory.search_live_notes(query, limit).unwrap_or_default()
 }

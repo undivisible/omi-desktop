@@ -282,6 +282,16 @@ impl MemoryDb {
         Ok(())
     }
 
+    pub fn update_live_note(&self, id: i64, text: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE live_notes SET text = ?1 WHERE id = ?2",
+            params![text, id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn search_live_notes(&self, query: &str, limit: usize) -> Result<Vec<LiveNote>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let like = format!("%{}%", query.replace('%', "%%"));
