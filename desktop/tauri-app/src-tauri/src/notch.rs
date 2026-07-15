@@ -34,7 +34,7 @@ pub fn notch_mode_enabled() -> bool {
 
 #[cfg(target_os = "macos")]
 fn closed_notch_logical() -> (f64, f64) {
-    (209.0, 40.0)
+    (185.0, 36.0)
 }
 
 #[cfg(target_os = "macos")]
@@ -144,6 +144,7 @@ fn install_notch_panel(notch_window: &tauri::WebviewWindow) -> Result<(), String
             panel.setContentView(Some(&content_view));
             window.setContentView(None);
             window.orderOut(None);
+            panel.orderFrontRegardless();
             let _ = NOTCH_PANEL.set(objc2::rc::Retained::into_raw(panel) as usize);
         })
         .map_err(|error| error.to_string())?;
@@ -212,18 +213,15 @@ fn raise_notch_above_menu_bar(notch_window: &tauri::WebviewWindow) -> Result<(),
 pub fn enable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
     let notch = app.get_webview_window("notch").ok_or("no notch window")?;
     install_notch_panel(&notch)?;
+    notch.set_always_on_top(true).map_err(|e| e.to_string())?;
+    notch
+        .set_ignore_cursor_events(false)
+        .map_err(|e| e.to_string())?;
+    notch
+        .set_visible_on_all_workspaces(true)
+        .map_err(|e| e.to_string())?;
     set_notch_expanded(app.clone(), false)?;
-    raise_notch_above_menu_bar(&notch)?;
-    if NOTCH_PANEL.get().is_none() {
-        notch.set_always_on_top(true).map_err(|e| e.to_string())?;
-        notch
-            .set_ignore_cursor_events(false)
-            .map_err(|e| e.to_string())?;
-        notch
-            .set_visible_on_all_workspaces(true)
-            .map_err(|e| e.to_string())?;
-        notch.show().map_err(|e| e.to_string())?;
-    }
+    notch.show().map_err(|e| e.to_string())?;
     raise_notch_above_menu_bar(&notch)?;
     NOTCH_MODE_ENABLED.store(true, Ordering::Relaxed);
     app.emit("notch-mode-changed", true)
@@ -343,7 +341,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn sizes_the_collapsed_window_for_the_hardware_notch() {
-        assert_eq!(super::closed_notch_logical(), (209.0, 40.0));
+        assert_eq!(super::closed_notch_logical(), (185.0, 36.0));
     }
 
     #[cfg(target_os = "macos")]
@@ -354,11 +352,11 @@ mod tests {
                 objc2_foundation::NSPoint::new(0.0, 0.0),
                 objc2_foundation::NSSize::new(1512.0, 982.0),
             ),
-            209.0,
-            40.0,
+            185.0,
+            36.0,
         );
-        assert_eq!(frame.origin, objc2_foundation::NSPoint::new(651.5, 942.0));
-        assert_eq!(frame.size, objc2_foundation::NSSize::new(209.0, 40.0));
+        assert_eq!(frame.origin, objc2_foundation::NSPoint::new(663.5, 946.0));
+        assert_eq!(frame.size, objc2_foundation::NSSize::new(185.0, 36.0));
     }
 
     #[cfg(target_os = "macos")]

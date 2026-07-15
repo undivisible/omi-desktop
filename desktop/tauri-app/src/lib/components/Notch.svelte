@@ -291,22 +291,18 @@
     -webkit-app-region: drag;
   }
   .notch-body {
-    width: 185px;
-    height: 32px;
-    flex: 0 0 auto;
-    align-self: center;
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
-    /* OLED pure black — boring.notch */
+    /* Fully opaque so macOS delivers hover hits across the window */
     background: #000;
     border-radius: 0 0 18px 18px;
     overflow: hidden;
-    transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: border-radius 180ms cubic-bezier(0.22, 1, 0.36, 1);
     box-shadow: none;
   }
   .shell.expanded .notch-body {
-    width: 100%;
-    height: 100%;
     border-radius: 0 0 24px 24px;
   }
   .closed {
