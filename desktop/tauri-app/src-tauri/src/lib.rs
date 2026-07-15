@@ -1164,12 +1164,14 @@ fn update_task(
 ) -> Result<memory::Task, String> {
     state.memory.update_task(
         &id,
-        title.as_deref(),
-        description.as_deref(),
-        category.as_deref(),
-        priority.as_deref(),
-        due_date.as_deref(),
-        None,
+        memory::TaskUpdate {
+            title,
+            description,
+            category,
+            priority,
+            due_date,
+            tags: None,
+        },
     )
 }
 
@@ -1665,17 +1667,41 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-#[tauri::command]
-async fn chat_completion(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatCompletionInput {
     thread_id: String,
     messages: Vec<serde_json::Value>,
     model: String,
     api_key: String,
     endpoint: Option<String>,
     stream: Option<bool>,
+}
+
+struct ChatStreamInput {
+    thread_id: String,
+    latest_user_message: Option<String>,
+    messages: Vec<backend_bridge::ChatMsg>,
+    model: String,
+    api_key: String,
+    endpoint: Option<String>,
+    xai_oauth: bool,
+}
+
+#[tauri::command]
+async fn chat_completion(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    input: ChatCompletionInput,
 ) -> Result<serde_json::Value, String> {
+    let ChatCompletionInput {
+        thread_id,
+        messages,
+        model,
+        api_key,
+        endpoint,
+        stream,
+    } = input;
     let msgs: Vec<backend_bridge::ChatMsg> = messages
         .iter()
         .filter_map(|m| {
@@ -1703,13 +1729,15 @@ async fn chat_completion(
         return chat_completion_stream(
             app,
             state,
-            thread_id,
-            latest_user_message,
-            msgs,
-            model,
-            api_key,
-            endpoint,
-            xai_oauth,
+            ChatStreamInput {
+                thread_id,
+                latest_user_message,
+                messages: msgs,
+                model,
+                api_key,
+                endpoint,
+                xai_oauth,
+            },
         )
         .await;
     }
@@ -1771,30 +1799,24 @@ fn latest_user_message(messages: &[serde_json::Value]) -> Option<String> {
 async fn chat_completion_stream(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
-    thread_id: String,
-    latest_user_message: Option<String>,
-    messages: Vec<backend_bridge::ChatMsg>,
-    model: String,
-    api_key: String,
-    endpoint: Option<String>,
-    xai_oauth: bool,
+    input: ChatStreamInput,
 ) -> Result<serde_json::Value, String> {
     use futures_util::StreamExt;
     use tauri::Emitter;
 
-    if !xai_oauth {
-        return chat_completion_stream_rs_ai(
-            app,
-            state,
-            thread_id,
-            latest_user_message,
-            messages,
-            model,
-            api_key,
-            endpoint,
-        )
-        .await;
+    if !input.xai_oauth {
+        return chat_completion_stream_rs_ai(app, state, input).await;
     }
+
+    let ChatStreamInput {
+        thread_id,
+        latest_user_message,
+        messages,
+        model,
+        api_key,
+        endpoint,
+        xai_oauth,
+    } = input;
 
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
@@ -1940,16 +1962,20 @@ async fn chat_completion_stream(
 async fn chat_completion_stream_rs_ai(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
-    thread_id: String,
-    latest_user_message: Option<String>,
-    messages: Vec<backend_bridge::ChatMsg>,
-    model: String,
-    api_key: String,
-    endpoint: Option<String>,
+    input: ChatStreamInput,
 ) -> Result<serde_json::Value, String> {
     use futures_util::StreamExt;
     use tauri::Emitter;
 
+    let ChatStreamInput {
+        thread_id,
+        latest_user_message,
+        messages,
+        model,
+        api_key,
+        endpoint,
+        ..
+    } = input;
     let req = backend_bridge::ChatRequest {
         messages,
         model: model.clone(),

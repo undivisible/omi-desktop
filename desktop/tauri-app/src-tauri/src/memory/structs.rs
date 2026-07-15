@@ -23,6 +23,15 @@ pub struct Task {
     pub updated_at: String,
 }
 
+pub struct TaskUpdate {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub category: Option<String>,
+    pub priority: Option<String>,
+    pub due_date: Option<String>,
+    pub tags: Option<Vec<String>>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Goal {
     pub id: String,

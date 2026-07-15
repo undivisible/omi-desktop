@@ -74,56 +74,47 @@ impl MemoryDb {
         })
     }
 
-    pub fn update_task(
-        &self,
-        id: &str,
-        title: Option<&str>,
-        description: Option<&str>,
-        category: Option<&str>,
-        priority: Option<&str>,
-        due_date: Option<&str>,
-        tags: Option<&[String]>,
-    ) -> Result<Task, String> {
+    pub fn update_task(&self, id: &str, update: TaskUpdate) -> Result<Task, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        if let Some(t) = title {
+        if let Some(t) = update.title {
             conn.execute(
                 "UPDATE tasks SET title = ?1, updated_at = datetime('now') WHERE id = ?2",
                 params![t, id],
             )
             .map_err(|e| e.to_string())?;
         }
-        if let Some(d) = description {
+        if let Some(d) = update.description {
             conn.execute(
                 "UPDATE tasks SET description = ?1, updated_at = datetime('now') WHERE id = ?2",
                 params![d, id],
             )
             .map_err(|e| e.to_string())?;
         }
-        if let Some(c) = category {
+        if let Some(c) = update.category {
             conn.execute(
                 "UPDATE tasks SET category = ?1, updated_at = datetime('now') WHERE id = ?2",
                 params![c, id],
             )
             .map_err(|e| e.to_string())?;
         }
-        if let Some(p) = priority {
+        if let Some(p) = update.priority {
             conn.execute(
                 "UPDATE tasks SET priority = ?1, updated_at = datetime('now') WHERE id = ?2",
                 params![p, id],
             )
             .map_err(|e| e.to_string())?;
         }
-        if let Some(t) = due_date {
+        if let Some(t) = update.due_date {
             conn.execute(
                 "UPDATE tasks SET due_date = ?1, updated_at = datetime('now') WHERE id = ?2",
                 params![t, id],
             )
             .map_err(|e| e.to_string())?;
         }
-        if let Some(t) = tags {
+        if let Some(t) = update.tags {
             conn.execute(
                 "UPDATE tasks SET tags = ?1, updated_at = datetime('now') WHERE id = ?2",
-                params![serde_json::to_string(t).unwrap_or_default(), id],
+                params![serde_json::to_string(&t).unwrap_or_default(), id],
             )
             .map_err(|e| e.to_string())?;
         }

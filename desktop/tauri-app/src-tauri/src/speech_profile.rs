@@ -190,7 +190,6 @@ pub async fn upload_audio(path: PathBuf, token: &str) -> Result<String, String> 
 #[cfg(test)]
 mod tests {
     use super::{resample_linear, write_wav};
-    use std::path::PathBuf;
 
     #[test]
     fn resample_preserves_length_when_rates_match() {
@@ -211,7 +210,7 @@ mod tests {
     #[test]
     fn write_wav_produces_valid_header() {
         let dir = std::env::temp_dir();
-        let path = PathBuf::from(dir).join("test-speech.wav");
+        let path = dir.join("test-speech.wav");
         let pcm = vec![0i16, 100, -100, 32767];
         write_wav(&path, &pcm, 16000).unwrap();
         let data = std::fs::read(&path).unwrap();

@@ -397,11 +397,13 @@ fn start_openai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
             hub.clone(),
             provider.into(),
             state.clone(),
-            "0.0.0.0",
-            port,
-            "/auth/callback",
-            Some(OPENAI_TOKEN),
-            Some(OPENAI_CLIENT_ID),
+            LoopbackConfig {
+                host: "0.0.0.0",
+                port,
+                path: "/auth/callback",
+                token_url: Some(OPENAI_TOKEN),
+                client_id: Some(OPENAI_CLIENT_ID),
+            },
         ) {
             Ok(port) => {
                 bound_port = Some(port);
@@ -452,22 +454,26 @@ fn start_xai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
         hub.clone(),
         provider.into(),
         state.clone(),
-        XAI_REDIRECT_HOST,
-        XAI_REDIRECT_PORT,
-        XAI_REDIRECT_PATH,
-        Some(&token_ep),
-        Some(XAI_CLIENT_ID),
+        LoopbackConfig {
+            host: XAI_REDIRECT_HOST,
+            port: XAI_REDIRECT_PORT,
+            path: XAI_REDIRECT_PATH,
+            token_url: Some(&token_ep),
+            client_id: Some(XAI_CLIENT_ID),
+        },
     )
     .or_else(|_| {
         spawn_loopback_fixed(
             hub.clone(),
             provider.into(),
             state.clone(),
-            XAI_REDIRECT_HOST,
-            0,
-            XAI_REDIRECT_PATH,
-            Some(&token_ep),
-            Some(XAI_CLIENT_ID),
+            LoopbackConfig {
+                host: XAI_REDIRECT_HOST,
+                port: 0,
+                path: XAI_REDIRECT_PATH,
+                token_url: Some(&token_ep),
+                client_id: Some(XAI_CLIENT_ID),
+            },
         )
     })?;
     let redirect = format!("http://{XAI_REDIRECT_HOST}:{port}{XAI_REDIRECT_PATH}");
@@ -749,24 +755,31 @@ fn open_browser(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+struct LoopbackConfig<'a> {
+    host: &'a str,
+    port: u16,
+    path: &'a str,
+    token_url: Option<&'a str>,
+    client_id: Option<&'a str>,
+}
+
 fn spawn_loopback_fixed(
     hub: std::sync::Arc<OAuthHub>,
     provider: String,
     expect_state: String,
-    host: &str,
-    port: u16,
-    path: &str,
-    token_url: Option<&str>,
-    client_id: Option<&str>,
+    config: LoopbackConfig<'_>,
 ) -> Result<u16, String> {
-    let listener = TcpListener::bind((host, port)).map_err(|e| {
-        format!("Could not bind OAuth callback {host}:{port} ({e}). Free the port and retry.")
+    let listener = TcpListener::bind((config.host, config.port)).map_err(|e| {
+        format!(
+            "Could not bind OAuth callback {}:{} ({e}). Free the port and retry.",
+            config.host, config.port
+        )
     })?;
     let bound_port = listener.local_addr().map_err(|e| e.to_string())?.port();
     listener.set_nonblocking(false).ok();
-    let path = path.to_string();
-    let token_url = token_url.map(|s| s.to_string());
-    let client_id = client_id.map(|s| s.to_string());
+    let path = config.path.to_string();
+    let token_url = config.token_url.map(str::to_string);
+    let client_id = config.client_id.map(str::to_string);
 
     thread::spawn(move || {
         let _ = listener.set_nonblocking(true);

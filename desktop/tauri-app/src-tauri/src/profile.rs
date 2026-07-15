@@ -245,19 +245,6 @@ fn language_display_name(code: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::language_display_name;
-
-    #[test]
-    fn maps_cantonese_tag() {
-        assert_eq!(language_display_name("yue-Hant-AU"), "Cantonese");
-        assert_eq!(language_display_name("yue"), "Cantonese");
-        assert_eq!(language_display_name("en-AU"), "English");
-        assert_eq!(language_display_name("zh-Hant-HK"), "Chinese (Traditional)");
-    }
-}
-
 /// Local-only profile: names, system languages, display names, optional file scan.
 pub fn gather_local_profile(include_scan: bool, scan_roots: Option<&[String]>) -> LocalProfile {
     let username = username();
@@ -316,5 +303,18 @@ pub fn gather_local_profile(include_scan: bool, scan_roots: Option<&[String]>) -
         name_suggestions,
         language_suggestions,
         scan,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::language_display_name;
+
+    #[test]
+    fn maps_cantonese_tag() {
+        assert_eq!(language_display_name("yue-Hant-AU"), "Cantonese");
+        assert_eq!(language_display_name("yue"), "Cantonese");
+        assert_eq!(language_display_name("en-AU"), "English");
+        assert_eq!(language_display_name("zh-Hant-HK"), "Chinese (Traditional)");
     }
 }

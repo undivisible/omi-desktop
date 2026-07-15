@@ -377,7 +377,9 @@ pub fn slugify(s: &str) -> String {
         .collect()
 }
 
-static CACHED_SCAN: std::sync::LazyLock<Mutex<Option<(Vec<String>, ScanSnapshot, SystemTime)>>> =
+type CachedScan = (Vec<String>, ScanSnapshot, SystemTime);
+
+static CACHED_SCAN: std::sync::LazyLock<Mutex<Option<CachedScan>>> =
     std::sync::LazyLock::new(|| Mutex::new(None));
 
 fn walk(

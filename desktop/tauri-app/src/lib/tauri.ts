@@ -495,14 +495,7 @@ export type ChatCompletionRequest = {
 };
 
 export async function chatCompletion(req: ChatCompletionRequest): Promise<{ content: string; model: string }> {
-  return invoke("chat_completion", {
-    threadId: req.threadId,
-    messages: req.messages,
-    model: req.model,
-    apiKey: req.apiKey,
-    endpoint: req.endpoint,
-    stream: req.stream,
-  });
+  return invoke("chat_completion", { input: req });
 }
 
 export async function checkScreenPermission(): Promise<boolean> {

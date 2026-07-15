@@ -10,7 +10,7 @@ pub use briefing::ProactiveBriefing;
 pub(crate) use structs::db_path;
 pub use structs::{
     ChatMessage, ChatThread, Conversation, ConversationSegment, FocusSession, Goal, LiveNote,
-    MeetingBrief, MemoryDb, MemoryEdge, MemoryNode, StoredInsight, Task,
+    MeetingBrief, MemoryDb, MemoryEdge, MemoryNode, StoredInsight, Task, TaskUpdate,
 };
 
 use gbrain::BrainEngine;
