@@ -84,7 +84,7 @@ flowchart LR
   Shared --> Other["other desktop targets: shared commands only"]
 ```
 
-macOS-specific paths must fail clearly or be hidden on unsupported platforms. The notch uses the native macOS window frame and status level so its content can occupy the area adjacent to the hardware notch; other targets retain normal window positioning. User-agent detection may choose layout only; capability decisions belong in Rust.
+macOS-specific paths must fail clearly or be hidden on unsupported platforms. The notch rehosts the Tauri webview in a native `NSPanel` at the floating status level so its content can occupy the area adjacent to the hardware notch; other targets retain normal window positioning. User-agent detection may choose layout only; capability decisions belong in Rust.
 
 ## Verification boundary
 

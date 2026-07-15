@@ -86,6 +86,8 @@ flowchart LR
 
 Platform-specific capabilities are gated in Rust. Unsupported capabilities must be hidden or fail clearly rather than being inferred from frontend user-agent checks.
 
+On macOS, notch mode rehosts the Tauri webview in a native `NSPanel` at the floating status level; it is not a normal window positioned below the menu bar.
+
 ## Scope and verification
 
 Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, tasks, goals, insights, focus sessions with active-session foreground-app tracking, Rewind, capture controls, settings, provider configuration, native BLE workflows, and the macOS notch.
