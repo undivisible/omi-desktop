@@ -71,7 +71,7 @@ flowchart LR
   Briefing["consent-gated morning briefing"] --> Notch["notch and home briefing"]
 ```
 
-`proactive::list` is read-only. It ranks overdue/near-due or high-priority tasks, unread high-confidence insights, and active or next-day calendar events; only the top six are exposed. It does not schedule work, call providers, or execute tools. The existing briefing remains the opt-in scheduled surface.
+`proactive::list` is read-only. It ranks overdue/near-due or high-priority tasks, unread high-confidence insights, and active or next-day calendar events; only the top six are exposed. Home keeps the briefing rail above chat, so it remains visible after a conversation starts. It does not schedule work, call providers, or execute tools.
 
 ## Platform boundary
 

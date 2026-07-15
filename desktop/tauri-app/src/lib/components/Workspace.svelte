@@ -672,6 +672,7 @@
             {:else}
               <!-- Home = chat surface -->
               <div class="home-chat">
+                <ProactiveBriefing {briefing} />
                 <div class="chat-wrap" class:empty={app.chat.length === 0}>
                   <Chat>
                     <div class="empty-home-content">
@@ -679,7 +680,6 @@
                         <div class="greeting">Hi {app.settings.name || "there"}</div>
                         <div class="question">What should Omi work on?</div>
                       </div>
-                      <ProactiveBriefing {briefing} />
                       <div class="cards">
                         {#if app.proactiveEvents.length > 0}<div class="suggestion-heading">Suggested now</div>{/if}
                         {#each cards as c (c.id)}

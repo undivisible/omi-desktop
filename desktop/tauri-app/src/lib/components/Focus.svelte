@@ -2,7 +2,7 @@
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { Button, Input } from "kumo-svelte";
   import { isFocusGuideVisible } from "$lib/focus-guide";
-  import { endFocusSession, getFocusSummary, listFocusSessions, openFocusSession, startFocusSession, type FocusSession, type FocusSummary } from "$lib/tauri";
+  import { endFocusSession, getFocusStats, listFocusSessions, openFocusSession, startFocusSession, type FocusSession } from "$lib/tauri";
   import { onMount } from "svelte";
 
   let sessions = $state<FocusSession[]>([]);
@@ -10,12 +10,14 @@
   let focusName = $state("");
   let active = $state(false);
   let focusId = $state(0);
-  let summary = $state<FocusSummary | null>(null);
+  let stats = $state<[number, number]>([0, 0]);
+  let now = $state(Date.now());
+  let elapsedTimer: number | undefined;
   const showGuide = $derived(isFocusGuideVisible(sessions, loading, active));
 
-  onMount(async () => {
+  async function loadFocus() {
     try {
-      [sessions, summary] = await Promise.all([listFocusSessions(), getFocusSummary()]);
+      [sessions, stats] = await Promise.all([listFocusSessions(), getFocusStats()]);
       const open = openFocusSession(sessions);
       if (open) {
         focusId = open.id;
@@ -24,6 +26,12 @@
       }
     } catch { sessions = []; }
     loading = false;
+  }
+
+  onMount(() => {
+    void loadFocus();
+    elapsedTimer = window.setInterval(() => (now = Date.now()), 1000);
+    return () => { if (elapsedTimer) clearInterval(elapsedTimer); };
   });
 
   async function toggle() {
@@ -31,7 +39,7 @@
       const s = await endFocusSession(focusId);
       sessions = [s, ...sessions.filter(x => x.id !== s.id)];
       active = false;
-      summary = await getFocusSummary();
+      stats = await getFocusStats();
     } else {
       const name = focusName.trim() || `Focus ${new Date().toLocaleTimeString()}`;
       const s = await startFocusSession(name);
@@ -41,10 +49,19 @@
   }
 
   function fmtDate(iso: string) { try { return new Date(iso).toLocaleString(); } catch { return iso; } }
+  function elapsed(startedAt: string) { return Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000 / 60)); }
 </script>
 
 <div class="focus">
-  <p class="intro">Focus records a local work session so you can see what you finished and how long it took.</p>
+  <header>
+    <h1>Focus</h1>
+    <p class="intro">Choose one task, start a local session, and keep an honest record of the time you spend.</p>
+  </header>
+  <div class="status" class:active>
+    <MaterialIcon name={active ? "play_circle" : "pause_circle"} size={16} />
+    {active ? `In progress · ${elapsed(sessions.find((session) => session.id === focusId)?.started_at || new Date(now).toISOString())}m` : "Ready when you are"}
+    <span>{stats[0]} sessions · {Math.round(stats[1])}m total</span>
+  </div>
   {#if showGuide}
     <section class="guide" aria-label="How Focus works">
       <strong>Start with one task</strong>
@@ -59,7 +76,6 @@
       {active ? "Stop focus" : "Start focus"}
     </Button>
   </form>
-  {#if summary}<p class="summary">{summary.total_sessions} assistant focus sessions · {Math.round(summary.total_focus_ms / 60000)}m total</p>{/if}
   <div class="session-list">
     {#each sessions as s (s.id)}
       <div class="session-card">
@@ -72,15 +88,19 @@
   </div>
 </div>
 <style>
-  .focus { display: flex; flex-direction: column; gap: 12px; }
+  .focus { display: flex; flex-direction: column; gap: 12px; max-width: 900px; margin: 0 auto; padding-top: 12px; }
+  header { display: grid; gap: 4px; }
+  h1 { margin: 0; color: var(--text); font-size: 28px; line-height: 1.15; }
   .controls { display: flex; gap: 8px; align-items: center; }
   .controls label { font-size: 12px; color: var(--text-soft); white-space: nowrap; }
   .controls :global(input) { flex: 1; }
   .intro, .guide p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.45; }
   .guide { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-element); }
+  .status { display: flex; align-items: center; gap: 7px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 8px; color: var(--text-soft); font-size: 13px; background: var(--bg-element); }
+  .status.active { color: var(--text); }
+  .status span { margin-left: auto; color: var(--text-muted); font-size: 12px; }
   .session-list { display: flex; flex-direction: column; gap: 4px; }
   .session-card { padding: 8px 12px; background: var(--bg-secondary); border-radius: 8px; }
   .info { display: flex; flex-direction: column; gap: 2px; }
   .meta { font-size: 11px; color: var(--text-muted); }
-  .summary { margin:0; color:var(--text-muted); font-size:11px; }
 </style>
