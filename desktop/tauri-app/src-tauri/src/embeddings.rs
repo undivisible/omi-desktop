@@ -1,0 +1,412 @@
+use std::path::Path;
+
+use rusqlite::{params, Connection};
+use serde::Serialize;
+
+use crate::memory::MemoryDb;
+use crate::scan::workspace_documents;
+
+const DOCUMENT_LIMIT: usize = 200;
+const DOCUMENT_BYTES: usize = 12 * 1024;
+
+#[derive(Clone)]
+pub struct WorkspaceDocument {
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Serialize)]
+pub struct SemanticIndexResult {
+    pub indexed: usize,
+    pub embedded: usize,
+    pub fallback: bool,
+    pub status: String,
+}
+
+#[derive(Serialize)]
+pub struct SemanticSearchHit {
+    pub path: String,
+    pub snippet: String,
+    pub score: f32,
+}
+
+pub async fn index_workspace(
+    memory: &MemoryDb,
+    roots: Option<&[String]>,
+    provider: &str,
+    api_key: Option<&str>,
+    endpoint: Option<&str>,
+    model: Option<&str>,
+) -> Result<SemanticIndexResult, String> {
+    let documents = workspace_documents(roots, DOCUMENT_LIMIT, DOCUMENT_BYTES);
+    let Some(api_key) = api_key.filter(|key| !key.trim().is_empty()) else {
+        let conn = memory.conn()?;
+        replace_documents(&conn, &documents)?;
+        return Ok(SemanticIndexResult {
+            indexed: documents.len(),
+            embedded: 0,
+            fallback: true,
+            status: format!("Indexed {} files locally", documents.len()),
+        });
+    };
+    match embed(
+        provider,
+        api_key,
+        endpoint,
+        model,
+        documents
+            .iter()
+            .map(|document| document.content.clone())
+            .collect(),
+    )
+    .await
+    {
+        Ok(vectors) if vectors.len() == documents.len() => {
+            let conn = memory.conn()?;
+            replace_documents(&conn, &documents)?;
+            save_vectors(&conn, &documents, &vectors)?;
+            Ok(SemanticIndexResult {
+                indexed: documents.len(),
+                embedded: vectors.len(),
+                fallback: false,
+                status: format!("Embedded {} files with {provider}", vectors.len()),
+            })
+        }
+        Ok(_) | Err(_) => {
+            let conn = memory.conn()?;
+            replace_documents(&conn, &documents)?;
+            Ok(SemanticIndexResult {
+                indexed: documents.len(),
+                embedded: 0,
+                fallback: true,
+                status: format!("Indexed {} files locally", documents.len()),
+            })
+        }
+    }
+}
+
+pub async fn search_workspace(
+    memory: &MemoryDb,
+    query: &str,
+    provider: &str,
+    api_key: Option<&str>,
+    endpoint: Option<&str>,
+    model: Option<&str>,
+) -> Result<Vec<SemanticSearchHit>, String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Some(api_key) = api_key.filter(|key| !key.trim().is_empty()) {
+        if let Ok(mut vectors) = embed(provider, api_key, endpoint, model, vec![query.into()]).await
+        {
+            if let Some(vector) = vectors.pop() {
+                let conn = memory.conn()?;
+                let hits = vector_search(&conn, &vector)?;
+                if !hits.is_empty() {
+                    return Ok(hits);
+                }
+            }
+        }
+    }
+    let conn = memory.conn()?;
+    lexical_search(&conn, query)
+}
+
+fn replace_documents(conn: &Connection, documents: &[WorkspaceDocument]) -> Result<(), String> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_files (
+            path TEXT PRIMARY KEY,
+            content TEXT NOT NULL,
+            embedding TEXT,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE VIRTUAL TABLE IF NOT EXISTS workspace_files_fts USING fts5(path, content, tokenize='porter unicode61');
+        DELETE FROM workspace_files;
+        DELETE FROM workspace_files_fts;",
+    )
+    .map_err(|error| error.to_string())?;
+    let mut insert = conn
+        .prepare("INSERT INTO workspace_files (path, content) VALUES (?1, ?2)")
+        .map_err(|error| error.to_string())?;
+    let mut fts = conn
+        .prepare("INSERT INTO workspace_files_fts (path, content) VALUES (?1, ?2)")
+        .map_err(|error| error.to_string())?;
+    for document in documents {
+        insert
+            .execute(params![document.path, document.content])
+            .map_err(|error| error.to_string())?;
+        fts.execute(params![document.path, document.content])
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn save_vectors(
+    conn: &Connection,
+    documents: &[WorkspaceDocument],
+    vectors: &[Vec<f32>],
+) -> Result<(), String> {
+    let mut update = conn
+        .prepare("UPDATE workspace_files SET embedding = ?1, updated_at = datetime('now') WHERE path = ?2")
+        .map_err(|error| error.to_string())?;
+    for (document, vector) in documents.iter().zip(vectors) {
+        update
+            .execute(params![
+                serde_json::to_string(vector).unwrap_or_default(),
+                document.path
+            ])
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn lexical_search(conn: &Connection, query: &str) -> Result<Vec<SemanticSearchHit>, String> {
+    let terms = query
+        .split_whitespace()
+        .filter(|term| term.chars().any(char::is_alphanumeric))
+        .map(|term| format!("\"{}\"", term.replace('"', "")))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut statement = conn
+        .prepare("SELECT path, snippet(workspace_files_fts, 1, '', '', '…', 20), bm25(workspace_files_fts) FROM workspace_files_fts WHERE workspace_files_fts MATCH ?1 ORDER BY bm25(workspace_files_fts) LIMIT 8")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([terms], |row| {
+            Ok(SemanticSearchHit {
+                path: row.get(0)?,
+                snippet: row.get(1)?,
+                score: -row.get::<_, f32>(2)?,
+            })
+        })
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    Ok(rows)
+}
+
+fn vector_search(conn: &Connection, query: &[f32]) -> Result<Vec<SemanticSearchHit>, String> {
+    let mut statement = conn
+        .prepare("SELECT path, content, embedding FROM workspace_files WHERE embedding IS NOT NULL")
+        .map_err(|error| error.to_string())?;
+    let mut hits = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?
+        .filter_map(Result::ok)
+        .filter_map(|(path, content, vector)| {
+            serde_json::from_str::<Vec<f32>>(&vector)
+                .ok()
+                .and_then(|vector| cosine(query, &vector).map(|score| (path, content, score)))
+        })
+        .map(|(path, content, score)| SemanticSearchHit {
+            path,
+            snippet: content.chars().take(280).collect(),
+            score,
+        })
+        .collect::<Vec<_>>();
+    hits.sort_by(|left, right| right.score.total_cmp(&left.score));
+    hits.truncate(8);
+    Ok(hits)
+}
+
+fn cosine(left: &[f32], right: &[f32]) -> Option<f32> {
+    if left.len() != right.len() || left.is_empty() {
+        return None;
+    }
+    let (dot, left_len, right_len) = left
+        .iter()
+        .zip(right)
+        .fold((0.0, 0.0, 0.0), |(dot, left_len, right_len), (a, b)| {
+            (dot + a * b, left_len + a * a, right_len + b * b)
+        });
+    (left_len > 0.0 && right_len > 0.0).then(|| dot / (left_len.sqrt() * right_len.sqrt()))
+}
+
+async fn embed(
+    provider: &str,
+    api_key: &str,
+    endpoint: Option<&str>,
+    model: Option<&str>,
+    texts: Vec<String>,
+) -> Result<Vec<Vec<f32>>, String> {
+    if texts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (url, body, gemini) = embedding_request(provider, endpoint, model, texts)?;
+    let request = reqwest::Client::new()
+        .post(url)
+        .timeout(std::time::Duration::from_secs(30));
+    let response = if gemini {
+        request.header("x-goog-api-key", api_key)
+    } else {
+        request.bearer_auth(api_key)
+    }
+    .json(&body)
+    .send()
+    .await
+    .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("embedding provider returned {}", response.status()));
+    }
+    embedding_vectors(
+        &response
+            .json::<serde_json::Value>()
+            .await
+            .map_err(|error| error.to_string())?,
+        gemini,
+    )
+}
+
+fn embedding_request(
+    provider: &str,
+    endpoint: Option<&str>,
+    model: Option<&str>,
+    texts: Vec<String>,
+) -> Result<(String, serde_json::Value, bool), String> {
+    let gemini = provider == "gemini"
+        || endpoint.is_some_and(|value| value.contains("generativelanguage.googleapis.com"));
+    let model = model
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(if gemini {
+            "gemini-embedding-2-preview"
+        } else {
+            "text-embedding-3-small"
+        });
+    let base = endpoint
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(if gemini {
+            "https://generativelanguage.googleapis.com/v1beta"
+        } else {
+            "https://api.openai.com/v1"
+        });
+    if !(base.starts_with("https://") || base.starts_with("http://")) {
+        return Err("Provider endpoint must start with http:// or https://".into());
+    }
+    if gemini {
+        return Ok((
+            format!(
+                "{}/models/{}:batchEmbedContents",
+                base.trim_end_matches('/'),
+                model.trim_start_matches("models/")
+            ),
+            serde_json::json!({ "requests": texts.into_iter().map(|text| serde_json::json!({ "model": format!("models/{}", model.trim_start_matches("models/")), "content": { "parts": [{ "text": text }] }, "taskType": "RETRIEVAL_DOCUMENT" })).collect::<Vec<_>>() }),
+            true,
+        ));
+    }
+    Ok((
+        format!("{}/embeddings", base.trim_end_matches('/')),
+        serde_json::json!({ "model": model, "input": texts }),
+        false,
+    ))
+}
+
+fn embedding_vectors(value: &serde_json::Value, gemini: bool) -> Result<Vec<Vec<f32>>, String> {
+    let rows = if gemini {
+        value["embeddings"].as_array()
+    } else {
+        value["data"].as_array()
+    }
+    .ok_or_else(|| "embedding response did not include vectors".to_string())?;
+    rows.iter()
+        .map(|row| {
+            let vector = if gemini {
+                row["values"].as_array()
+            } else {
+                row["embedding"].as_array()
+            }
+            .ok_or_else(|| "embedding vector missing values".to_string())?;
+            vector
+                .iter()
+                .map(|value| {
+                    value
+                        .as_f64()
+                        .map(|value| value as f32)
+                        .ok_or_else(|| "embedding vector is invalid".to_string())
+                })
+                .collect()
+        })
+        .collect()
+}
+
+pub fn document_is_indexable(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|extension| extension.to_str()),
+        Some(
+            "md" | "txt"
+                | "rst"
+                | "rs"
+                | "ts"
+                | "tsx"
+                | "js"
+                | "jsx"
+                | "svelte"
+                | "py"
+                | "go"
+                | "java"
+                | "kt"
+                | "swift"
+                | "json"
+                | "toml"
+                | "yaml"
+                | "yml"
+                | "html"
+                | "css"
+                | "scss"
+        )
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        cosine, embedding_request, embedding_vectors, lexical_search, replace_documents,
+        WorkspaceDocument,
+    };
+    use serde_json::json;
+
+    #[test]
+    fn builds_gemini_embedding_requests_from_the_selected_provider() {
+        let (url, body, gemini) =
+            embedding_request("gemini", None, None, vec!["hello".into()]).unwrap();
+        assert!(gemini);
+        assert!(url.ends_with("gemini-embedding-2-preview:batchEmbedContents"));
+        assert_eq!(body["requests"][0]["content"]["parts"][0]["text"], "hello");
+    }
+
+    #[test]
+    fn reads_openai_compatible_embedding_vectors() {
+        assert_eq!(
+            embedding_vectors(&json!({ "data": [{ "embedding": [0.5, 0.25] }] }), false).unwrap(),
+            vec![vec![0.5, 0.25]]
+        );
+    }
+
+    #[test]
+    fn ignores_vectors_with_different_dimensions() {
+        assert_eq!(cosine(&[1.0], &[1.0, 0.0]), None);
+    }
+
+    #[test]
+    fn indexes_and_searches_files_locally_without_vectors() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        replace_documents(
+            &conn,
+            &[WorkspaceDocument {
+                path: "/work/plan.md".into(),
+                content: "Ship the workspace semantic index".into(),
+            }],
+        )
+        .unwrap();
+        let hits = lexical_search(&conn, "semantic index").unwrap();
+        assert_eq!(hits[0].path, "/work/plan.md");
+    }
+}

@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
+use crate::embeddings::{document_is_indexable, WorkspaceDocument};
 use crate::memory::MemoryDb;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -293,6 +294,22 @@ pub fn scan_workspace_depth(max_depth: usize, custom_roots: Option<&[String]>) -
     }
 }
 
+pub fn workspace_documents(
+    custom_roots: Option<&[String]>,
+    limit: usize,
+    max_bytes: usize,
+) -> Vec<WorkspaceDocument> {
+    let home = home_dir();
+    let mut documents = Vec::new();
+    for (_, root) in scan_roots(&home, custom_roots) {
+        collect_documents(&root, 0, 3, limit, max_bytes, &mut documents);
+        if documents.len() >= limit {
+            break;
+        }
+    }
+    documents
+}
+
 /// Persist scan results to gbrain memory graph so they survive restarts.
 pub fn persist_scan(memory: &MemoryDb, snap: &ScanSnapshot) -> Result<(), String> {
     let json = serde_json::to_string(snap).unwrap_or_default();
@@ -445,6 +462,52 @@ fn walk(
 
         if hits.len() > 50_000 {
             return;
+        }
+    }
+}
+
+fn collect_documents(
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    limit: usize,
+    max_bytes: usize,
+    documents: &mut Vec<WorkspaceDocument>,
+) {
+    if depth > max_depth || documents.len() >= limit {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if documents.len() >= limit {
+            return;
+        }
+        let path = entry.path();
+        if path
+            .file_name()
+            .is_some_and(|name| SKIP.contains(&name.to_string_lossy().as_ref()))
+        {
+            continue;
+        }
+        if path.is_dir() {
+            collect_documents(&path, depth + 1, max_depth, limit, max_bytes, documents);
+        } else if document_is_indexable(&path)
+            && path
+                .metadata()
+                .map(|metadata| metadata.len() <= max_bytes as u64)
+                .unwrap_or(false)
+        {
+            if let Ok(content) = fs::read_to_string(&path) {
+                let content = content.trim();
+                if !content.is_empty() {
+                    documents.push(WorkspaceDocument {
+                        path: path.to_string_lossy().into_owned(),
+                        content: content.chars().take(max_bytes).collect(),
+                    });
+                }
+            }
         }
     }
 }

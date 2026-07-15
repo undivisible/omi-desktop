@@ -7,6 +7,7 @@ mod capture;
 mod capture_policy;
 mod cloud_sync;
 mod commands;
+mod embeddings;
 mod export;
 mod firebase_config;
 mod firestore;
@@ -546,6 +547,47 @@ async fn list_provider_models(
             )
         })
         .map_err(|_| "Could not read provider models".into())
+}
+
+#[tauri::command]
+async fn index_workspace_embeddings(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    provider: String,
+    api_key: Option<String>,
+    endpoint: Option<String>,
+    model: Option<String>,
+) -> Result<embeddings::SemanticIndexResult, String> {
+    let roots = configured_scan_roots(&app);
+    embeddings::index_workspace(
+        &state.memory,
+        Some(&roots),
+        &provider,
+        api_key.as_deref(),
+        endpoint.as_deref(),
+        model.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn search_workspace_embeddings(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    provider: String,
+    api_key: Option<String>,
+    endpoint: Option<String>,
+    model: Option<String>,
+) -> Result<Vec<embeddings::SemanticSearchHit>, String> {
+    embeddings::search_workspace(
+        &state.memory,
+        &query,
+        &provider,
+        api_key.as_deref(),
+        endpoint.as_deref(),
+        model.as_deref(),
+    )
+    .await
 }
 #[tauri::command]
 fn set_launch_at_login(app: tauri::AppHandle, enable: bool) -> Result<(), String> {
@@ -3020,6 +3062,8 @@ pub fn run() {
             open_permission_pane,
             verify_api_key,
             list_provider_models,
+            index_workspace_embeddings,
+            search_workspace_embeddings,
             request_permission_prompt,
             get_app_shortcut,
             reveal_app_in_finder,

@@ -59,6 +59,8 @@ flowchart TD
 
 The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. The rendered force simulation is bounded to 120 nodes and excludes edges outside that visible set, so large imported graphs cannot lock the desktop UI. It is not a bidirectional reconciliation system. Focus is local session tracking and records the foreground app only while a session is active, excluding Omi and known sensitive apps; it is not yet a task-linked productivity model or distracted/focused classifier. Automation UI is intentionally absent, while deterministic local task, insight, briefing, and goal helpers remain available through the command layer.
 
+Semantic file indexing is explicit: the selected provider embeds bounded text files from the configured scan roots when it supports the Gemini or OpenAI-compatible embedding route; otherwise the same files remain searchable through local SQLite FTS without a network request.
+
 ## Proactive surfaces
 
 ```mermaid

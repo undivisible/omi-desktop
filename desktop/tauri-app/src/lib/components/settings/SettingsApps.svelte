@@ -55,8 +55,8 @@
     <div class="apps-list">
       {#each visible as entry (entry.id)}
         <div class="app-row">
-          <div class="app-icon"><MaterialIcon name="extension" size={18} /></div>
-          <div class="app-copy"><strong>{entry.name}</strong><span>{entry.description || entry.category}</span></div>
+          <div class="app-icon">{#if entry.image}<img src={entry.image} alt="" />{:else}<MaterialIcon name="extension" size={18} />{/if}</div>
+          <div class="app-copy"><strong>{entry.name}</strong><span>{entry.description || entry.category}</span><small>{entry.group}</small></div>
           <button type="button" class="ghost sm" disabled={changing === entry.id} onclick={() => void toggle(entry)}>{entry.enabled ? "Installed" : "Install"}</button>
         </div>
       {/each}
@@ -71,10 +71,12 @@
   .apps-heading .sub { margin:4px 0 0; }
   .apps-list { display:flex; flex-direction:column; gap:6px; }
   .app-row { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid var(--border-subtle); background:var(--surface); }
-  .app-icon { display:grid; place-items:center; width:32px; height:32px; color:var(--text-soft); background:var(--bg-active); }
+  .app-icon { display:grid; place-items:center; width:32px; height:32px; color:var(--text-soft); background:var(--bg-active); overflow:hidden; }
+  .app-icon img { width:100%; height:100%; object-fit:cover; }
   .app-copy { min-width:0; flex:1; display:flex; flex-direction:column; gap:2px; }
   .app-copy strong { font-size:13px; }
   .app-copy span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-muted); font-size:12px; }
+  .app-copy small { color:var(--text-muted); font-size:11px; }
   .apps-skeleton { display:grid; gap:6px; }
   .apps-skeleton span { height:54px; background:var(--bg-active); animation:pulse 1.2s ease-in-out infinite alternate; }
   @keyframes pulse { to { opacity:.55; } }

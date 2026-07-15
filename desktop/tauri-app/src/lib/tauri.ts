@@ -66,6 +66,8 @@ export type ScanSnapshot = {
   status: string;
 };
 
+export type SemanticIndexResult = { indexed: number; embedded: number; fallback: boolean; status: string };
+
 export type AppShortcut = {
   path: string;
   name: string;
@@ -314,6 +316,10 @@ export async function listProviderModels(provider: string, apiKey?: string, endp
 
 export async function scanFiles(): Promise<ScanSnapshot> {
   return invoke<ScanSnapshot>("scan_files");
+}
+
+export async function indexWorkspaceEmbeddings(provider: string, apiKey?: string, endpoint?: string, model?: string): Promise<SemanticIndexResult> {
+  return invoke<SemanticIndexResult>("index_workspace_embeddings", { provider, apiKey, endpoint, model });
 }
 
 export async function getLastScan(): Promise<ScanSnapshot | null> {

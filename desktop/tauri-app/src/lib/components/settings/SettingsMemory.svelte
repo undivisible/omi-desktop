@@ -3,7 +3,8 @@
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import ViewExport from "$lib/components/ViewExport.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { defaultSettings, getMemoryPath, getScanRoots, listAssistantResults, listAssistants, saveSettings, setScanRoots, upsertAssistant, type AssistantConfig, type AssistantResult } from "$lib/tauri";
+  import { defaultSettings, getMemoryPath, getScanRoots, indexWorkspaceEmbeddings, listAssistantResults, listAssistants, saveSettings, setScanRoots, upsertAssistant, type AssistantConfig, type AssistantResult } from "$lib/tauri";
+  import { chatEndpoint } from "$lib/chat-provider";
 
   function debouncedSave() {
     if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
@@ -31,6 +32,14 @@
       showToast("Scan complete: " + snap.file_count + " files");
     } catch(e) { showToast(e instanceof Error ? e.message : "Scan failed"); }
     finally { app.scanning = false; }
+  }
+  async function indexWorkspace() {
+    const provider = app.settings.provider;
+    const credential = app.providerKeys[provider];
+    try {
+      const result = await indexWorkspaceEmbeddings(provider, credential?.key, chatEndpoint(provider, credential?.endpoint), credential?.model);
+      showToast(result.status);
+    } catch (error) { showToast(error instanceof Error ? error.message : "Indexing failed"); }
   }
 
   let customRoots = $state<string[]>([]);
@@ -82,6 +91,9 @@
                         <div class="setting-row"><span>Edges</span><span class="sub">{app.edges.length}</span></div>
                         <div class="setting-row"><span>Rescan workspace</span>
                           <button type="button" class="ghost sm" onclick={() => void forceScan()}>Scan now</button>
+                        </div>
+                        <div class="setting-row"><span>Semantic file index</span>
+                          <button type="button" class="ghost sm" onclick={() => void indexWorkspace()}>Index files</button>
                         </div>
                         <div class="connect-section-label">Scan roots</div>
                         <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:6px">
