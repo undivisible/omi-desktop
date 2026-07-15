@@ -181,7 +181,9 @@ fn install_notch_panel(notch_window: &tauri::WebviewWindow) -> Result<(), String
                 false,
             );
             panel.setFloatingPanel(true);
+            // Allow text fields to take keyboard focus without fully activating the app.
             panel.setBecomesKeyOnlyIfNeeded(true);
+            panel.setWorksWhenModal(true);
             panel.setMovable(false);
             panel.setHasShadow(false);
             panel.setOpaque(false);
@@ -284,10 +286,8 @@ pub fn enable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
     notch
         .set_ignore_cursor_events(false)
         .map_err(|e| e.to_string())?;
+    // Always re-show after enable — panel can be orderOut'd after disable.
     if NOTCH_PANEL.get().is_some() {
-        // Content lives on the native panel after install; showing the empty
-        // Tauri window is a no-op for visibility and can leave the bar missing
-        // after a disable/re-enable cycle.
         show_notch_panel(&notch)?;
     } else {
         notch.set_always_on_top(true).map_err(|e| e.to_string())?;
@@ -298,6 +298,14 @@ pub fn enable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
         notch.show().map_err(|e| e.to_string())?;
         raise_notch_above_menu_bar(&notch)?;
     }
+    // Second raise after a beat so re-enable isn't lost to focus races.
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        if let Some(notch) = app_handle.get_webview_window("notch") {
+            let _ = show_notch_panel(&notch);
+        }
+    });
     NOTCH_MODE_ENABLED.store(true, Ordering::Relaxed);
     app.emit("notch-mode-changed", true)
         .map_err(|error| error.to_string())?;
