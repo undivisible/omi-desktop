@@ -1,0 +1,54 @@
+name: Mobile
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/tauri-app/**"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "desktop/tauri-app/**"
+      - ".github/workflows/mobile.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - run: bun install --frozen-lockfile
+        working-directory: desktop/tauri-app
+      - run: cargo check
+        working-directory: desktop/tauri-app/src-tauri
+      - run: bun run tauri android build --debug
+        working-directory: desktop/tauri-app
+        continue-on-error: true
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: desktop/tauri-app
+      - run: cargo check
+        working-directory: desktop/tauri-app/src-tauri
+      - run: bun run tauri ios build --debug
+        working-directory: desktop/tauri-app
+        continue-on-error: true
