@@ -9,6 +9,9 @@ import {
   onboardingSaveError,
   desktopOnboardingSteps,
   mobileOnboardingSteps,
+  mobileOnboardingFlow,
+  isDesktopOnlyStep,
+  mobilePermissionsExplanation,
 } from "./onboarding-flow";
 
 test("onboarding requires a name and language before advancing", () => {
@@ -65,4 +68,31 @@ test("desktop onboarding reaches Device step before completion", () => {
 test("onboarding reports a usable persistence error", () => {
   expect(onboardingSaveError(new Error("Settings unavailable"), "Could not save your answer")).toBe("Settings unavailable");
   expect(onboardingSaveError("unknown", "Could not save your answer")).toBe("Could not save your answer");
+});
+
+test("mobile onboarding follows the expected Permissions through Review order", () => {
+  expect(mobileOnboardingFlow().join(",")).toBe(
+    "Permissions,Consent,Name,Languages,Source,AI,Notes,Graph,Goal,Notifications,Review",
+  );
+});
+
+test("mobile onboarding skips desktop-only steps", () => {
+  const mobileLabels = mobileOnboardingSteps.map((step) => step.label);
+  for (const label of mobileLabels) {
+    expect(isDesktopOnlyStep(label)).toBe(false);
+  }
+});
+
+test("desktop-only steps are flagged correctly", () => {
+  expect(isDesktopOnlyStep("Scan")).toBe(true);
+  expect(isDesktopOnlyStep("Floating Bar")).toBe(true);
+  expect(isDesktopOnlyStep("Voice")).toBe(true);
+  expect(isDesktopOnlyStep("Device")).toBe(true);
+  expect(isDesktopOnlyStep("Permissions")).toBe(false);
+  expect(isDesktopOnlyStep("Name")).toBe(false);
+});
+
+test("mobile permissions explanation mentions the microphone", () => {
+  expect(String(mobilePermissionsExplanation).toLowerCase().includes("microphone")).toBe(true);
+  expect(Number(mobilePermissionsExplanation.length) > 20).toBe(true);
 });

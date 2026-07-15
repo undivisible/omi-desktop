@@ -399,11 +399,11 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="screen">
+<div class="screen" class:mobile={app.mobile}>
   {#if canGoBack}
-    <button class="back" onclick={previous}><MaterialIcon name="arrow_back" size={16} />Back</button>
+    <button class="back" class:mobile={app.mobile} onclick={previous}><MaterialIcon name="arrow_back" size={16} />Back</button>
   {/if}
-  <div class="progress">
+  <div class="progress" class:mobile={app.mobile}>
     {#each steps as s, i (s.label)}
       <div class="pip" class:on={app.step === i} class:done={app.step > i}>
         <MaterialIcon name={app.step > i ? "check" : s.icon} size={13} />
@@ -531,5 +531,35 @@
   }
   .pip.done {
     color: var(--success);
+  }
+  .progress.mobile {
+    padding: 12px 12px 0;
+    gap: 6px;
+  }
+  .progress.mobile .pip {
+    padding: 5px 8px;
+    font-size: 11px;
+    gap: 5px;
+  }
+  .progress.mobile .pip .l {
+    max-width: 9ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .back.mobile {
+    top: 10px;
+    left: 12px;
+    padding: 6px 9px;
+  }
+  .screen.mobile .step-pane :global(.px-10) {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .screen.mobile .step-pane :global(.pb-24) {
+    padding-bottom: 88px;
+  }
+  .screen.mobile .step-pane :global(.p-7) {
+    padding: 18px;
   }
 </style>

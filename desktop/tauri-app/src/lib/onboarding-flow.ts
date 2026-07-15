@@ -59,6 +59,19 @@ export const desktopOnboardingSteps = [
   { label: "Device", icon: "bluetooth" },
 ] as const;
 
+export const desktopOnlyStepLabels = ["Scan", "Floating Bar", "Voice", "Voice response", "Voice Profile", "Device"] as const;
+
+export function isDesktopOnlyStep(label: string): boolean {
+  return (desktopOnlyStepLabels as readonly string[]).includes(label);
+}
+
+export function mobileOnboardingFlow(): readonly string[] {
+  return mobileOnboardingSteps.map((step) => step.label);
+}
+
+export const mobilePermissionsExplanation =
+  "Omi needs microphone access to capture speech, transcribe conversations, and power voice features. Grant microphone permission to continue.";
+
 export function onboardingAcquisitionSource(selected: string, other: string): string | undefined {
   if (!onboardingAcquisitionSources.includes(selected as (typeof onboardingAcquisitionSources)[number])) return undefined;
   const source = selected === "Other" ? other.trim() : selected;

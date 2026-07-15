@@ -1,6 +1,7 @@
 <script lang="ts">
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { app, showToast } from "$lib/app.svelte";
+  import { mobilePermissionsExplanation } from "$lib/onboarding-flow";
   import {
     openPermissionPane,
     requestPermissionPrompt,
@@ -88,8 +89,11 @@
   }
 </script>
 
-<div class="flex flex-1 flex-col items-start justify-center gap-4 px-10 pb-24 text-left">
+<div class="flex flex-1 flex-col items-start justify-center gap-4 px-10 pb-24 text-left perm-pane" class:mobile={app.mobile}>
   <div class="max-w-[min(980px,88vw)] text-[clamp(32px,3.2vw,40px)] font-normal leading-snug">Before we start, I need a few permissions for the best experience.</div>
+  {#if app.mobile}
+    <p class="m-0 max-w-[min(980px,88vw)] text-sm text-[var(--text-muted)] mobile-perm-explainer">{mobilePermissionsExplanation}</p>
+  {/if}
   <div class="flex flex-col items-start gap-3">
     {#each activePermLines as line (line.key)}
       {@const done = (app.settings.permissions as Record<string, boolean>)[line.key]}
@@ -113,6 +117,21 @@
     {/each}
   </div>
 </div>
-<div class="absolute right-9 bottom-8 z-5 flex gap-2.5 items-center">
+<div class="absolute right-9 bottom-8 z-5 flex gap-2.5 items-center skip-bar" class:mobile={app.mobile}>
   <button class="inline-flex items-center gap-2 rounded-full px-[18px] py-3 text-sm font-semibold cursor-pointer border border-[var(--border-subtle)] bg-[var(--bg-element)] text-[var(--text-soft)] hover:-translate-y-0.5 transition-[transform] duration-150" onclick={next}>Skip <MaterialIcon name="arrow_forward" size={16} /></button>
 </div>
+
+<style>
+  .perm-pane.mobile {
+    padding-left: 20px;
+    padding-right: 20px;
+    padding-bottom: 88px;
+  }
+  .mobile-perm-explainer {
+    line-height: 1.5;
+  }
+  .skip-bar.mobile {
+    right: 16px;
+    bottom: 16px;
+  }
+</style>
