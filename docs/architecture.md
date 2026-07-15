@@ -56,6 +56,25 @@ flowchart TD
 
 The local graph is authoritative for the desktop UI. A cloud graph request is only used to enrich an initial bootstrap graph when an authenticated user has no meaningful local graph; it is not synchronization or source-of-truth replacement.
 
+## File embeddings
+
+```mermaid
+flowchart LR
+  Scan["Workspace scan"] --> Resolver["Embedding provider resolver"]
+  Resolver -->|"Gemini or OpenAI key"| Cloud["Provider embedding API"]
+  Resolver -->|"Custom endpoint plus embedding model"| Cloud
+  Resolver -->|"Otherwise"| Local["FastEmbed local model"]
+  Cloud --> Index["Atomic SQLite index write"]
+  Local --> Index
+  Index --> Profile["Profile and vector dimension"]
+  Query --> Resolver
+  Resolver --> QueryVector["Query embedding"]
+  Profile -->|"matching profile"| Search["Vector search"]
+  Profile -->|"different profile"| Lexical["FTS fallback"]
+```
+
+The provider resolver never sends a chat model to an embedding endpoint. Gemini and OpenAI use their embedding defaults, a custom OpenAI-compatible endpoint must explicitly name its embedding model, and every other configured provider uses local FastEmbed. Workspace documents, FTS rows, vectors, and their profile are replaced in one SQLite transaction. A query can only compare vectors from the same profile; a changed provider or dimension falls back to local or lexical search until the workspace is indexed again.
+
 ## Platform boundary
 
 ```mermaid
