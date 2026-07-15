@@ -1995,6 +1995,30 @@ fn get_focus_stats(state: tauri::State<'_, AppState>) -> (i64, f64) {
     state.memory.get_focus_stats().unwrap_or((0, 0.0))
 }
 
+#[derive(serde::Serialize)]
+struct FocusActivity {
+    name: String,
+    window_title: Option<String>,
+}
+
+#[tauri::command]
+fn poll_focus_activity(
+    state: tauri::State<'_, AppState>,
+    id: i64,
+) -> Result<Option<FocusActivity>, String> {
+    let Some(app) = rewind_scheduler::frontmost_app() else {
+        return Ok(None);
+    };
+    if rewind_scheduler::is_default_excluded(&app) {
+        return Ok(None);
+    }
+    state.memory.record_focus_activity(id, &app.name)?;
+    Ok(Some(FocusActivity {
+        name: app.name,
+        window_title: app.window_title,
+    }))
+}
+
 // --- Insights ---
 #[tauri::command]
 fn list_insights(
@@ -3023,6 +3047,7 @@ pub fn run() {
             start_focus_session,
             end_focus_session,
             get_focus_stats,
+            poll_focus_activity,
             list_insights,
             generate_insight,
             dismiss_insight,

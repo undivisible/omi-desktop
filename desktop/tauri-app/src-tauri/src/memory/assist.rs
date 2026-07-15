@@ -80,6 +80,33 @@ impl MemoryDb {
         Ok(session)
     }
 
+    pub fn record_focus_activity(&self, id: i64, app: &str) -> Result<(), String> {
+        let app = app.trim();
+        if app.is_empty() {
+            return Ok(());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let app_json: String = conn
+            .query_row(
+                "SELECT app_tracked FROM focus_sessions WHERE id = ?1 AND ended_at IS NULL",
+                [id],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let mut apps: Vec<String> = serde_json::from_str(&app_json).unwrap_or_default();
+        if apps.iter().any(|tracked| tracked.eq_ignore_ascii_case(app)) {
+            return Ok(());
+        }
+        apps.push(app.to_string());
+        let app_json = serde_json::to_string(&apps).map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE focus_sessions SET app_tracked = ?1 WHERE id = ?2",
+            params![app_json, id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn get_focus_stats(&self) -> Result<(i64, f64), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let total: i64 = conn

@@ -57,7 +57,7 @@ flowchart TD
   Auth -- no --> UI
 ```
 
-The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. The rendered force simulation is bounded to 120 nodes and excludes edges outside that visible set, so large imported graphs cannot lock the desktop UI. It is not a bidirectional reconciliation system. Focus is local session tracking; it is not yet a task-linked productivity model. Automation UI is intentionally absent, while deterministic local task, insight, briefing, and goal helpers remain available through the command layer.
+The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. The rendered force simulation is bounded to 120 nodes and excludes edges outside that visible set, so large imported graphs cannot lock the desktop UI. It is not a bidirectional reconciliation system. Focus is local session tracking and records the foreground app only while a session is active, excluding Omi and known sensitive apps; it is not yet a task-linked productivity model or distracted/focused classifier. Automation UI is intentionally absent, while deterministic local task, insight, briefing, and goal helpers remain available through the command layer.
 
 ## Proactive surfaces
 

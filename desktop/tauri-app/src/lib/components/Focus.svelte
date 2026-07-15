@@ -2,7 +2,7 @@
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { Button, Input } from "kumo-svelte";
   import { isFocusGuideVisible } from "$lib/focus-guide";
-  import { endFocusSession, getFocusStats, listFocusSessions, openFocusSession, startFocusSession, type FocusSession } from "$lib/tauri";
+  import { endFocusSession, getFocusStats, listFocusSessions, openFocusSession, pollFocusActivity, startFocusSession, type FocusActivity, type FocusSession } from "$lib/tauri";
   import { onMount } from "svelte";
 
   let sessions = $state<FocusSession[]>([]);
@@ -13,6 +13,8 @@
   let stats = $state<[number, number]>([0, 0]);
   let now = $state(Date.now());
   let elapsedTimer: number | undefined;
+  let activityTimer: number | undefined;
+  let activity = $state<FocusActivity | null>(null);
   const showGuide = $derived(isFocusGuideVisible(sessions, loading, active));
 
   async function loadFocus() {
@@ -23,6 +25,7 @@
         focusId = open.id;
         focusName = open.name;
         active = true;
+        startActivityTracking();
       }
     } catch { sessions = []; }
     loading = false;
@@ -31,20 +34,42 @@
   onMount(() => {
     void loadFocus();
     elapsedTimer = window.setInterval(() => (now = Date.now()), 1000);
-    return () => { if (elapsedTimer) clearInterval(elapsedTimer); };
+    return () => {
+      if (elapsedTimer) clearInterval(elapsedTimer);
+      stopActivityTracking();
+    };
   });
+
+  async function refreshActivity() {
+    if (!active || !focusId) return;
+    try { activity = await pollFocusActivity(focusId); } catch { activity = null; }
+  }
+
+  function startActivityTracking() {
+    stopActivityTracking();
+    void refreshActivity();
+    activityTimer = window.setInterval(() => void refreshActivity(), 5_000);
+  }
+
+  function stopActivityTracking() {
+    if (activityTimer) clearInterval(activityTimer);
+    activityTimer = undefined;
+  }
 
   async function toggle() {
     if (active) {
       const s = await endFocusSession(focusId);
       sessions = [s, ...sessions.filter(x => x.id !== s.id)];
       active = false;
+      activity = null;
+      stopActivityTracking();
       stats = await getFocusStats();
     } else {
       const name = focusName.trim() || `Focus ${new Date().toLocaleTimeString()}`;
       const s = await startFocusSession(name);
       focusId = s.id;
       active = true;
+      startActivityTracking();
     }
   }
 
@@ -62,6 +87,9 @@
     {active ? `In progress · ${elapsed(sessions.find((session) => session.id === focusId)?.started_at || new Date(now).toISOString())}m` : "Ready when you are"}
     <span>{stats[0]} sessions · {Math.round(stats[1])}m total</span>
   </div>
+  {#if active && activity}
+    <p class="activity">Tracking {activity.name}{#if activity.window_title} · {activity.window_title}{/if}</p>
+  {/if}
   {#if showGuide}
     <section class="guide" aria-label="How Focus works">
       <strong>Start with one task</strong>
@@ -99,6 +127,7 @@
   .status { display: flex; align-items: center; gap: 7px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 8px; color: var(--text-soft); font-size: 13px; background: var(--bg-element); }
   .status.active { color: var(--text); }
   .status span { margin-left: auto; color: var(--text-muted); font-size: 12px; }
+  .activity { margin: -4px 0 0; color: var(--text-muted); font-size: 12px; }
   .session-list { display: flex; flex-direction: column; gap: 4px; }
   .session-card { padding: 8px 12px; background: var(--bg-secondary); border-radius: 8px; }
   .info { display: flex; flex-direction: column; gap: 2px; }

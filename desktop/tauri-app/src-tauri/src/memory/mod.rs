@@ -124,6 +124,21 @@ mod tests {
     }
 
     #[test]
+    fn focus_activity_is_unique_and_only_recorded_for_an_open_session() {
+        let dir = TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        let session = db.start_focus_session("Write tests", &[]).unwrap();
+
+        db.record_focus_activity(session.id, "Cursor").unwrap();
+        db.record_focus_activity(session.id, "cursor").unwrap();
+        let open = db.list_focus_sessions(1).unwrap().remove(0);
+        assert_eq!(open.app_tracked, vec!["Cursor"]);
+
+        db.end_focus_session(session.id).unwrap();
+        assert!(db.record_focus_activity(session.id, "Safari").is_err());
+    }
+
+    #[test]
     fn generated_insights_keep_analysis_details() {
         let dir = TempDir::new().unwrap();
         let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();

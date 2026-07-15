@@ -69,6 +69,6 @@ Platform-specific capabilities are gated in Rust. Unsupported capabilities must 
 
 ## Scope and verification
 
-Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, tasks, goals, insights, focus sessions, Rewind, capture controls, settings, provider configuration, native BLE workflows, and the macOS notch.
+Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, tasks, goals, insights, focus sessions with active-session foreground-app tracking, Rewind, capture controls, settings, provider configuration, native BLE workflows, and the macOS notch.
 
 Run `bun run check`, `bun run check:contracts`, `bun test`, and `bun run build` in `desktop/tauri-app`, then `cargo check` and `cargo test` in `desktop/tauri-app/src-tauri`. Those checks prove the local build and contracts; they do not prove hardware, production permissions, release signing, or provider credentials.

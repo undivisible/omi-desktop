@@ -91,10 +91,10 @@ fn excluded_apps(settings: &Settings) -> Vec<String> {
         .collect()
 }
 
-struct FrontmostApp {
-    name: String,
-    bundle_id: String,
-    window_title: Option<String>,
+pub(crate) struct FrontmostApp {
+    pub(crate) name: String,
+    pub(crate) bundle_id: String,
+    pub(crate) window_title: Option<String>,
 }
 
 fn parse_frontmost_app(output: &str) -> Option<FrontmostApp> {
@@ -112,7 +112,8 @@ fn parse_frontmost_app(output: &str) -> Option<FrontmostApp> {
     })
 }
 
-fn frontmost_app() -> Option<FrontmostApp> {
+#[cfg(target_os = "macos")]
+pub(crate) fn frontmost_app() -> Option<FrontmostApp> {
     let script = "tell application \"System Events\"\nset frontmostProcess to first application process whose frontmost is true\nset appName to name of frontmostProcess as text\nset bundleIdentifier to bundle identifier of frontmostProcess as text\ntry\nset title to name of front window of frontmostProcess as text\non error\nset title to \"\"\nend try\nreturn appName & linefeed & bundleIdentifier & linefeed & title\nend tell";
     let output = std::process::Command::new("/usr/bin/osascript")
         .args(["-e", script])
@@ -124,10 +125,22 @@ fn frontmost_app() -> Option<FrontmostApp> {
     parse_frontmost_app(&String::from_utf8(output.stdout).ok()?)
 }
 
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn frontmost_app() -> Option<FrontmostApp> {
+    None
+}
+
 fn is_excluded(exclusions: &[String], app: &FrontmostApp) -> bool {
     exclusions.iter().any(|excluded| {
         excluded == &app.name.to_ascii_lowercase()
             || excluded == &app.bundle_id.to_ascii_lowercase()
+    })
+}
+
+pub(crate) fn is_default_excluded(app: &FrontmostApp) -> bool {
+    DEFAULT_EXCLUDED_APPS.iter().any(|excluded| {
+        *excluded == app.name.to_ascii_lowercase()
+            || *excluded == app.bundle_id.to_ascii_lowercase()
     })
 }
 
@@ -186,8 +199,8 @@ pub fn start(settings_path: PathBuf) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        capture_interval, decide, excluded_apps, is_excluded, parse_frontmost_app,
-        ScheduleDecision, Settings,
+        capture_interval, decide, excluded_apps, is_default_excluded, is_excluded,
+        parse_frontmost_app, ScheduleDecision, Settings,
     };
     use std::time::Duration;
 
@@ -270,6 +283,9 @@ mod tests {
         let exclusions = excluded_apps(&Settings::default());
         assert!(is_excluded(
             &exclusions,
+            &parse_frontmost_app("1Password\ncom.agilebits.onepassword7\n\n").unwrap()
+        ));
+        assert!(is_default_excluded(
             &parse_frontmost_app("1Password\ncom.agilebits.onepassword7\n\n").unwrap()
         ));
         assert!(is_excluded(

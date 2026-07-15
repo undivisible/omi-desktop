@@ -698,6 +698,11 @@ export type FocusSession = {
   note: string;
 };
 
+export type FocusActivity = {
+  name: string;
+  window_title: string | null;
+};
+
 export function openFocusSession(sessions: FocusSession[]): FocusSession | undefined {
   return sessions.find((session) => session.ended_at === null);
 }
@@ -713,6 +718,9 @@ export async function endFocusSession(id: number): Promise<FocusSession> {
 }
 export async function getFocusStats(): Promise<[number, number]> {
   return invoke<[number, number]>("get_focus_stats");
+}
+export async function pollFocusActivity(id: number): Promise<FocusActivity | null> {
+  return invoke<FocusActivity | null>("poll_focus_activity", { id });
 }
 
 // --- Insights ---
