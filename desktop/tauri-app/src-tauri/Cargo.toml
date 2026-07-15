@@ -50,7 +50,9 @@ rs_ai_core = { git = "https://github.com/undivisible/rs_ai", rev = "1b0afb0", pa
 fastembed = { version = "5.17.3", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSPanel", "NSScreen", "NSView", "NSWindow"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSGeometry", "objc2-core-foundation"] }
 apple-vision = { version = "0.16.7", default-features = false, features = ["recognize_text"] }
 corti-coreaudio = "=0.5.1"
 rs_ai_local = { git = "https://github.com/undivisible/rs_ai", rev = "1b0afb0", features = ["foundationmodels"] }

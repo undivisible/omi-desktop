@@ -1645,10 +1645,7 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
                 }
             }
             "notch" => {
-                if app
-                    .get_webview_window("notch")
-                    .is_some_and(|window| window.is_visible().unwrap_or(false))
-                {
+                if notch_mode_enabled() {
                     let _ = disable_notch_mode(app.clone());
                 } else {
                     let _ = enable_notch_mode(app.clone());

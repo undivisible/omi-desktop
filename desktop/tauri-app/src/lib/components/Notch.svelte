@@ -213,6 +213,7 @@
   <div class="notch-body">
     {#if !expanded}
       <div class="closed">
+        <MaterialIcon name="auto_awesome" size={16} />
         <span class="dot" class:on={app.listening}></span>
         <span class="brand">Omi</span>
         {#if app.listening}<span class="live">live</span>{/if}
@@ -220,8 +221,8 @@
     {:else}
       <div class="open" class:composing>
         <div class="open-head">
-          <span class="dot" class:on={app.listening}></span>
-          <span class="brand">Omi</span>
+          <div class="open-left"><MaterialIcon name="auto_awesome" size={16} /><span class="dot" class:on={app.listening}></span><span class="brand">Omi</span></div>
+          <div class="cutout" aria-hidden="true"></div>
           {#if !composing}
             <div class="actions">
               <button type="button" class="action-btn" onclick={() => void openMain()} title="Open app">
@@ -317,7 +318,7 @@
     flex: 1;
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 8px;
     padding: 0 16px;
   }
@@ -354,12 +355,23 @@
     -webkit-app-region: no-drag;
   }
   .open-head {
+    display: grid;
+    grid-template-columns: 1fr 180px 1fr;
+    align-items: center;
+    min-height: 32px;
+  }
+  .open-left {
     display: flex;
     align-items: center;
     gap: 8px;
   }
+  .cutout {
+    align-self: stretch;
+    border-radius: 0 0 14px 14px;
+    background: #000;
+  }
   .actions {
-    margin-left: auto;
+    justify-self: end;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -440,6 +452,10 @@
   .open.composing .open-head {
     height: 32px;
     padding: 0 16px;
+  }
+  .open.composing .cutout,
+  .open.composing .actions {
+    display: none;
   }
   .open.composing .composer {
     flex: 1;
