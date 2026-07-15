@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app, setThreadMessages, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { Button, Textarea } from "kumo-svelte";
+  import { Button, Select, Textarea } from "kumo-svelte";
   import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, listProviderModels, loadChatDraft, saveChatDraft, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import { chatEndpoint, chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
@@ -266,12 +266,17 @@
           <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
         </Button>
         {#if recording}<span class="recording-duration">{formatRecordingDuration(recordingSeconds)}</span>{/if}
-        <select class="model-select" value={activeModel} onchange={(e) => { app.settings.chatModel = (e.target as HTMLSelectElement).value; }} aria-label="Chat model" disabled={!availableModels.length || modelsLoading}>
-          {#if !availableModels.length}<option value="">{modelsLoading ? "Loading models…" : "Connect a provider"}</option>{/if}
-          {#each availableModels as m (m)}
-            <option value={m} selected={activeModel === m}>{m}</option>
-          {/each}
-        </select>
+        <Select
+          size="sm"
+          class="model-select"
+          value={activeModel}
+          options={availableModels.map((value) => ({ value, label: value }))}
+          placeholder={modelsLoading ? "Loading models…" : "Connect a provider"}
+          loading={modelsLoading}
+          disabled={!availableModels.length}
+          onValueChange={(model) => { app.settings.chatModel = String(model); }}
+          aria-label="Chat model"
+        />
         <span class="hint">{app.busy ? "…" : "↵ send · ⇧↵ newline"}</span>
       </div>
       {#if liveTranscript}<div class="live-transcript">{liveTranscript}</div>{/if}
@@ -385,7 +390,7 @@
     font-size: 11px;
     font-variant-numeric: tabular-nums;
   }
-  .model-select {
+  :global(.model-select) {
     height: 24px;
     max-width: 210px;
     background: transparent;
@@ -394,7 +399,7 @@
     font: 11px var(--font);
     outline: none;
   }
-  .model-select:hover { color: var(--text); }
+  :global(.model-select):hover { color: var(--text); }
   .send {
     display: grid;
     width: 28px;
