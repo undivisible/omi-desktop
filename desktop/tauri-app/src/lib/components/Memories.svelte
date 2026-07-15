@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import MemoryGraph from "$lib/components/MemoryGraph.svelte";
   import { searchMemories, type MemoryNode, type MemorySearchHit } from "$lib/tauri";
 
   type MemoryMessage =
@@ -102,7 +103,7 @@
 <div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col">
   <div class="min-h-0 flex-1 overflow-auto px-1 pb-4 pt-2">
     {#if !messages.length}
-      <div class="mx-auto flex min-h-[48vh] max-w-[480px] flex-col items-center justify-center gap-3 text-center">
+      <div class="mx-auto flex min-h-[48vh] max-w-[760px] flex-col items-center justify-center gap-3 text-center">
         <div class="grid h-12 w-12 place-items-center rounded-[14px] bg-[#2a3440] text-[#b7dbff]">
           <MaterialIcon name="psychology" size={22} />
         </div>
@@ -110,6 +111,9 @@
         <p class="m-0 text-[14px] leading-relaxed text-[var(--text-muted)]">
           Search people, companies, projects, and notes. Results show up as chat bubbles with pastel type chips.
         </p>
+        <div class="mt-4 h-[42vh] w-full overflow-hidden rounded-[14px] border border-[var(--border-subtle)] bg-black/20">
+          <MemoryGraph nodes={app.nodes} edges={app.edges} />
+        </div>
       </div>
     {:else}
       <div class="flex flex-col gap-3">
