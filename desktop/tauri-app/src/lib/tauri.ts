@@ -3,8 +3,6 @@ import { normalizeKnowledgeGraph, renderedKnowledgeGraph, shouldFetchCloudGraph 
 import { isMobileUserAgent, microphonePermissionGranted, requestMicrophonePermission } from "./runtime";
 import { mobileCaptureActive, mobileCaptureLevel, startMobileCapture, stopMobileCapture } from "./mobile-audio";
 
-export * from "./tauri-rewind";
-
 export type ChatMessage = {
   sender: string;
   text: string;

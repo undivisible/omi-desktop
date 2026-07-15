@@ -67,6 +67,32 @@ use tauri::Manager;
 pub(crate) const TAURI_AUTH_SERVICE: &str = "com.omi.desktop-tauri.auth";
 pub(crate) const TAURI_PROVIDER_SERVICE: &str = "com.omi.desktop-tauri.provider";
 
+const PROVIDER_IDS: &[&str] = &[
+    "openai",
+    "anthropic",
+    "gemini",
+    "grok",
+    "deepseek",
+    "mistral",
+    "groq",
+    "openrouter",
+    "together",
+    "fireworks",
+    "perplexity",
+    "deepgram",
+    "ollama",
+    "cerebras",
+    "sambanova",
+    "cohere",
+    "azure-openai",
+    "custom",
+];
+
+enum ProviderKeyAction<'a> {
+    Set(&'a str),
+    Delete,
+}
+
 pub(crate) fn tauri_data_dir() -> std::path::PathBuf {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -249,32 +275,12 @@ fn get_settings(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Str
         serde_json::from_str(&raw).unwrap_or_default()
     };
     // Restore provider keys from Keychain
-    let provider_ids = [
-        "openai",
-        "anthropic",
-        "gemini",
-        "grok",
-        "deepseek",
-        "mistral",
-        "groq",
-        "openrouter",
-        "together",
-        "fireworks",
-        "perplexity",
-        "deepgram",
-        "ollama",
-        "cerebras",
-        "sambanova",
-        "cohere",
-        "azure-openai",
-        "custom",
-    ];
     let mut keys = json
         .get("providerKeys")
         .and_then(|value| value.as_object())
         .cloned()
         .unwrap_or_default();
-    for p in &provider_ids {
+    for p in PROVIDER_IDS {
         if let Ok(Some(val)) = keychain::get(TAURI_PROVIDER_SERVICE, p) {
             let entry = keys
                 .entry(p.to_string())
@@ -319,17 +325,10 @@ fn save_settings(app: tauri::AppHandle, settings: String) -> Result<(), String> 
     // Extract provider keys and store in Keychain
     let mut json: serde_json::Value =
         serde_json::from_str(&settings).map_err(|e| format!("save parse: {e}"))?;
-    if let Some(keys) = json.get("providerKeys").and_then(|v| v.as_object()) {
-        for (provider, key_val) in keys {
-            if let Some(key_str) = key_val
-                .get("key")
-                .and_then(|value| value.as_str())
-                .or_else(|| key_val.as_str())
-            {
-                if !key_str.is_empty() {
-                    let _ = keychain::set(TAURI_PROVIDER_SERVICE, provider, key_str);
-                }
-            }
+    for provider in PROVIDER_IDS {
+        match provider_key_action(&json, provider) {
+            ProviderKeyAction::Set(key) => keychain::set(TAURI_PROVIDER_SERVICE, provider, key)?,
+            ProviderKeyAction::Delete => keychain::delete(TAURI_PROVIDER_SERVICE, provider)?,
         }
     }
     // Also store other sensitive values from settings via keychain
@@ -360,6 +359,50 @@ fn save_settings(app: tauri::AppHandle, settings: String) -> Result<(), String> 
     let settings_path = config_dir.join("settings.json");
     fs::write(settings_path, clean).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+fn provider_key_action<'a>(
+    settings: &'a serde_json::Value,
+    provider: &str,
+) -> ProviderKeyAction<'a> {
+    settings
+        .get("providerKeys")
+        .and_then(|keys| keys.get(provider))
+        .and_then(|value| {
+            value
+                .get("key")
+                .and_then(serde_json::Value::as_str)
+                .or_else(|| value.as_str())
+        })
+        .filter(|key| !key.is_empty())
+        .map_or(ProviderKeyAction::Delete, ProviderKeyAction::Set)
+}
+
+#[cfg(test)]
+mod provider_key_tests {
+    use super::{provider_key_action, ProviderKeyAction};
+
+    #[test]
+    fn deletes_a_cleared_provider_key() {
+        let settings = serde_json::json!({"providerKeys": {"grok": {"key": ""}}});
+        assert!(matches!(
+            provider_key_action(&settings, "grok"),
+            ProviderKeyAction::Delete
+        ));
+        assert!(matches!(
+            provider_key_action(&settings, "openai"),
+            ProviderKeyAction::Delete
+        ));
+    }
+
+    #[test]
+    fn saves_a_present_provider_key() {
+        let settings = serde_json::json!({"providerKeys": {"grok": {"key": "key"}}});
+        assert!(matches!(
+            provider_key_action(&settings, "grok"),
+            ProviderKeyAction::Set("key")
+        ));
+    }
 }
 
 fn ai_consent_granted(app: &tauri::AppHandle) -> bool {
