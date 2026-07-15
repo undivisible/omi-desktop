@@ -4,7 +4,7 @@
   import ViewExport from "$lib/components/ViewExport.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { defaultSettings, getMemoryPath, getScanRoots, indexWorkspaceEmbeddings, listAssistantResults, listAssistants, saveSettings, setScanRoots, upsertAssistant, type AssistantConfig, type AssistantResult } from "$lib/tauri";
-  import { chatEndpoint } from "$lib/chat-provider";
+  import { embeddingProviderConfig } from "$lib/embedding-provider";
 
   function debouncedSave() {
     if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
@@ -34,10 +34,9 @@
     finally { app.scanning = false; }
   }
   async function indexWorkspace() {
-    const provider = app.settings.provider;
-    const credential = app.providerKeys[provider];
+    const embedding = embeddingProviderConfig(app.settings, app.providerKeys);
     try {
-      const result = await indexWorkspaceEmbeddings(provider, credential?.key, chatEndpoint(provider, credential?.endpoint), credential?.model);
+      const result = await indexWorkspaceEmbeddings(embedding.provider, embedding.apiKey, embedding.endpoint, embedding.model);
       showToast(result.status);
     } catch (error) { showToast(error instanceof Error ? error.message : "Indexing failed"); }
   }

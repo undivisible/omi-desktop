@@ -21,7 +21,7 @@
   import OnboardingStepVoiceShortcut from "./onboarding/OnboardingStepVoiceShortcut.svelte";
   import OnboardingStepVoiceResponse from "./onboarding/OnboardingStepVoiceResponse.svelte";
   import { canAdvanceOnboarding, canGoBackOnboarding, desktopOnboardingSteps, mobileOnboardingSteps, onboardingDisplayName } from "$lib/onboarding-flow";
-  import { chatEndpoint } from "$lib/chat-provider";
+  import { embeddingProviderConfig } from "$lib/embedding-provider";
   import type { MemoryEdge, MemoryNode } from "$lib/tauri";
 
   import {
@@ -365,13 +365,12 @@
       app.scan = snap;
       app.settings.scan = snap;
       showToast(`${snap.file_count} files mapped`);
-      const provider = app.settings.provider;
-      const credential = app.providerKeys[provider];
+      const embedding = embeddingProviderConfig(app.settings, app.providerKeys);
       const result = await indexWorkspaceEmbeddings(
-        provider,
-        credential?.key || app.settings.apiKey,
-        chatEndpoint(provider, credential?.endpoint || app.settings.endpoint),
-        provider === "custom" ? credential?.model : undefined,
+        embedding.provider,
+        embedding.apiKey,
+        embedding.endpoint,
+        embedding.model,
       );
       showToast(result.status);
     } catch (err) {

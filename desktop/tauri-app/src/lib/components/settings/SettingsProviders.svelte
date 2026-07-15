@@ -146,6 +146,7 @@
                         <div class="setting-row"><span>Endpoint</span><Input size="sm" style="width:240px" placeholder="https://api.example.com/v1" value={app.providerKeys.custom?.endpoint || ""} onValueChange={(endpoint) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), endpoint } }; }} /></div>
                         <div class="setting-row"><span>API key</span><Input type="password" size="sm" style="width:240px" value={app.providerKeys.custom?.key || ""} onValueChange={(key) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || {}), key } }; }} /></div>
                         <div class="setting-row"><span>Model</span><Input size="sm" style="width:240px" placeholder="Optional fallback model" value={app.providerKeys.custom?.model || ""} onValueChange={(model) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), model } }; }} /><Button type="button" size="sm" variant="secondary" onclick={() => void saveProvider("custom")}>Save</Button></div>
+                        <div class="setting-row"><span>Embedding model</span><Input size="sm" style="width:240px" placeholder="Used only for file search" value={app.providerKeys.custom?.embeddingModel || ""} onValueChange={(embeddingModel) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), embeddingModel } }; }} /></div>
 </div>
 
 <style>

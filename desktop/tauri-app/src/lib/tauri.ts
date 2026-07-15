@@ -83,7 +83,7 @@ export type Settings = {
   oauth: Record<string, OAuthStatus>;
   permissions: PermissionStatus;
   scan?: ScanSnapshot | null;
-  providerKeys?: Record<string, { key: string; endpoint?: string; model?: string }>;
+  providerKeys?: Record<string, { key: string; endpoint?: string; model?: string; embeddingModel?: string }>;
   excludedApps?: string[];
   transcriptionLanguage?: string;
   transcriptionAutoDetect?: boolean;

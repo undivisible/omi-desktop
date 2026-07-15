@@ -1,6 +1,6 @@
 import type { Settings } from "./tauri";
 
-export type ProviderCredential = { key: string; endpoint?: string; model?: string };
+export type ProviderCredential = { key: string; endpoint?: string; model?: string; embeddingModel?: string };
 
 const CHAT_PROVIDERS = new Set([
   "openai", "gemini", "grok", "deepseek", "mistral", "groq", "openrouter", "together", "fireworks",
