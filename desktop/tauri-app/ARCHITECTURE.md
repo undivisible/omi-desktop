@@ -88,4 +88,4 @@ macOS-specific paths must fail clearly or be hidden on unsupported platforms. Th
 
 ## Verification boundary
 
-The local commands `bun run check`, `bun run check:contracts`, `bun test`, `bun run build`, `cargo check`, and `cargo test` prove the implemented desktop surfaces. They do not prove physical BLE protocol parity, production permissions, release packaging, or provider credentials. Track those separately in `COMPARISON.md`.
+The local commands `bun run check`, `bun run check:contracts`, `bun test`, `bun run build`, `cargo check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` prove the implemented desktop surfaces. They do not prove physical BLE protocol parity, production permissions, release packaging, or provider credentials. Track those separately in `COMPARISON.md`.
