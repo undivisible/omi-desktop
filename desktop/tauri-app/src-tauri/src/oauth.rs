@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
@@ -68,6 +68,21 @@ fn token_path() -> PathBuf {
     omi_dir().join("oauth_tokens.json")
 }
 
+fn legacy_token_path() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".omi/oauth_tokens.json")
+}
+
+fn load_usable_grok_token(path: &Path, now: u64) -> Option<OAuthTokens> {
+    let mut tokens =
+        serde_json::from_str::<HashMap<String, OAuthTokens>>(&fs::read_to_string(path).ok()?)
+            .ok()?;
+    let token = tokens.remove("grok")?;
+    (token.expires_at > now || !token.refresh_token.is_empty()).then_some(token)
+}
+
 impl Default for OAuthHub {
     fn default() -> Self {
         let hub = Self {
@@ -79,6 +94,13 @@ impl Default for OAuthHub {
             last_error: Mutex::new(HashMap::new()),
         };
         hub.load_tokens_from_disk();
+        if get_tokens(&hub, "grok").is_none() {
+            if let Some(tokens) =
+                load_usable_grok_token(&legacy_token_path(), now_ms() as u64 / 1000)
+            {
+                let _ = hub.store_tokens("grok", tokens);
+            }
+        }
         if get_tokens(&hub, "grok").is_none() {
             if let Some(tokens) = import_grok_cli_credentials() {
                 let _ = hub.store_tokens("grok", tokens);
@@ -974,5 +996,20 @@ mod tests {
             );
 
         assert_eq!(hub.verified_status("grok"), OAuthState::Connected);
+    }
+
+    #[test]
+    fn imports_a_usable_legacy_grok_token() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let path = directory.path().join("oauth_tokens.json");
+        fs::write(
+            &path,
+            r#"{"grok":{"access_token":"token","refresh_token":"refresh","expires_at":1,"provider":"grok","token_endpoint":"https://auth.x.ai/oauth2/token"}}"#,
+        )
+        .expect("legacy oauth token fixture");
+
+        let token = load_usable_grok_token(&path, 2).expect("usable Grok token");
+
+        assert_eq!(token.access_token, "token");
     }
 }
