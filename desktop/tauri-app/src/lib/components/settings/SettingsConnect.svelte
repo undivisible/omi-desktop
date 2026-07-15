@@ -1,9 +1,7 @@
 <script lang="ts">
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { connectAgentConnector, getAgentConnectorStatus, importAppleNotes, importCalendarEvents, importGmailAtom, importMemoryLog, scanFiles, type AgentConnectorStatus } from "$lib/tauri";
-
-  let agentStatus = $state<AgentConnectorStatus | null>(null);
+  import { importAppleNotes, importCalendarEvents, importGmailAtom, importMemoryLog, scanFiles } from "$lib/tauri";
   let memorySource = $state("chatgpt");
   let memoryLog = $state("");
   const NATIVE_CONNECTORS = [
@@ -29,12 +27,6 @@
 <div class="settings-section">
 
                         <p class="sub">Import context and memory from this Mac.</p>
-                        <div class="setting-row">
-                          <span>Pi / OpenClaw / Hermes</span>
-                          <span class="sub">{agentStatus?.message || "not checked"}</span>
-                          <button type="button" class="ghost sm" onclick={async () => { agentStatus = await getAgentConnectorStatus(); showToast(agentStatus.message); }}>Check</button>
-                          <button type="button" class="ghost sm" onclick={async () => { agentStatus = await connectAgentConnector("all"); showToast(agentStatus.message); }}>Connect all</button>
-                        </div>
                         <div class="connect-section-label">Core context</div>
                         <div class="connect-list">
                           {#each NATIVE_CONNECTORS.filter((c) => c.group === "core") as c (c.id)}

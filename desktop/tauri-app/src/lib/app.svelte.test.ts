@@ -28,6 +28,12 @@ test("does not manufacture onboarding or disconnected-calendar cards", () => {
   expect(JSON.stringify(homeCardsFromMemory([], [], null))).toBe("[]");
 });
 
+test("routes workspace index cards to the context graph", () => {
+  const [card] = homeCardsFromMemory([], [], { file_count: 2, project_names: ["Omi"] } as any);
+  expect(card.title).toBe("Workspace index");
+  expect(card.target).toBe("context");
+});
+
 test("hides only empty seeded chat placeholders", () => {
   expect(isPlaceholderThread({ title: "Welcome", messages: [] })).toBe(true);
   expect(isPlaceholderThread({ title: "Floating Bar", messages: [] })).toBe(true);

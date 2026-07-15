@@ -783,8 +783,6 @@ export async function searchLiveNotes(query: string, limit?: number): Promise<Li
   return invoke<LiveNote[]>("search_live_notes", { query, limit });
 }
 
-export type AgentConnectorStatus = { pi: boolean; openclaw_plugin: boolean; hermes_plugin: boolean; rs_gbrain: boolean; message: string };
-
 export type AssistantConfig = {
   name: string;
   enabled: boolean;
@@ -893,14 +891,6 @@ export type CharacteristicRead = {
 export type StorageTransferChunk = { device_id: string; data: string };
 export type WifiSyncSetupResult = { success: boolean; errorCode?: number; errorMessage?: string };
 export type WifiSyncStatus = { device_id: string; status: number };
-export async function getAgentConnectorStatus(): Promise<AgentConnectorStatus> {
-  return invoke<AgentConnectorStatus>("get_agent_connector_status");
-}
-
-export async function connectAgentConnector(kind: "pi" | "openclaw" | "hermes" | "all"): Promise<AgentConnectorStatus> {
-  return invoke<AgentConnectorStatus>("connect_agent_connector", { kind });
-}
-
 // --- Keychain ---
 export async function kcSet(service: string, account: string, password: string): Promise<void> {
   return invoke("kc_set", { service, account, password });

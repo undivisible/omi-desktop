@@ -28,16 +28,20 @@
   });
   const activeModel = $derived(selectedChatModel(app.settings.provider, app.settings.chatModel, app.providerKeys[app.settings.provider], app.providerModels));
   let modelsLoading = $state(false);
+  let modelLoadError = $state("");
   let mounted = true;
 
   async function loadModels(id: string) {
     const credential = app.providerKeys[id];
     if (!connectedProviders(app.settings, app.providerKeys).includes(id)) return;
     modelsLoading = true;
+    modelLoadError = "";
     try {
       app.providerModels = { ...app.providerModels, [id]: await listProviderModels(id, credential?.key, chatEndpoint(id, credential?.endpoint)) };
-    } catch {
+    } catch (error) {
       app.providerModels = { ...app.providerModels, [id]: [] };
+      modelLoadError = error instanceof Error ? error.message : "Could not load provider models";
+      showToast(modelLoadError);
     } finally {
       modelsLoading = false;
     }
@@ -105,7 +109,7 @@
                         </div>
                         <div class="setting-row"><span>Default model</span>
                           <select class="setting-select" disabled={!models.length} onchange={(e) => { app.settings.chatModel = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
-                            {#if !models.length}<option value="">{modelsLoading ? "Loading models…" : "Connect a provider"}</option>{/if}
+                            {#if !models.length}<option value="">{modelsLoading ? "Loading models…" : modelLoadError || "Connect a provider"}</option>{/if}
                             {#each models as model (model)}<option value={model} selected={activeModel === model}>{model}</option>{/each}
                           </select>
                         </div>

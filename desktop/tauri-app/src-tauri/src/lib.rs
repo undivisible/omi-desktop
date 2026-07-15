@@ -430,13 +430,19 @@ fn provider_endpoint(provider: &str) -> &'static str {
     }
 }
 
-fn uses_xai_oauth_catalog(provider: &str, api_key: Option<&str>) -> bool {
-    provider == "grok" && api_key.is_none_or(|key| key.trim().is_empty())
+fn uses_xai_oauth_catalog(provider: &str, oauth_state: OAuthState) -> bool {
+    provider == "grok" && oauth_state == OAuthState::Connected
+}
+
+fn uses_xai_oauth_chat(endpoint: Option<&str>, oauth_state: OAuthState) -> bool {
+    oauth_state == OAuthState::Connected && endpoint.is_some_and(|url| url.contains("api.x.ai"))
 }
 
 #[cfg(test)]
 mod provider_model_tests {
-    use super::{model_ids, provider_endpoint, uses_xai_oauth_catalog};
+    use super::{
+        model_ids, provider_endpoint, uses_xai_oauth_catalog, uses_xai_oauth_chat, OAuthState,
+    };
     use serde_json::json;
 
     #[test]
@@ -467,10 +473,22 @@ mod provider_model_tests {
 
     #[test]
     fn uses_the_sdk_catalog_for_grok_oauth() {
-        assert!(uses_xai_oauth_catalog("grok", None));
-        assert!(!uses_xai_oauth_catalog("grok", Some("xai-key")));
+        assert!(uses_xai_oauth_catalog("grok", OAuthState::Connected));
+        assert!(!uses_xai_oauth_catalog("grok", OAuthState::Idle));
         assert!(rs_ai::XAI_OAUTH_MODEL_IDS.contains(&"grok-4.5"));
         assert!(rs_ai::XAI_OAUTH_MODEL_IDS.contains(&"grok-build"));
+    }
+
+    #[test]
+    fn gives_connected_grok_oauth_precedence_over_a_saved_api_key() {
+        assert!(uses_xai_oauth_chat(
+            Some("https://api.x.ai/v1"),
+            OAuthState::Connected
+        ));
+        assert!(!uses_xai_oauth_chat(
+            Some("https://api.x.ai/v1"),
+            OAuthState::Idle
+        ));
     }
 }
 
@@ -484,8 +502,7 @@ async fn list_provider_models(
     if provider == "anthropic" {
         return Ok(Vec::new());
     }
-    if uses_xai_oauth_catalog(&provider, api_key.as_deref()) {
-        fresh_xai_access_token(&state.oauth).await?;
+    if uses_xai_oauth_catalog(&provider, state.oauth.verified_status(&provider)) {
         return Ok(rs_ai::XAI_OAUTH_MODEL_IDS
             .iter()
             .map(|model| (*model).to_owned())
@@ -1586,10 +1603,7 @@ async fn chat_completion(
         .collect();
 
     let latest_user_message = latest_user_message(&messages);
-    let xai_oauth = api_key.trim().is_empty()
-        && endpoint
-            .as_deref()
-            .is_some_and(|url| url.contains("api.x.ai"));
+    let xai_oauth = uses_xai_oauth_chat(endpoint.as_deref(), state.oauth.verified_status("grok"));
     let api_key = if xai_oauth {
         fresh_xai_access_token(&state.oauth).await?
     } else {
@@ -2126,133 +2140,6 @@ struct ConnectorImportResult {
     source_count: usize,
     memory_count: usize,
     message: String,
-}
-
-#[derive(serde::Serialize, Clone, Debug)]
-struct AgentConnectorStatus {
-    pi: bool,
-    openclaw_plugin: bool,
-    hermes_plugin: bool,
-    rs_gbrain: bool,
-    message: String,
-}
-
-fn home_path(parts: &[&str]) -> std::path::PathBuf {
-    let mut p = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| ".".into());
-    for part in parts {
-        p.push(part);
-    }
-    p
-}
-
-fn command_exists(name: &str) -> bool {
-    Command::new("/usr/bin/env")
-        .arg("which")
-        .arg(name)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
-#[tauri::command]
-fn get_agent_connector_status() -> AgentConnectorStatus {
-    let openclaw_plugin = home_path(&[".openclaw", "plugins", "rs_gbrain", "SKILL.md"]).exists()
-        || home_path(&[".openclaw", "skills", "rs_gbrain", "SKILL.md"]).exists();
-    let hermes_plugin = home_path(&[".hermes", "plugins", "rs_gbrain", "plugin.json"]).exists();
-    let pi = command_exists("pi");
-    let rs_gbrain = command_exists("rs_gbrain");
-    let message = format!(
-        "pi={} openclaw={} hermes={} rs_gbrain={}",
-        pi, openclaw_plugin, hermes_plugin, rs_gbrain
-    );
-    AgentConnectorStatus {
-        pi,
-        openclaw_plugin,
-        hermes_plugin,
-        rs_gbrain,
-        message,
-    }
-}
-
-#[tauri::command]
-fn connect_agent_connector(kind: String) -> Result<AgentConnectorStatus, String> {
-    match kind.as_str() {
-        "pi" => connect_pi_extension()?,
-        "openclaw" => connect_openclaw_plugin()?,
-        "hermes" => connect_hermes_plugin()?,
-        "all" => {
-            let _ = connect_pi_extension();
-            connect_openclaw_plugin()?;
-            connect_hermes_plugin()?;
-        }
-        _ => return Err("connector kind must be pi, openclaw, hermes, or all".into()),
-    }
-    Ok(get_agent_connector_status())
-}
-
-fn rs_gbrain_root() -> Option<std::path::PathBuf> {
-    // Check env var first, then common locations
-    if let Ok(path) = std::env::var("RS_GBAIN_PATH") {
-        let p = std::path::PathBuf::from(path);
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    let home = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_default();
-    let candidates = [
-        home.join("projects/rs_gbrain"),
-        home.join("src/rs_gbrain"),
-        home.join("code/rs_gbrain"),
-        home.join("rs_gbrain"),
-        std::path::PathBuf::from("../rs_gbrain"),
-    ];
-    candidates.iter().find(|p| p.exists()).cloned()
-}
-
-fn connect_pi_extension() -> Result<(), String> {
-    if !command_exists("pi") {
-        return Err("pi CLI not found on PATH".into());
-    }
-    let Some(root) = rs_gbrain_root() else {
-        return Err("rs_gbrain checkout not found".into());
-    };
-    // Use the Pi thing: install the OpenClaw-readable rs_gbrain skill/extension source.
-    let source = root.join("plugins/openclaw");
-    let out = Command::new("pi")
-        .arg("install")
-        .arg(&source)
-        .output()
-        .map_err(|e| format!("pi install failed: {e}"))?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-    }
-    Ok(())
-}
-
-fn connect_openclaw_plugin() -> Result<(), String> {
-    let Some(root) = rs_gbrain_root() else {
-        return Err("rs_gbrain checkout not found".into());
-    };
-    let src = root.join("plugins/openclaw/SKILL.md");
-    let dest_dir = home_path(&[".openclaw", "plugins", "rs_gbrain"]);
-    fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    fs::copy(&src, dest_dir.join("SKILL.md")).map_err(|e| format!("copy OpenClaw plugin: {e}"))?;
-    Ok(())
-}
-
-fn connect_hermes_plugin() -> Result<(), String> {
-    let Some(root) = rs_gbrain_root() else {
-        return Err("rs_gbrain checkout not found".into());
-    };
-    let src = root.join("plugins/hermes/plugin.json");
-    let dest_dir = home_path(&[".hermes", "plugins", "rs_gbrain"]);
-    fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    fs::copy(&src, dest_dir.join("plugin.json")).map_err(|e| format!("copy Hermes plugin: {e}"))?;
-    Ok(())
 }
 
 #[tauri::command]
@@ -3178,8 +3065,6 @@ pub fn run() {
             sync_local_wal,
             reconcile_local_wal,
             firestore_get,
-            get_agent_connector_status,
-            connect_agent_connector,
             import_memory_log,
             import_calendar_events,
             import_apple_notes,

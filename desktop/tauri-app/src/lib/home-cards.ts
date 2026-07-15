@@ -6,6 +6,7 @@ export type HomeCard = {
   title: string;
   body: string;
   when?: string;
+  target?: "context" | "tasks";
 };
 
 export function homeCardsFromMemory(
@@ -19,6 +20,7 @@ export function homeCardsFromMemory(
     title: event.title,
     body: event.detail,
     when: "Now",
+    target: event.kind === "task" ? "tasks" : "context",
   }));
   for (const node of nodes.filter((node) => node.node_type === "project").slice(0, 8)) {
     cards.push({
@@ -26,6 +28,7 @@ export function homeCardsFromMemory(
       kind: "memory",
       title: node.label || "Project",
       body: "From workspace scan",
+      target: "context",
     });
   }
   for (const node of nodes.filter((node) => node.node_type === "technology").slice(0, 4)) {
@@ -34,6 +37,7 @@ export function homeCardsFromMemory(
       kind: "memory",
       title: node.label || "Tech",
       body: "Technology",
+      target: "context",
     });
   }
   if (scan?.file_count) {
@@ -42,6 +46,7 @@ export function homeCardsFromMemory(
       kind: "screenshot",
       title: "Workspace index",
       body: `${scan.file_count.toLocaleString()} files · ${scan.project_names?.length ?? 0} projects`,
+      target: "context",
     });
   }
   return cards;

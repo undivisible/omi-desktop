@@ -47,11 +47,8 @@
     importGmailAtom,
     omiApiGet,
     firestoreGet,
-    connectAgentConnector,
     getCrispUnread,
     getTrialMetadata,
-    getAgentConnectorStatus,
-    type AgentConnectorStatus,
   } from "$lib/tauri";
   import { getProactiveBriefing, type ProactiveBriefing as ProactiveBriefingData } from "$lib/proactive-briefing";
   import { crispNotificationBody, newCrispMessages } from "$lib/crisp";
@@ -63,7 +60,6 @@
   let memoryPath = $state("");
   let customLangDraft = $state("");
   let installedApps = $state<string[]>([]);
-  let agentStatus = $state<AgentConnectorStatus | null>(null);
   let briefing = $state<ProactiveBriefingData | null>(null);
   let unlistenBriefing: (() => void) | undefined;
   let capturingShortcut = $state(false);
@@ -137,7 +133,6 @@
 
   const SOUL_SECTIONS = ["Identity","Goals","Work","Preferences","Routines","Beliefs","Constraints","People","Health","Context"];
 
-  /** Native ConnectorBrand parity (ConnectorBrandIcon.swift) */
   const NATIVE_CONNECTORS = [
     { id: "calendar", title: "Calendar", blurb: "Events → memory", icon: "event", group: "core", action: "Import" },
     { id: "gmail", title: "Gmail", blurb: "Recent mail insights", icon: "mail", group: "core", action: "Import" },
@@ -149,11 +144,7 @@
     { id: "claude", title: "Claude", blurb: "Import memory log", icon: "auto_awesome", group: "memory", action: "Import" },
     { id: "gemini", title: "Gemini", blurb: "Import memory log", icon: "spark", group: "memory", action: "Import" },
     { id: "x", title: "X", blurb: "Posts + bookmarks", icon: "alternate_email", group: "memory", action: "Connect" },
-    { id: "agents", title: "Agents", blurb: "Agent connect picker", icon: "hub", group: "agents", action: "Open" },
     { id: "claudeCode", title: "Claude Code", blurb: "CLI credentials", icon: "terminal", group: "agents", action: "Import" },
-    { id: "codex", title: "Codex", blurb: "OpenAI CLI", icon: "code", group: "agents", action: "Connect" },
-    { id: "openclaw", title: "OpenClaw", blurb: "Agent host", icon: "pets", group: "agents", action: "Connect" },
-    { id: "hermes", title: "Hermes", blurb: "Agent host", icon: "bolt", group: "agents", action: "Connect" },
   ];
 
   const reminders = $derived.by(() => {
@@ -304,7 +295,6 @@
         }
         if (!app.mobile) {
           try { installedApps = await getInstalledApps(); } catch { installedApps = []; }
-          try { agentStatus = await getAgentConnectorStatus(); } catch { agentStatus = null; }
         }
         try { briefing = await getProactiveBriefing(); } catch { briefing = null; }
         if (!app.mobile) {
@@ -502,6 +492,10 @@
     }
   }
 
+  function openHomeCard(target: "context" | "tasks" | undefined) {
+    if (target) app.screen = target;
+  }
+
   async function runConnector(id: string) {
     try {
       if (id === "localFiles") return void forceScan();
@@ -534,21 +528,6 @@
       if (id === "claudeCode") {
         await startOAuth("anthropic");
         showToast("Claude credentials imported if Claude Code is logged in");
-        return;
-      }
-      if (id === "agents") {
-        agentStatus = await connectAgentConnector("all");
-        showToast(`Agents connected: ${agentStatus.message}`);
-        return;
-      }
-      if (id === "openclaw" || id === "hermes") {
-        agentStatus = await connectAgentConnector(id);
-        showToast(`${id} connected: ${agentStatus.message}`);
-        return;
-      }
-      if (id === "codex") {
-        agentStatus = await connectAgentConnector("pi");
-        showToast(`Pi connector installed: ${agentStatus.message}`);
         return;
       }
       if (id === "notion" || id === "obsidian") {
@@ -704,7 +683,7 @@
                       <div class="cards">
                         {#if app.proactiveEvents.length > 0}<div class="suggestion-heading">Suggested now</div>{/if}
                         {#each cards as c (c.id)}
-                          <button type="button" class="card" onclick={() => showToast(c.title)}>
+                          <button type="button" class="card" disabled={!c.target} onclick={() => openHomeCard(c.target)}>
                             <div class="card-top">
                               <MaterialIcon name={iconFor(c.kind)} size={18} />
                               <span class="kind">{c.kind}</span>
