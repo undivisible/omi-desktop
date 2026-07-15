@@ -1,6 +1,5 @@
 <script lang="ts">
   import { app, showToast } from "$lib/app.svelte";
-  import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
 
   function debouncedSave() {
@@ -44,7 +43,6 @@
                         <div class="recording-shortcut">
                           <div>
                             <strong>Record with this shortcut</strong>
-                            <p class="sub">Click the keycap, then press the keys you want to use for recording.</p>
                           </div>
                           <button type="button" class="keycap record-keycap" class:capturing={capturingShortcut} onclick={startCaptureShortcut} disabled={capturingShortcut} aria-label="Set recording shortcut">{capturingShortcut ? "Press keys…" : app.settings.recordShortcut || "⌘⇧R"}</button>
                         </div>
@@ -55,8 +53,8 @@
 </div>
 
 <style>
-  .recording-shortcut { align-items: center; background: var(--bg-element); border: 1px solid var(--border-subtle); display: flex; gap: 16px; justify-content: space-between; margin: 16px 0; padding: 14px; }
-  .recording-shortcut p { margin: 4px 0 0; }
-  .record-keycap { font-size: 16px; min-width: 112px; padding: 12px 16px; }
-  .record-keycap:not(:disabled):hover { border-color: var(--text); color: var(--text); transform: translateY(-1px); }
+  .recording-shortcut { align-items: center; background: var(--bg-element); border: 1px solid var(--border-subtle); border-radius: 4px; display: flex; gap: 12px; justify-content: space-between; margin: 16px 0; padding: 10px 12px; }
+  .record-keycap { border: 1px solid var(--border-subtle); border-radius: 4px; color: var(--text-soft); background: var(--bg); font-size: 14px; min-width: 96px; padding: 7px 12px; }
+  .record-keycap:not(:disabled):hover { background: var(--bg-active); color: var(--text); }
+  .record-keycap.capturing { border-color: var(--border-focus); color: var(--text); }
 </style>
