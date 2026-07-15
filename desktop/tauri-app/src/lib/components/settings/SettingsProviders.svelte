@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Button, Input } from "kumo-svelte";
+  import { Button, Input, Select } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, pollOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
+  import { saveSettings, startOAuth, pollOAuth } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import { chatEndpoint, selectedChatModel } from "$lib/chat-provider";
   import { listProviderModels } from "$lib/tauri";
@@ -12,13 +12,6 @@
   function debouncedSave() {
     if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
     (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
-  }
-
-  function resetSetup() {
-    app.settings = defaultSettings();
-    app.onboarded = false;
-    app.step = 0;
-    saveSettings(app.settings);
   }
 
   const providers = $derived(connectedProviders(app.settings, app.providerKeys));
@@ -100,18 +93,10 @@
 
                         <div class="setting-row">
                           <span>Active provider</span>
-                          <select class="setting-select" onchange={(e) => { app.settings.provider = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
-                            <option value="">None</option>
-                            {#each providers as p (p)}
-                              <option value={p} selected={app.settings.provider === p}>{p}</option>
-                            {/each}
-                          </select>
+                          <Select size="sm" value={app.settings.provider} options={[{ value: "", label: "None" }, ...providers.map((value) => ({ value, label: value }))]} onValueChange={(provider) => { app.settings.provider = String(provider); debouncedSave(); }} aria-label="Active provider" />
                         </div>
                         <div class="setting-row"><span>Default model</span>
-                          <select class="setting-select" disabled={!models.length} onchange={(e) => { app.settings.chatModel = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
-                            {#if !models.length}<option value="">{modelsLoading ? "Loading models…" : modelLoadError || "Connect a provider"}</option>{/if}
-                            {#each models as model (model)}<option value={model} selected={activeModel === model}>{model}</option>{/each}
-                          </select>
+                          <Select size="sm" value={activeModel} options={models.map((value) => ({ value, label: value }))} placeholder={modelsLoading ? "Loading models…" : modelLoadError || "Connect a provider"} loading={modelsLoading} disabled={!models.length} onValueChange={(chatModel) => { app.settings.chatModel = String(chatModel); debouncedSave(); }} aria-label="Default model" />
                         </div>
                         <h3 class="h3">OAuth login</h3>
                         {#each [{id:"openai",label:"ChatGPT",icon:"smart_toy"},{id:"grok",label:"Grok / xAI",icon:"rocket_launch"}] as prov (prov.id)}
@@ -138,5 +123,4 @@
                         <div class="setting-row"><span>Endpoint</span><Input size="sm" style="width:240px" placeholder="https://api.example.com/v1" value={app.providerKeys.custom?.endpoint || ""} onValueChange={(endpoint) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), endpoint } }; }} /></div>
                         <div class="setting-row"><span>API key</span><Input type="password" size="sm" style="width:240px" value={app.providerKeys.custom?.key || ""} onValueChange={(key) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || {}), key } }; }} /></div>
                         <div class="setting-row"><span>Model</span><Input size="sm" style="width:240px" placeholder="Optional fallback model" value={app.providerKeys.custom?.model || ""} onValueChange={(model) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), model } }; }} /><Button type="button" size="sm" variant="secondary" onclick={() => void saveProvider("custom")}>Save</Button></div>
-                        <Button type="button" size="sm" variant="outline" onclick={() => void resetSetup()}>Reset onboarding</Button>
 </div>

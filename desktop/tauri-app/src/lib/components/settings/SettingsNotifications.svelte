@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Select, Switch } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -20,26 +21,22 @@
 <div class="settings-section">
 
                         <div class="setting-row"><span>Enabled</span>
-                          <button type="button" class="ghost sm" onclick={() => { app.settings.notificationsEnabled = !(app.settings.notificationsEnabled ?? true); debouncedSave(); }}>{(app.settings.notificationsEnabled ?? true) ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.notificationsEnabled ?? true} onCheckedChange={(notificationsEnabled) => { app.settings.notificationsEnabled = notificationsEnabled; debouncedSave(); }} aria-label="Notifications enabled" />
                         </div>
                         <div class="setting-row"><span>Frequency</span>
-                          <select class="setting-select" onchange={(e) => { app.settings.notificationFrequency = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
-                            {#each ["realtime","hourly","daily","off"] as f}
-                              <option value={f} selected={(app.settings.notificationFrequency || "daily") === f}>{f}</option>
-                            {/each}
-                          </select>
+                          <Select size="sm" value={app.settings.notificationFrequency || "daily"} options={["realtime", "hourly", "daily", "off"].map((value) => ({ value, label: value }))} onValueChange={(notificationFrequency) => { app.settings.notificationFrequency = String(notificationFrequency); debouncedSave(); }} aria-label="Notification frequency" />
                         </div>
                         <div class="setting-row"><span>Focus notifications</span>
-                          <button type="button" class="ghost sm" onclick={() => { app.settings.focusNotifications = !(app.settings.focusNotifications ?? true); debouncedSave(); }}>{(app.settings.focusNotifications ?? true) ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.focusNotifications ?? true} onCheckedChange={(focusNotifications) => { app.settings.focusNotifications = focusNotifications; debouncedSave(); }} aria-label="Focus notifications" />
                         </div>
                         <div class="setting-row"><span>Task notifications</span>
-                          <button type="button" class="ghost sm" onclick={() => { app.settings.taskNotifications = !(app.settings.taskNotifications ?? true); debouncedSave(); }}>{(app.settings.taskNotifications ?? true) ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.taskNotifications ?? true} onCheckedChange={(taskNotifications) => { app.settings.taskNotifications = taskNotifications; debouncedSave(); }} aria-label="Task notifications" />
                         </div>
                         <div class="setting-row"><span>Memory notifications</span>
-                          <button type="button" class="ghost sm" onclick={() => { app.settings.memoryNotifications = !(app.settings.memoryNotifications ?? true); debouncedSave(); }}>{(app.settings.memoryNotifications ?? true) ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.memoryNotifications ?? true} onCheckedChange={(memoryNotifications) => { app.settings.memoryNotifications = memoryNotifications; debouncedSave(); }} aria-label="Memory notifications" />
                         </div>
                         <div class="setting-row"><span>Daily summary</span>
-                          <button type="button" class="ghost sm" onclick={() => { app.settings.dailySummary = !(app.settings.dailySummary ?? false); debouncedSave(); }}>{(app.settings.dailySummary ?? false) ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.dailySummary ?? false} onCheckedChange={(dailySummary) => { app.settings.dailySummary = dailySummary; debouncedSave(); }} aria-label="Daily summary" />
                         </div>
                         <div class="setting-row"><span>Summary time</span>
                           <input type="time" class="setting-input" value={app.settings.summaryTime || "20:00"} oninput={(e) => { app.settings.summaryTime = (e.target as HTMLInputElement).value; debouncedSave(); }} />

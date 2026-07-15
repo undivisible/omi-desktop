@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Textarea } from "kumo-svelte";
+  import { Select, Textarea } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { importAppleNotes, importCalendarEvents, importGmailAtom, importMemoryLog, scanFiles } from "$lib/tauri";
@@ -47,7 +47,7 @@
                         </div>
                         <div class="connect-section-label">Memory import</div>
                         <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:6px">
-                          <div style="display:flex;gap:6px"><select class="setting-select" bind:value={memorySource}><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option><option value="gemini">Gemini</option></select><button type="button" class="ghost sm" onclick={() => void importLog()}>Import log</button></div>
+                          <div style="display:flex;gap:6px"><Select size="sm" bind:value={memorySource} options={[{ value: "chatgpt", label: "ChatGPT" }, { value: "claude", label: "Claude" }, { value: "gemini", label: "Gemini" }]} aria-label="Memory import source" /><button type="button" class="ghost sm" onclick={() => void importLog()}>Import log</button></div>
                           <Textarea class="setting-input" bind:value={memoryLog} placeholder="Paste an exported memory log" style="min-height:72px" />
                         </div>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Switch } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings, getPermissionStatus, requestPermissionPrompt, firestoreGet } from "$lib/tauri";
@@ -36,10 +37,10 @@
 <div class="settings-section">
 
                         <div class="setting-row"><span>Store audio recordings</span>
-                          <button type="button" class="ghost sm" onclick={() => { app.settings.storeAudio = !(app.settings.storeAudio ?? false); debouncedSave(); }}>{(app.settings.storeAudio ?? false) ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.storeAudio ?? false} onCheckedChange={(storeAudio) => { app.settings.storeAudio = storeAudio; debouncedSave(); }} aria-label="Store audio recordings" />
                         </div>
                         <div class="setting-row"><span>Private cloud sync</span>
-                          <button type="button" class="ghost sm" onclick={() => { app.settings.privateCloudSync = !(app.settings.privateCloudSync ?? false); debouncedSave(); }}>{(app.settings.privateCloudSync ?? false) ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.privateCloudSync ?? false} onCheckedChange={(privateCloudSync) => { app.settings.privateCloudSync = privateCloudSync; debouncedSave(); }} aria-label="Private cloud sync" />
                         </div>
                         <div class="setting-row"><span>Encryption</span>
                           <span class="sub">Server-side when cloud enabled</span>

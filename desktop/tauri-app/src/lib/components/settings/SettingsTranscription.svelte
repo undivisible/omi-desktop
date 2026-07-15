@@ -1,19 +1,11 @@
 <script lang="ts">
-  import { app, showToast } from "$lib/app.svelte";
-  import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
+  import { Select, Switch } from "kumo-svelte";
+  import { app } from "$lib/app.svelte";
+  import { saveSettings } from "$lib/tauri";
 
   function debouncedSave() {
     if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
     (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
-  }
-
-  function resetSetup() {
-    app.settings = defaultSettings();
-    app.onboarded = false;
-    app.step = 0;
-    saveSettings(app.settings);
   }
 
   const LANG_NAMES = [
@@ -26,20 +18,13 @@
 <div class="settings-section">
 
                         <div class="setting-row"><span>Language mode</span>
-                          <select class="setting-select" onchange={(e) => { app.settings.transcriptionAutoDetect = (e.target as HTMLSelectElement).value === "auto"; debouncedSave(); }}>
-                            <option value="auto" selected={app.settings.transcriptionAutoDetect !== false}>Multi-language auto</option>
-                            <option value="single" selected={app.settings.transcriptionAutoDetect === false}>Single language</option>
-                          </select>
+                          <Select size="sm" value={app.settings.transcriptionAutoDetect === false ? "single" : "auto"} options={[{ value: "auto", label: "Multi-language auto" }, { value: "single", label: "Single language" }]} onValueChange={(value) => { app.settings.transcriptionAutoDetect = value === "auto"; debouncedSave(); }} aria-label="Language mode" />
                         </div>
                         <div class="setting-row"><span>Primary language</span>
-                          <select class="setting-select" onchange={(e) => { app.settings.transcriptionLanguage = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
-                            {#each LANG_NAMES as lang}
-                              <option value={lang} selected={app.settings.transcriptionLanguage === lang}>{lang}</option>
-                            {/each}
-                          </select>
+                          <Select size="sm" value={app.settings.transcriptionLanguage} options={LANG_NAMES.map((value) => ({ value, label: value }))} onValueChange={(transcriptionLanguage) => { app.settings.transcriptionLanguage = String(transcriptionLanguage); debouncedSave(); }} aria-label="Primary language" />
                         </div>
                         <div class="setting-row"><span>Local VAD gate</span>
-                          <button type="button" class="ghost sm" onclick={() => { app.settings.vadGate = !(app.settings.vadGate ?? true); debouncedSave(); }}>{(app.settings.vadGate ?? true) ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.vadGate ?? true} onCheckedChange={(vadGate) => { app.settings.vadGate = vadGate; debouncedSave(); }} aria-label="Local VAD gate" />
                         </div>
                         <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:8px">
                           <span>Custom vocabulary</span>

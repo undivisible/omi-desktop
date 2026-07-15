@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Input, Textarea } from "kumo-svelte";
+  import { Input, Select, Switch, Textarea } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -33,11 +33,7 @@
 <div class="settings-section">
 
                         <div class="setting-row"><span>Provider mode</span>
-                          <select class="setting-select" onchange={(e) => { app.settings.providerMode = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
-                            {#each ["manual","budget-auto"] as m (m)}
-                              <option value={m} selected={(app.settings.providerMode || "manual") === m}>{m}</option>
-                            {/each}
-                          </select>
+                          <Select size="sm" value={app.settings.providerMode || "manual"} options={["manual", "budget-auto"].map((value) => ({ value, label: value }))} onValueChange={(providerMode) => { app.settings.providerMode = String(providerMode); debouncedSave(); }} aria-label="Provider mode" />
                         </div>
                         <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:8px">
                           <span>System prompt</span>
@@ -52,7 +48,7 @@
                           <Input type="password" class="setting-input" style="width:280px" placeholder="Firebase ID token for api.omi.me" value={app.settings.authToken || ""} onValueChange={(authToken) => { app.settings.authToken = authToken; debouncedSave(); }} />
                         </div>
                         <div class="setting-row"><span>Firebase / Firestore</span>
-                          <button type="button" class="ghost sm" onclick={() => { app.settings.firebaseEnabled = !(app.settings.firebaseEnabled ?? false); app.settings.firestoreEnabled = app.settings.firebaseEnabled; debouncedSave(); }}>{app.settings.firebaseEnabled ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.firebaseEnabled ?? false} onCheckedChange={(firebaseEnabled) => { app.settings.firebaseEnabled = firebaseEnabled; app.settings.firestoreEnabled = firebaseEnabled; debouncedSave(); }} aria-label="Firebase and Firestore" />
                         </div>
                         <div class="setting-row"><span>Firebase project</span>
                           <input type="text" class="setting-input" style="width:220px" value={app.settings.firebaseProjectId || "based-hardware"} oninput={(e) => { app.settings.firebaseProjectId = (e.target as HTMLInputElement).value; debouncedSave(); }} />

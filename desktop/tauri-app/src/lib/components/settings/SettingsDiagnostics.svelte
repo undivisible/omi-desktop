@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Select } from "kumo-svelte";
   import { invoke } from "@tauri-apps/api/core";
   // ponytail: diagnostic command name unique to avoid Tauri macro collisions
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
@@ -94,7 +95,7 @@
   {/each}
   {#if devices.length}
     <form class="characteristic-form" onsubmit={(event) => { event.preventDefault(); void readCharacteristic(); }}>
-      <select bind:value={characteristicDeviceId} aria-label="Bluetooth device">{#each devices as device (device.id)}<option value={device.id}>{device.name}</option>{/each}</select>
+      <Select size="sm" bind:value={characteristicDeviceId} options={devices.map((device) => ({ value: device.id, label: device.name }))} aria-label="Bluetooth device" />
       <input bind:value={serviceUuid} placeholder="Service UUID" aria-label="Service UUID" />
       <input bind:value={characteristicUuid} placeholder="Characteristic UUID" aria-label="Characteristic UUID" />
       <button type="submit" class="ghost sm">Read</button>
@@ -113,6 +114,6 @@
   .capture-row .sub { margin-right:auto; }
   .device-row { margin-top:0; border-top:0; padding-top:6px; }
   .characteristic-form { display:grid; grid-template-columns:minmax(90px,1fr) minmax(90px,1fr) minmax(90px,1fr) auto; gap:6px; margin-top:8px; }
-  .characteristic-form input, .characteristic-form select { min-width:0; border:1px solid var(--border); border-radius:4px; background:var(--bg-element); color:var(--text); padding:5px 7px; font:inherit; font-size:11px; }
+  .characteristic-form input { min-width:0; border:1px solid var(--border); border-radius:4px; background:var(--bg-element); color:var(--text); padding:5px 7px; font:inherit; font-size:11px; }
   .characteristic-result { margin:5px 0 0; overflow-wrap:anywhere; }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Button, Switch } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -40,12 +41,12 @@
 <div class="settings-section">
                         <div class="setting-row">
                           <span>Notch overlay</span>
-                          <button type="button" class="toggle" class:on={app.settings.notchEnabled} onclick={() => { app.settings.notchEnabled = !app.settings.notchEnabled; debouncedSave(); }}>{app.settings.notchEnabled ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.notchEnabled} onCheckedChange={(notchEnabled) => { app.settings.notchEnabled = notchEnabled; debouncedSave(); }} aria-label="Notch overlay" />
                         </div>
                         <div class="setting-row">
                           <span>Launch at login</span>
-                          <button type="button" class="toggle" class:on={app.settings.launchAtLogin} onclick={toggleLaunchAtLogin}>{app.settings.launchAtLogin ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.launchAtLogin} onCheckedChange={() => void toggleLaunchAtLogin()} aria-label="Launch at login" />
                         </div>
-                        <button type="button" class="ghost" onclick={() => void resetSetup()}>Reset setup</button>
-                        <button type="button" class="ghost" onclick={() => void wipeData()}>Wipe Tauri data</button>
+                        <Button type="button" size="sm" variant="outline" onclick={() => void resetSetup()}>Reset onboarding</Button>
+                        <Button type="button" size="sm" variant="outline" onclick={() => void wipeData()}>Wipe Tauri data</Button>
 </div>

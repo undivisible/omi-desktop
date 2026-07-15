@@ -1,35 +1,28 @@
 <script lang="ts">
-  import { app, showToast } from "$lib/app.svelte";
-  import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
+  import { Switch } from "kumo-svelte";
+  import { app } from "$lib/app.svelte";
+  import { saveSettings } from "$lib/tauri";
 
   function debouncedSave() {
     if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
     (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
   }
 
-  function resetSetup() {
-    app.settings = defaultSettings();
-    app.onboarded = false;
-    app.step = 0;
-    saveSettings(app.settings);
-  }
 </script>
 
 <div class="settings-section">
 
                         <div class="setting-row">
                           <span>Notch overlay</span>
-                          <button type="button" class="toggle" class:on={app.settings.notchEnabled} onclick={() => { app.settings.notchEnabled = !app.settings.notchEnabled; debouncedSave(); }}>{app.settings.notchEnabled ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.notchEnabled} onCheckedChange={(notchEnabled) => { app.settings.notchEnabled = notchEnabled; debouncedSave(); }} aria-label="Notch overlay" />
                         </div>
                         <div class="setting-row">
                           <span>Capture</span>
-                          <button type="button" class="toggle" class:on={app.settings.captureEnabled} onclick={() => { app.settings.captureEnabled = !app.settings.captureEnabled; debouncedSave(); }}>{app.settings.captureEnabled ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.captureEnabled} onCheckedChange={(captureEnabled) => { app.settings.captureEnabled = captureEnabled; debouncedSave(); }} aria-label="Capture" />
                         </div>
                         <div class="setting-row">
                           <span>Listening</span>
-                          <button type="button" class="toggle" class:on={app.settings.listeningEnabled} onclick={() => { app.settings.listeningEnabled = !app.settings.listeningEnabled; debouncedSave(); }}>{app.settings.listeningEnabled ? "On" : "Off"}</button>
+                          <Switch size="sm" checked={app.settings.listeningEnabled} onCheckedChange={(listeningEnabled) => { app.settings.listeningEnabled = listeningEnabled; debouncedSave(); }} aria-label="Listening" />
                         </div>
                         <p class="sub">Use Cmd+Shift+N to toggle notch from anywhere.</p>
 </div>
