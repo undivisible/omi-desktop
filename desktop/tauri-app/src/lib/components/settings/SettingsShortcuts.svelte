@@ -41,14 +41,14 @@
 
                         <p class="sub">Keyboard shortcuts let you control Omi without opening the window.</p>
                         <div class="setting-row"><span>Record with this shortcut</span><button type="button" class="keycap" class:capturing={capturingShortcut} onclick={startCaptureShortcut} disabled={capturingShortcut} aria-label="Set recording shortcut">{capturingShortcut ? "Press keys…" : app.settings.recordShortcut || "⌘⇧R"}</button></div>
-                        <div class="setting-row"><span>Open Omi</span><kbd class="keycap">⌘K</kbd></div>
-                        <div class="setting-row"><span>Toggle notch</span><kbd class="keycap">⌘⇧N</kbd></div>
-                        <div class="setting-row"><span>Ask AI</span><kbd class="keycap">⌘⇧I</kbd></div>
+                        <div class="setting-row"><span>Open Omi</span><span class="keycap">⌘K</span></div>
+                        <div class="setting-row"><span>Toggle notch</span><span class="keycap">⌘⇧N</span></div>
+                        <div class="setting-row"><span>Ask AI</span><span class="keycap">⌘⇧I</span></div>
                         <p class="sub">The recording shortcut starts or stops listening immediately.</p>
 </div>
 
 <style>
-  .keycap { align-items: center; background: var(--bg); border: 1px solid var(--border-subtle); border-radius: 4px; color: var(--text-soft); display: inline-flex; font: inherit; justify-content: center; min-width: 52px; padding: 5px 8px; }
+  .keycap { align-items: center; appearance: none; background: var(--bg); border: 1px solid var(--border-subtle); border-radius: 4px; box-sizing: border-box; color: var(--text-soft); display: inline-flex; font: inherit; justify-content: center; line-height: 1.25; min-width: 52px; padding: 5px 8px; }
   button.keycap:not(:disabled):hover { background: var(--bg-active); color: var(--text); cursor: pointer; }
   button.keycap.capturing { border-color: var(--border-focus); color: var(--text); }
 </style>
