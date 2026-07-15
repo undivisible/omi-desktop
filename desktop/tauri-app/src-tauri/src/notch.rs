@@ -34,7 +34,7 @@ pub fn notch_mode_enabled() -> bool {
 
 #[cfg(target_os = "macos")]
 fn closed_notch_logical() -> (f64, f64) {
-    (185.0, 32.0)
+    (209.0, 40.0)
 }
 
 #[cfg(target_os = "macos")]
@@ -237,10 +237,8 @@ pub fn set_notch_expanded(app: tauri::AppHandle, expanded: bool) -> Result<(), S
     let notch = app.get_webview_window("notch").ok_or("no notch window")?;
     let (w, h) = if expanded {
         open_notch_logical()
-    } else if notch.current_monitor().ok().flatten().is_some() {
-        closed_notch_logical()
     } else {
-        (185.0, 32.0)
+        closed_notch_logical()
     };
     if NOTCH_PANEL.get().is_some() {
         resize_notch_panel(&notch, w, h)?;
@@ -345,7 +343,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn sizes_the_collapsed_window_for_the_hardware_notch() {
-        assert_eq!(super::closed_notch_logical(), (185.0, 32.0));
+        assert_eq!(super::closed_notch_logical(), (209.0, 40.0));
     }
 
     #[cfg(target_os = "macos")]
@@ -356,11 +354,11 @@ mod tests {
                 objc2_foundation::NSPoint::new(0.0, 0.0),
                 objc2_foundation::NSSize::new(1512.0, 982.0),
             ),
-            185.0,
-            32.0,
+            209.0,
+            40.0,
         );
-        assert_eq!(frame.origin, objc2_foundation::NSPoint::new(663.5, 950.0));
-        assert_eq!(frame.size, objc2_foundation::NSSize::new(185.0, 32.0));
+        assert_eq!(frame.origin, objc2_foundation::NSPoint::new(651.5, 942.0));
+        assert_eq!(frame.size, objc2_foundation::NSSize::new(209.0, 40.0));
     }
 
     #[cfg(target_os = "macos")]
