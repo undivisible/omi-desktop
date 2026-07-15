@@ -1,5 +1,6 @@
 <script lang="ts">
   import { showToast } from "$lib/app.svelte";
+  import { app } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { listTasks, createTask, toggleTask, updateTask, deleteTask, getTaskStats } from "$lib/tauri";
   import type { Task } from "$lib/tauri";
@@ -227,7 +228,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col px-1">
+<div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col px-1" class:mobile={app.mobile}>
   <div class="flex shrink-0 items-center gap-2 pb-2 pt-1">
     {#if highCount > 0}
       <div class="inline-flex items-center gap-1.5 rounded-full bg-[rgba(239,68,68,0.12)] px-2.5 py-1 text-[11px] font-medium text-[#ff8585]">
@@ -288,7 +289,7 @@
         {#each filteredTasks as task (task.id)}
           {@const due = dueOf(task)}
           <div
-            class="group flex items-center gap-2.5 rounded-[10px] border border-transparent px-2.5 py-2 transition-colors {task.status === "complete" ? "opacity-40" : ""} {selectedId === task.id ? "border-[var(--border-subtle)] bg-[var(--bg-element)]" : "hover:bg-[var(--bg-elevated)]"}"
+            class="group flex items-center gap-2.5 rounded-[10px] border border-transparent px-2.5 py-2 transition-colors {task.status === "complete" ? "opacity-40" : ""} {selectedId === task.id ? "border-[var(--border-subtle)] bg-[var(--bg-element)]" : "hover:bg-[var(--bg-elevated)]"} {app.mobile ? 'min-h-[44px]' : ''}"
             role="button"
             tabindex="0"
             aria-label={`Task: ${task.title}`}
@@ -445,3 +446,9 @@
     <span class="opacity-60">double-click to rename</span>
   </div>
 </div>
+
+<style>
+  .mobile {
+    max-width: 100%;
+  }
+</style>

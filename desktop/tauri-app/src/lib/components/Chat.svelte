@@ -416,7 +416,7 @@
   });
 </script>
 
-<div class="chat">
+<div class="chat" class:mobile={app.mobile}>
   <div class="messages" bind:this={scroller}>
     {#if app.chat.length === 0}
       {@render children?.()}
@@ -506,9 +506,13 @@
             aria-expanded={modelPickerOpen}
             aria-label="Chat model"
           >
-            <span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap">
-              {modelsLoading && !activeModel ? "Loading models…" : activeModel || "Choose model"}
-            </span>
+            {#if app.mobile}
+              <MaterialIcon name="tune" size={14} />
+            {:else}
+              <span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap">
+                {modelsLoading && !activeModel ? "Loading models…" : activeModel || "Choose model"}
+              </span>
+            {/if}
           </button>
           {#if recording}<span class="text-xs leading-4 text-[var(--danger)] tabular-nums">{formatRecordingDuration(recordingSeconds)}</span>{/if}
           {#if liveTranscript}<span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap text-xs leading-4 text-[var(--text-muted)]">{liveTranscript}</span>{/if}
@@ -596,5 +600,15 @@
   }
   :global(.chat-composer):disabled {
     opacity: 0.6;
+  }
+  .chat.mobile .messages {
+    padding: 0 0 8px;
+  }
+  .chat.mobile .bubble {
+    max-width: 94%;
+    padding: 8px 10px;
+  }
+  .chat.mobile .text {
+    font-size: 13px;
   }
 </style>

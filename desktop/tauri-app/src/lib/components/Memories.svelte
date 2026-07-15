@@ -177,10 +177,10 @@
   }
 </script>
 
-<div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col">
+<div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col" class:mobile={app.mobile}>
   <div class="min-h-0 flex-1 overflow-auto px-1 pb-4 pt-2">
     {#if !hasSearched}
-      <div class="mx-auto flex min-h-[48vh] max-w-[480px] flex-col items-center justify-center gap-3 text-center">
+      <div class="mx-auto flex max-w-[480px] flex-col items-center justify-center gap-3 text-center {app.mobile ? 'min-h-[30vh]' : 'min-h-[48vh]'}">
         <div class="grid h-12 w-12 place-items-center rounded-[14px] bg-[var(--bg-element)] text-[var(--text)]">
           <MaterialIcon name="psychology" size={22} />
         </div>
@@ -213,7 +213,7 @@
           </button>
         </div>
       </div>
-      <div class="min-h-[340px] flex-1">
+      <div class="min-h-[340px] flex-1 {app.mobile ? 'min-h-[220px]' : ''}">
         <MemoryGraph nodes={app.nodes} edges={app.edges} bare />
       </div>
     {:else}
@@ -254,7 +254,7 @@
   </div>
 
   <form
-    class="mt-auto shrink-0 overflow-hidden rounded-[14px] bg-[#223041] p-2"
+    class="mt-auto shrink-0 overflow-hidden rounded-[14px] bg-[#223041] p-2 {app.mobile ? 'mx-0' : ''}"
     onsubmit={(event) => {
       event.preventDefault();
       void runSearch();
@@ -283,3 +283,9 @@
     </div>
   </form>
 </div>
+
+<style>
+  .mobile {
+    max-width: 100%;
+  }
+</style>

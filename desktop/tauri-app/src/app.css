@@ -213,3 +213,35 @@
 .lang-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .perm-badge { padding: 2px 8px; color: var(--text-muted); font-size: 11px; }
 .perm-badge.granted { color: var(--ok); background: rgba(34, 197, 94, 0.12); }
+
+/* Mobile responsive rules */
+@media (max-width: 768px) {
+  :root {
+    --pane-inset: 8px;
+  }
+  .setting-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .connect-row,
+  .scan-root-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .ghost,
+  .toggle,
+  .lang-chip {
+    min-height: 44px;
+  }
+  .shell {
+    font-size: 14px;
+  }
+  .greeting {
+    font-size: 24px;
+  }
+  .question {
+    font-size: 18px;
+  }
+}

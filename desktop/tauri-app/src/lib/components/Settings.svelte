@@ -43,8 +43,8 @@
   ];
 </script>
 
-<div class="settings">
-  <nav class="settings-nav">
+<div class="settings" class:mobile={app.mobile}>
+  <nav class="settings-nav" class:mobile={app.mobile}>
     {#each sections as [id, label, icon] (id)}
       <button type="button" class:on={app.settingsSection === id} onclick={() => (app.settingsSection = id)}>
         <MaterialIcon name={icon} size={16} />
@@ -52,7 +52,7 @@
       </button>
     {/each}
   </nav>
-  <section class="settings-body">
+  <section class="settings-body" class:mobile={app.mobile}>
     {#key app.settingsSection}
       <div class="settings-pane" in:fade={{ duration: 140 }}>
         {#if app.settingsSection === "profile"}<SettingsProfile />
@@ -86,4 +86,9 @@
   .settings-nav button.on, .settings-nav button:hover { background: var(--bg-active); color: var(--text); }
   .settings-body { flex: 1; position: relative; min-height: 0; overflow: hidden; }
   .settings-pane { position: absolute; inset: 0; overflow: auto; padding: 24px; }
+  .settings.mobile { flex-direction: column; }
+  .settings-nav.mobile { flex: 0 0 auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border-subtle); padding: 6px; gap: 4px; }
+  .settings-nav.mobile button { white-space: nowrap; padding: 8px 12px; min-height: 44px; }
+  .settings-body.mobile { flex: 1; }
+  .settings-body.mobile .settings-pane { padding: 12px; }
 </style>

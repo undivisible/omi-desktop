@@ -7,6 +7,7 @@
     searchLiveNotes,
     type LiveNote,
   } from "$lib/tauri";
+  import { app } from "$lib/app.svelte";
   import MaterialIcon from "./MaterialIcon.svelte";
   import { onMount } from "svelte";
 
@@ -114,9 +115,9 @@
   });
 </script>
 
-<div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col">
+<div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col" class:mobile={app.mobile}>
   <div class="min-h-0 flex-1 overflow-auto px-1 pb-4 pt-2">
-    <div class="mx-auto flex min-h-[48vh] max-w-[480px] flex-col items-center justify-center gap-3 text-center">
+    <div class="mx-auto flex max-w-[480px] flex-col items-center justify-center gap-3 text-center {app.mobile ? 'min-h-[30vh]' : 'min-h-[48vh]'}">
       <div class="grid h-12 w-12 place-items-center rounded-[14px] bg-[var(--bg-element)] text-[var(--text)]">
         <MaterialIcon name="edit_note" size={22} />
       </div>
@@ -222,3 +223,9 @@
     </div>
   </div>
 </div>
+
+<style>
+  .mobile {
+    max-width: 100%;
+  }
+</style>
