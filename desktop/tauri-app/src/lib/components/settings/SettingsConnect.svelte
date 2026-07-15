@@ -47,7 +47,7 @@
                         </div>
                         <div class="connect-section-label">Memory import</div>
                         <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:6px">
-                          <div style="display:flex;gap:6px"><Select size="sm" bind:value={memorySource} options={[{ value: "chatgpt", label: "ChatGPT" }, { value: "claude", label: "Claude" }, { value: "gemini", label: "Gemini" }]} aria-label="Memory import source" /><button type="button" class="ghost sm" onclick={() => void importLog()}>Import log</button></div>
+                          <div style="display:flex;gap:6px;align-items:center"><Select size="sm" style="width:140px" bind:value={memorySource} options={[{ value: "chatgpt", label: "ChatGPT" }, { value: "claude", label: "Claude" }, { value: "gemini", label: "Gemini" }]} aria-label="Memory import source" /><button type="button" class="ghost sm" style="white-space:nowrap" onclick={() => void importLog()}>Import log</button></div>
                           <Textarea class="setting-input" bind:value={memoryLog} placeholder="Paste an exported memory log" style="min-height:72px" />
                         </div>
 </div>
