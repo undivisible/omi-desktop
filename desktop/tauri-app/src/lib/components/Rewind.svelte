@@ -350,7 +350,7 @@
   </section>
 
   {#if loading}
-    <p class="sub">Loading sessions…</p>
+    <div class="rewind-skeleton" aria-label="Loading rewind sessions" aria-busy="true"><span></span><span></span><span></span></div>
   {:else if sessions.length === 0 && timeline.length === 0}
     <div class="empty">
       <MaterialIcon name="history" size={48} />
@@ -473,6 +473,8 @@
     padding: 60px 20px;
     color: var(--text-muted);
   }
+  .rewind-skeleton { display:grid; gap:8px; }
+  .rewind-skeleton span { height:52px; border-radius:8px; background:var(--bg-secondary); animation:pulse 1.2s ease-in-out infinite alternate; }
   .session-list {
     display: flex;
     flex-direction: column;
@@ -546,5 +548,6 @@
     color: var(--text-muted);
     flex: 1;
   }
+  @keyframes pulse { from { opacity:.55; } to { opacity:1; } }
 
 </style>

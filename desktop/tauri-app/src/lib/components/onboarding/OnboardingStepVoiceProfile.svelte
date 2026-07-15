@@ -64,8 +64,7 @@
       </div>
     {:else if status === "uploading"}
       <div class="w-full flex flex-col items-center gap-3">
-        <MaterialIcon name="cloud_upload" size={32} />
-        <p class="m-0 text-sm text-[var(--text-muted)]">Uploading…</p>
+        <div class="voice-profile-skeleton" aria-label="Uploading voice profile" aria-busy="true"><span></span><span></span></div>
       </div>
     {:else if status === "done"}
       <div class="w-full flex flex-col items-center gap-3">
@@ -88,6 +87,10 @@
   .icon-green :global(svg) { color: #4caf50; }
   .icon-red :global(svg) { color: #ff8c8c; }
   .text-red { color: #ff8c8c; }
+  .voice-profile-skeleton { display:grid; width:100%; gap:10px; }
+  .voice-profile-skeleton span { height:16px; border-radius:4px; background:var(--bg-element); animation:pulse 1.2s ease-in-out infinite alternate; }
+  .voice-profile-skeleton span:first-child { height:32px; width:32px; justify-self:center; border-radius:50%; }
+  .voice-profile-skeleton span:last-child { width:40%; justify-self:center; }
   :global(.pulse) { color: #f44; animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse {
     0%, 100% { opacity: 0.5; transform: scale(0.95); }

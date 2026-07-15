@@ -55,7 +55,7 @@
   <p class="sub">System information for debugging.</p>
 
   {#if loading}
-    <p class="sub">Loading…</p>
+    <div class="diagnostics-skeleton" aria-label="Loading diagnostics" aria-busy="true"><span></span><span></span><span></span><span></span></div>
   {:else if info}
     <div class="diag-grid">
       <div class="diag-row"><span>App version</span><span class="mono">{info.app_version}</span></div>
@@ -116,4 +116,7 @@
   .characteristic-form { display:grid; grid-template-columns:minmax(90px,1fr) minmax(90px,1fr) minmax(90px,1fr) auto; gap:6px; margin-top:8px; }
   .characteristic-form input { min-width:0; border:1px solid var(--border); border-radius:4px; background:var(--bg-element); color:var(--text); padding:5px 7px; font:inherit; font-size:11px; }
   .characteristic-result { margin:5px 0 0; overflow-wrap:anywhere; }
+  .diagnostics-skeleton { display:grid; gap:8px; }
+  .diagnostics-skeleton span { height:28px; border-radius:4px; background:var(--bg-element); animation:pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes pulse { from { opacity:.55; } to { opacity:1; } }
 </style>

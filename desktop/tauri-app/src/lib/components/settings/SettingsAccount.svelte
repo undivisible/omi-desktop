@@ -66,7 +66,7 @@
       <p>Connect your account in Settings → AI Chat → Backend Auth Token to see account info.</p>
     </div>
   {:else if loading}
-    <p class="sub">Loading account details…</p>
+    <div class="account-skeleton" aria-label="Loading account details" aria-busy="true"><span></span><span></span><span></span></div>
   {:else if session?.phase === "authenticated" && subscription}
     <div class="acct-card">
       <div class="acct-avatar"><MaterialIcon name="person" size={32} /></div>
@@ -117,4 +117,9 @@
   .plan-row { display:flex; justify-content:space-between; font-size:13px; padding:4px 0; border-bottom:1px solid var(--border); }
   .mono { font-family:monospace; font-size:12px; color:var(--text-muted); }
   .empty-inline { display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px; color:var(--text-muted); text-align:center; }
+  .account-skeleton { display:grid; gap:8px; }
+  .account-skeleton span { height:14px; border-radius:4px; background:var(--surface); animation:pulse 1.2s ease-in-out infinite alternate; }
+  .account-skeleton span:first-child { height:76px; }
+  .account-skeleton span:last-child { width:55%; }
+  @keyframes pulse { from { opacity:.55; } to { opacity:1; } }
 </style>

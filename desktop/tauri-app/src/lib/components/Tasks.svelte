@@ -81,7 +81,7 @@
   </form>
 
   {#if !loaded}
-    <div class="loading">Loading…</div>
+    <div class="tasks-skeleton" aria-label="Loading tasks" aria-busy="true"><span></span><span></span><span></span></div>
   {:else if tasks.length === 0}
     <div class="empty-inline">No tasks yet</div>
   {:else}
@@ -115,6 +115,8 @@
   .tasks-add { display:flex; gap:6px; align-items:center; }
   .tasks-add input { flex:1; background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:6px 10px; color:var(--text); }
   .tasks-list { display:flex; flex-direction:column; gap:4px; }
+  .tasks-skeleton { display:grid; gap:4px; }
+  .tasks-skeleton span { height:42px; border-radius:6px; background:var(--surface); animation:pulse 1.2s ease-in-out infinite alternate; }
   .task-row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:6px; background:var(--surface); }
   .task-row.done { opacity:0.5; }
   .task-check { background:none; border:none; color:var(--accent); cursor:pointer; display:flex; }
@@ -124,4 +126,5 @@
   .task-category { text-transform:capitalize; }
   .task-priority { text-transform:capitalize; }
   .task-priority.high { color:var(--warn); }
+  @keyframes pulse { from { opacity:.55; } to { opacity:1; } }
 </style>
