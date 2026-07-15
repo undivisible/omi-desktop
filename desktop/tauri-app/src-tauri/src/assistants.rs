@@ -184,10 +184,12 @@ fn execute_scan_assistant(app: &AppHandle) -> Result<String, String> {
     let snap = scan::scan_workspace_with_roots(Some(&roots));
     let memory = MemoryDb::open().map_err(|e| format!("scan: memory open: {e}"))?;
     scan::persist_scan(&memory, &snap)?;
+    let indexed = scan::index_file_contents(&memory, &roots)?;
     let output = serde_json::json!({
         "file_count": snap.file_count,
         "project_count": snap.project_names.len(),
         "technology_count": snap.technologies.len(),
+        "documents_indexed": indexed,
     });
     let _ = app.emit("scan-completed", &snap);
     Ok(output.to_string())

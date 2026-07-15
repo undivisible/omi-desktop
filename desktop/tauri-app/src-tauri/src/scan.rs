@@ -119,6 +119,12 @@ const TECH_MAP: &[(&str, &str)] = &[
 /// Cache TTL — rescans happen at most every 30s via the same MemoryDb.
 const CACHE_TTL: Duration = Duration::from_secs(30);
 
+/// File extensions whose contents are embedded into the knowledge graph.
+pub const INDEXABLE_EXTENSIONS: &[&str] = &["md", "markdown", "txt", "org", "rst"];
+
+/// Files larger than this are skipped during content indexing (100 KB).
+pub const MAX_FILE_SIZE_BYTES: u64 = 102400;
+
 fn home_dir() -> PathBuf {
     std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -338,6 +344,97 @@ pub fn persist_scan(memory: &MemoryDb, snap: &ScanSnapshot) -> Result<(), String
     }
 
     Ok(())
+}
+
+/// Read markdown/text files under the scan roots and embed their contents into
+/// the knowledge graph as `document` pages. Returns the number of files indexed.
+pub fn index_file_contents(memory: &MemoryDb, roots: &[String]) -> Result<usize, String> {
+    let home = home_dir();
+    let resolved = scan_roots(&home, Some(roots));
+    let mut count = 0usize;
+    for (_, root) in resolved {
+        index_contents_dir(&root, 0, 3, memory, &mut count);
+    }
+    Ok(count)
+}
+
+fn index_contents_dir(
+    dir: &Path,
+    depth: usize,
+    max_depth: usize,
+    memory: &MemoryDb,
+    count: &mut usize,
+) {
+    if depth > max_depth {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+
+        if name.starts_with('.') && name != ".env" {
+            if SKIP.iter().any(|s| *s == name) {
+                continue;
+            }
+            if depth == 0 {
+                continue;
+            }
+        }
+        if SKIP.iter().any(|s| *s == name) {
+            continue;
+        }
+
+        let meta = match entry.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+
+        if meta.is_dir() {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if ext == "app" {
+                continue;
+            }
+            index_contents_dir(&path, depth + 1, max_depth, memory, count);
+            continue;
+        }
+
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if !INDEXABLE_EXTENSIONS.iter().any(|e| *e == ext) {
+            continue;
+        }
+        if meta.len() > MAX_FILE_SIZE_BYTES {
+            continue;
+        }
+
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let content = content.trim();
+        if content.is_empty() {
+            continue;
+        }
+
+        let id = path.to_string_lossy().into_owned();
+        let label = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| id.clone());
+        let _ = memory
+            .brain()
+            .put_page(&id, &label, "document", content, "file_scan");
+        *count += 1;
+    }
 }
 
 /// Cached scan: avoids rescans within CACHE_TTL.
