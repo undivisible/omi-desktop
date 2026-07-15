@@ -21,11 +21,6 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 HOOK_NAME="$(basename "$0")"
 if [ "$HOOK_NAME" = "pre-push" ]; then
-  if [ -x "$ROOT/scripts/pre-push-singleflight" ]; then
-    exec "$ROOT/scripts/pre-push-singleflight" "$@"
-  fi
-  # Older worktree branches may predate the single-flight wrapper even though
-  # linked worktrees share this dispatcher. Keep their checked-in hook usable.
   exec "$ROOT/scripts/pre-push" "$@"
 fi
 exec "$ROOT/scripts/$HOOK_NAME" "$@"

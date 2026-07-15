@@ -11,4 +11,4 @@ cd "$(dirname "$0")/../.."
 
 REMOTE="${1:-origin}"
 export PRE_PUSH_BASE_REMOTE="$REMOTE"
-exec scripts/pre-push-singleflight "$REMOTE"
+exec scripts/pre-push "$REMOTE"
