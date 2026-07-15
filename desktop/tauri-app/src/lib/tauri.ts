@@ -1032,6 +1032,16 @@ export async function runDreamCycle(): Promise<string> {
   return invoke("run_dream_cycle");
 }
 
+export type ExtractionReport = { entities_added: number; relationships_added: number; skipped: number };
+
+export async function extractKnowledge(text: string): Promise<ExtractionReport> {
+  return invoke<ExtractionReport>("extract_knowledge", { text });
+}
+
+export async function extractFromConversation(conversationId: string): Promise<ExtractionReport> {
+  return invoke<ExtractionReport>("extract_from_conversation", { conversationId });
+}
+
 // --- Insight ML ---
 export async function analyzeInsights(): Promise<number> {
   return invoke("analyze_insights");

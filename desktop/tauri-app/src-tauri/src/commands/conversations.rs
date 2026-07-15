@@ -132,12 +132,37 @@ pub fn get_conversation_segments(
 }
 
 #[tauri::command]
-pub fn finalize_conversation(
+pub async fn finalize_conversation(
     state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
     id: String,
     title: String,
 ) -> Result<(), String> {
-    state.memory.finalize_conversation(&id, &title)
+    state.memory.finalize_conversation(&id, &title)?;
+
+    // Background knowledge graph extraction from the conversation transcript
+    let segments = state
+        .memory
+        .get_conversation_segments(&id)
+        .unwrap_or_default();
+    if !segments.is_empty() {
+        let memory = state.inner().memory.clone();
+        let (provider, api_key, endpoint, model) = crate::current_llm_config(&app);
+        if !provider.is_empty() && !api_key.is_empty() {
+            tauri::async_runtime::spawn(async move {
+                let _ = memory
+                    .extract_from_conversation(
+                        &segments,
+                        &provider,
+                        &api_key,
+                        endpoint.as_deref(),
+                        &model,
+                    )
+                    .await;
+            });
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]

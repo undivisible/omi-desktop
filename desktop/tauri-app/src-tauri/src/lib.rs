@@ -1285,15 +1285,100 @@ fn delete_goal(state: tauri::State<'_, AppState>, id: String) -> Result<(), Stri
 #[tauri::command]
 fn run_dream_cycle(state: tauri::State<'_, AppState>) -> Result<String, String> {
     let brain = state.memory.brain();
-    // ponytail: calls gbrain's nightly cycle inline
-    // For scheduled/background runs, wire into AppState::open() with a timer
-    match brain.close_stale_open_loops(7) {
-        Ok(report) => Ok(format!(
-            "Dream cycle complete: closed {} stale loops",
-            report
-        )),
-        Err(e) => Err(format!("Dream cycle failed: {e}")),
+    let embedder = gbrain::HashEmbedder;
+    let report = gbrain::run_nightly_cycle(brain, &embedder)
+        .map_err(|e| format!("Dream cycle failed: {e}"))?;
+    Ok(format!(
+        "Dream cycle complete: {} hypotheses, {} links added, {} chunks indexed, {} loops closed",
+        report.hypothesis_pages, report.links_added, report.chunks_indexed, report.loops_closed
+    ))
+}
+
+#[tauri::command]
+async fn extract_knowledge(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    text: String,
+) -> Result<serde_json::Value, String> {
+    let (provider, api_key, endpoint, model) = current_llm_config(&app);
+    if provider.is_empty() || api_key.is_empty() {
+        return Err("No LLM provider configured. Set an API key in settings.".into());
     }
+    let report = state
+        .memory
+        .extract_knowledge_from_text(&text, &provider, &api_key, endpoint.as_deref(), &model)
+        .await?;
+    Ok(serde_json::json!({
+        "entities_added": report.entities_added,
+        "relationships_added": report.relationships_added,
+        "skipped": report.skipped,
+    }))
+}
+
+#[tauri::command]
+async fn extract_from_conversation(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    conversation_id: String,
+) -> Result<serde_json::Value, String> {
+    let segments = state
+        .memory
+        .get_conversation_segments(&conversation_id)
+        .map_err(|e| format!("Failed to load conversation: {e}"))?;
+    if segments.is_empty() {
+        return Err("Conversation has no segments to extract from".into());
+    }
+    let (provider, api_key, endpoint, model) = current_llm_config(&app);
+    if provider.is_empty() || api_key.is_empty() {
+        return Err("No LLM provider configured. Set an API key in settings.".into());
+    }
+    let report = state
+        .memory
+        .extract_from_conversation(&segments, &provider, &api_key, endpoint.as_deref(), &model)
+        .await?;
+    Ok(serde_json::json!({
+        "entities_added": report.entities_added,
+        "relationships_added": report.relationships_added,
+        "skipped": report.skipped,
+    }))
+}
+
+pub fn current_llm_config(app: &tauri::AppHandle) -> (String, String, Option<String>, String) {
+    let config_dir = app.path().app_config_dir().unwrap_or_default();
+    let settings_path = config_dir.join("settings.json");
+    let raw = fs::read_to_string(&settings_path).unwrap_or_default();
+    let json: serde_json::Value = if raw.is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(&raw).unwrap_or(serde_json::json!({}))
+    };
+    let provider = json
+        .get("provider")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let model = json
+        .get("model")
+        .and_then(|v| v.as_str())
+        .unwrap_or("gpt-4o-mini")
+        .to_string();
+    let endpoint = json
+        .get("endpoint")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let api_key = json
+        .get("providerKeys")
+        .and_then(|keys| keys.get(&provider))
+        .and_then(|entry| entry.get("key"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if api_key.is_empty() {
+        if let Ok(Some(val)) = keychain::get(TAURI_PROVIDER_SERVICE, &provider) {
+            return (provider, val, endpoint, model);
+        }
+    }
+    (provider, api_key, endpoint, model)
 }
 
 #[tauri::command]
@@ -1877,12 +1962,12 @@ async fn chat_completion(
 
     let resp = backend_bridge::chat_completion(req).await?;
 
-    if let Some(text) = latest_user_message {
+    if let Some(text) = latest_user_message.as_ref() {
         let _ = state.memory.append_chat(
             &thread_id,
             &crate::memory::ChatMessage {
                 sender: "user".into(),
-                text,
+                text: text.clone(),
                 timestamp: String::new(),
             },
         );
@@ -1897,6 +1982,16 @@ async fn chat_completion(
             timestamp: String::new(),
         },
     );
+
+    // Background knowledge graph extraction from the exchange
+    if let Some(user_text) = latest_user_message.as_ref() {
+        spawn_background_extraction(
+            state.inner().memory.clone(),
+            app.clone(),
+            user_text.clone(),
+            resp.content.clone(),
+        );
+    }
 
     Ok(serde_json::json!({
         "content": resp.content,
@@ -1916,6 +2011,46 @@ fn latest_user_message(messages: &[serde_json::Value]) -> Option<String> {
             .flatten()
             .map(str::to_string)
     })
+}
+
+/// Spawn a background task to extract knowledge graph entities from a chat exchange.
+/// Uses the configured LLM provider. Failures are silent (extraction is best-effort).
+fn spawn_background_extraction(
+    memory: Arc<MemoryDb>,
+    app: tauri::AppHandle,
+    user_message: String,
+    assistant_response: String,
+) {
+    if user_message.trim().len() < 20 && assistant_response.trim().len() < 20 {
+        return;
+    }
+    let (provider, api_key, endpoint, model) = current_llm_config(&app);
+    if provider.is_empty() || api_key.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let result = memory
+            .extract_from_chat_exchange(
+                &user_message,
+                &assistant_response,
+                &provider,
+                &api_key,
+                endpoint.as_deref(),
+                &model,
+            )
+            .await;
+        if let Ok(report) = result {
+            if report.entities_added > 0 {
+                let _ = app.emit(
+                    "graph-updated",
+                    serde_json::json!({
+                        "entities_added": report.entities_added,
+                        "relationships_added": report.relationships_added,
+                    }),
+                );
+            }
+        }
+    });
 }
 
 /// Streaming chat completion via SSE.
@@ -2003,12 +2138,12 @@ async fn chat_completion_stream(
         ));
     }
 
-    if let Some(text) = latest_user_message {
+    if let Some(text) = latest_user_message.as_ref() {
         let _ = state.memory.append_chat(
             &thread_id,
             &crate::memory::ChatMessage {
                 sender: "user".into(),
-                text,
+                text: text.clone(),
                 timestamp: String::new(),
             },
         );
@@ -2065,6 +2200,16 @@ async fn chat_completion_stream(
         );
     }
 
+    // Background knowledge graph extraction from the exchange
+    if let Some(user_text) = latest_user_message.as_ref() {
+        spawn_background_extraction(
+            state.inner().memory.clone(),
+            app.clone(),
+            user_text.clone(),
+            final_content.clone(),
+        );
+    }
+
     let _ = app.emit(
         "chat-stream",
         serde_json::json!({
@@ -2109,12 +2254,12 @@ async fn chat_completion_stream_rs_ai(
         xai_session: thread_id.clone(),
     };
     let mut stream = backend_bridge::chat_completion_stream(&req).await?;
-    if let Some(text) = latest_user_message {
+    if let Some(text) = latest_user_message.as_ref() {
         let _ = state.memory.append_chat(
             &thread_id,
             &crate::memory::ChatMessage {
                 sender: "user".into(),
-                text,
+                text: text.clone(),
                 timestamp: String::new(),
             },
         );
@@ -2156,6 +2301,16 @@ async fn chat_completion_stream_rs_ai(
                 text: full_content.clone(),
                 timestamp: String::new(),
             },
+        );
+    }
+
+    // Background knowledge graph extraction from the exchange
+    if let Some(user_text) = latest_user_message.as_ref() {
+        spawn_background_extraction(
+            state.inner().memory.clone(),
+            app.clone(),
+            user_text.clone(),
+            full_content.clone(),
         );
     }
 
@@ -3360,6 +3515,8 @@ pub fn run() {
             get_scan_roots,
             set_scan_roots,
             run_dream_cycle,
+            extract_knowledge,
+            extract_from_conversation,
             list_rewind_sessions,
             record_rewind_session,
             collect_diag_cmd,

@@ -3,7 +3,8 @@
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import MemoryGraph from "$lib/components/MemoryGraph.svelte";
   import { embeddingProviderConfig } from "$lib/embedding-provider";
-  import { searchMemories, searchWorkspaceEmbeddings, type MemoryNode, type MemorySearchHit, type SemanticSearchHit } from "$lib/tauri";
+  import { extractKnowledge, runDreamCycle, searchMemories, searchWorkspaceEmbeddings, type MemoryNode, type MemorySearchHit, type SemanticSearchHit } from "$lib/tauri";
+  import { showToast } from "$lib/app.svelte";
 
   type FileHit = { kind: "file"; id: string; path: string; snippet: string; score: number };
   type MemoryHit = MemorySearchHit | MemoryNode;
@@ -17,12 +18,46 @@
   let searching = $state(false);
   let messages = $state<MemoryMessage[]>([]);
   let hasSearched = $state(false);
+  let dreaming = $state(false);
+  let extracting = $state(false);
 
   const recent = $derived(
     app.nodes
       .filter((node) => !["user", "omi"].includes(node.id))
       .slice(0, 18),
   );
+
+  async function runDream() {
+    dreaming = true;
+    try {
+      const msg = await runDreamCycle();
+      showToast(msg);
+      await app.refreshGraph();
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Dream cycle failed");
+    } finally {
+      dreaming = false;
+    }
+  }
+
+  async function extractFromText() {
+    const text = query.trim();
+    if (!text) return;
+    extracting = true;
+    try {
+      const report = await extractKnowledge(text);
+      if (report.entities_added > 0) {
+        showToast(`Extracted ${report.entities_added} entities, ${report.relationships_added} relationships`);
+        await app.refreshGraph();
+      } else {
+        showToast("No entities found to extract");
+      }
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Extraction failed");
+    } finally {
+      extracting = false;
+    }
+  }
 
   function toneFor(type: string) {
     const key = type.toLowerCase();
@@ -123,6 +158,23 @@
       return [];
     }
   }
+
+  $effect(() => {
+    const unlisten = listenGraphUpdated();
+    return () => void unlisten.then((fn) => fn?.());
+  });
+
+  async function listenGraphUpdated(): Promise<(() => void) | undefined> {
+    try {
+      const { listen } = await import("@tauri-apps/api/event");
+      const unlisten = await listen<{ entities_added: number; relationships_added: number }>("graph-updated", () => {
+        void app.refreshGraph();
+      });
+      return unlisten;
+    } catch {
+      return undefined;
+    }
+  }
 </script>
 
 <div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col">
@@ -137,6 +189,30 @@
           <p class="m-0 max-w-[420px] text-[14px] leading-relaxed text-[var(--text-muted)]">
             Search people, companies, projects, and notes from your local knowledge graph.
           </p>
+          <div class="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-element)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-soft)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text)] disabled:opacity-40"
+              onclick={() => void runDream()}
+              disabled={dreaming}
+              aria-label="Run dream cycle"
+              title="Consolidate open loops, link orphans, refresh vectors"
+            >
+              <MaterialIcon name={dreaming ? "progress_activity" : "auto_awesome"} size={13} />
+              {dreaming ? "Dreaming…" : "Dream"}
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-element)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-soft)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text)] disabled:opacity-40"
+              onclick={() => void extractFromText()}
+              disabled={extracting || !query.trim()}
+              aria-label="Extract entities from text"
+              title="Extract knowledge graph entities from the search box"
+            >
+              <MaterialIcon name={extracting ? "progress_activity" : "hub"} size={13} />
+              {extracting ? "Extracting…" : "Extract"}
+            </button>
+          </div>
         </div>
         <div class="min-h-0 w-full flex-1">
           <MemoryGraph nodes={app.nodes} edges={app.edges} bare />

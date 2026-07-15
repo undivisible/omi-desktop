@@ -1,5 +1,5 @@
 import type { ChatMessage, MemoryEdge, MemoryNode, ProactiveEvent, ScanSnapshot, Settings } from "./tauri";
-import { defaultSettings } from "./tauri";
+import { defaultSettings, getMemoryGraph } from "./tauri";
 import { homeCardsFromMemory, type HomeCard } from "./home-cards";
 import { isMobileUserAgent } from "./runtime";
 
@@ -76,6 +76,15 @@ export const app = $state({
   /** Saved API keys map (persisted inside settings JSON under providerKeys if present) */
   providerKeys: {} as Record<string, { key: string; endpoint?: string; model?: string; embeddingModel?: string }>,
   providerModels: {} as Record<string, string[]>,
+  refreshGraph: async () => {
+    try {
+      const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
+      app.nodes = nodes;
+      app.edges = edges;
+    } catch {
+      // Graph refresh is best-effort
+    }
+  },
 });
 
 export function showToast(message: string, ms = 2800) {

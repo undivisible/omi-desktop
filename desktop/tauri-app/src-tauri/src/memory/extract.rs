@@ -1,0 +1,403 @@
+//! LLM-based knowledge graph extraction from conversation text.
+//! Ports upstream Omi's `extract_knowledge_from_memory()` pattern to Rust:
+//! sends conversation text to the configured LLM with a structured prompt,
+//! parses JSON entities + relationships, and upserts into gbrain.
+
+use super::*;
+use crate::backend_bridge::{self, ChatMsg, ChatRequest};
+use crate::memory::structs::slugify;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtractedEntity {
+    pub label: String,
+    pub entity_type: String,
+    pub aliases: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtractedRelationship {
+    pub source: String,
+    pub target: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtractionResult {
+    pub entities: Vec<ExtractedEntity>,
+    pub relationships: Vec<ExtractedRelationship>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtractionReport {
+    pub entities_added: usize,
+    pub relationships_added: usize,
+    pub skipped: usize,
+}
+
+const EXTRACTION_PROMPT: &str = r#"You are a knowledge graph extractor. Analyze the conversation and extract entities and relationships.
+
+Return ONLY valid JSON in this exact format:
+{"entities":[{"label":"Entity Name","entity_type":"person|organization|place|thing|concept|project|technology","aliases":["alt name"]}],"relationships":[{"source":"Entity A","target":"Entity B","label":"works_at|knows|uses|built_with|part_of|member_of|speaks|prefers|related_to|created|manages"}]}
+
+Rules:
+- Extract only concrete, factual entities mentioned in the conversation.
+- Use entity_type from: person, organization, place, thing, concept, project, technology.
+- Use relationship labels that are active verbs or prepositions: works_at, knows, uses, built_with, part_of, member_of, speaks, prefers, created, manages, related_to.
+- Source and target in relationships must match entity labels exactly.
+- Skip generic entities (the user, the assistant, today, now).
+- If no entities are found, return {"entities":[],"relationships":[]}.
+- Keep it concise: maximum 8 entities and 12 relationships per extraction."#;
+
+const MAX_CONVERSATION_CHARS: usize = 4000;
+
+impl MemoryDb {
+    /// Extract entities and relationships from conversation text using an LLM
+    /// and upsert them into the gbrain knowledge graph.
+    pub async fn extract_knowledge_from_text(
+        &self,
+        text: &str,
+        _provider: &str,
+        api_key: &str,
+        endpoint: Option<&str>,
+        model: &str,
+    ) -> Result<ExtractionReport, String> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() || trimmed.len() < 20 {
+            return Ok(ExtractionReport {
+                entities_added: 0,
+                relationships_added: 0,
+                skipped: 1,
+            });
+        }
+
+        let conversation = if trimmed.len() > MAX_CONVERSATION_CHARS {
+            &trimmed[..MAX_CONVERSATION_CHARS]
+        } else {
+            trimmed
+        };
+
+        let existing = self.list_nodes().unwrap_or_default();
+        let existing_labels: Vec<String> = existing
+            .iter()
+            .filter(|n| n.id != "user" && n.id != "omi")
+            .map(|n| n.label.clone())
+            .take(40)
+            .collect();
+
+        let existing_ctx = if existing_labels.is_empty() {
+            String::from("No existing entities.")
+        } else {
+            format!(
+                "Existing entities in the graph: {}",
+                existing_labels.join(", ")
+            )
+        };
+
+        let user_msg = format!(
+            "{EXTRACTION_PROMPT}\n\nExisting context: {existing_ctx}\n\nConversation:\n{conversation}"
+        );
+
+        let messages = vec![ChatMsg {
+            role: "user".into(),
+            text: user_msg,
+        }];
+
+        let req = ChatRequest {
+            messages,
+            model: model.to_string(),
+            api_key: api_key.to_string(),
+            endpoint: endpoint.map(str::to_string),
+            xai_oauth: false,
+            xai_session: String::new(),
+        };
+
+        let response = backend_bridge::chat_completion(req)
+            .await
+            .map_err(|e| format!("extraction LLM call failed: {e}"))?;
+
+        let extraction = parse_extraction_response(&response.content).unwrap_or(ExtractionResult {
+            entities: vec![],
+            relationships: vec![],
+        });
+
+        Ok(self.apply_extraction(extraction))
+    }
+
+    /// Apply an extraction result to the gbrain graph, upserting nodes and edges.
+    pub fn apply_extraction(&self, extraction: ExtractionResult) -> ExtractionReport {
+        let mut entities_added = 0usize;
+        let mut relationships_added = 0usize;
+
+        let label_to_slug: std::collections::HashMap<String, String> = extraction
+            .entities
+            .iter()
+            .map(|e| (e.label.to_lowercase(), slugify(&e.label)))
+            .collect();
+
+        for entity in &extraction.entities {
+            let slug = slugify(&entity.label);
+            if slug.is_empty() || slug == "user" || slug == "omi" {
+                continue;
+            }
+            let node = MemoryNode {
+                id: slug.clone(),
+                label: entity.label.clone(),
+                node_type: entity.entity_type.clone(),
+            };
+            if self.upsert_node(&node).is_ok() {
+                entities_added += 1;
+            }
+            // Link entity to user
+            let _ = self.upsert_edge(&MemoryEdge {
+                source: "user".into(),
+                target: slug,
+                label: "mentions".into(),
+            });
+        }
+
+        for rel in &extraction.relationships {
+            let source_slug = label_to_slug
+                .get(&rel.source.to_lowercase())
+                .cloned()
+                .unwrap_or_else(|| slugify(&rel.source));
+            let target_slug = label_to_slug
+                .get(&rel.target.to_lowercase())
+                .cloned()
+                .unwrap_or_else(|| slugify(&rel.target));
+
+            if source_slug.is_empty() || target_slug.is_empty() {
+                continue;
+            }
+            // Ensure both nodes exist
+            let _ = self.upsert_node(&MemoryNode {
+                id: source_slug.clone(),
+                label: rel.source.clone(),
+                node_type: "concept".into(),
+            });
+            let _ = self.upsert_node(&MemoryNode {
+                id: target_slug.clone(),
+                label: rel.target.clone(),
+                node_type: "concept".into(),
+            });
+
+            if self
+                .upsert_edge(&MemoryEdge {
+                    source: source_slug,
+                    target: target_slug,
+                    label: rel.label.clone(),
+                })
+                .is_ok()
+            {
+                relationships_added += 1;
+            }
+        }
+
+        ExtractionReport {
+            entities_added,
+            relationships_added,
+            skipped: 0,
+        }
+    }
+
+    /// Extract knowledge from a completed chat exchange.
+    /// Called after the assistant response is persisted.
+    pub async fn extract_from_chat_exchange(
+        &self,
+        user_message: &str,
+        assistant_response: &str,
+        provider: &str,
+        api_key: &str,
+        endpoint: Option<&str>,
+        model: &str,
+    ) -> Result<ExtractionReport, String> {
+        let combined = format!("User: {user_message}\nAssistant: {assistant_response}");
+        self.extract_knowledge_from_text(&combined, provider, api_key, endpoint, model)
+            .await
+    }
+
+    /// Extract knowledge from a finalized conversation transcript.
+    pub async fn extract_from_conversation(
+        &self,
+        segments: &[ConversationSegment],
+        provider: &str,
+        api_key: &str,
+        endpoint: Option<&str>,
+        model: &str,
+    ) -> Result<ExtractionReport, String> {
+        let transcript: String = segments
+            .iter()
+            .map(|seg| {
+                let speaker = seg.speaker_label.as_deref().unwrap_or(if seg.is_user {
+                    "User"
+                } else {
+                    "Speaker"
+                });
+                format!("{speaker}: {}", seg.text)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.extract_knowledge_from_text(&transcript, provider, api_key, endpoint, model)
+            .await
+    }
+}
+
+fn parse_extraction_response(content: &str) -> Option<ExtractionResult> {
+    let trimmed = content.trim();
+
+    // Try to find JSON in the response (LLMs sometimes wrap in markdown)
+    let json_str = extract_json_block(trimmed)?;
+    let parsed: ExtractionResult = serde_json::from_str(&json_str).ok()?;
+    if parsed.entities.is_empty() && parsed.relationships.is_empty() {
+        return None;
+    }
+    Some(parsed)
+}
+
+fn extract_json_block(text: &str) -> Option<String> {
+    // Direct JSON parse
+    if let Ok(_) = serde_json::from_str::<ExtractionResult>(text) {
+        return Some(text.to_string());
+    }
+    // Find first { and last }
+    let start = text.find('{')?;
+    let end = text.rfind('}')?;
+    if end > start {
+        let candidate = &text[start..=end];
+        if serde_json::from_str::<ExtractionResult>(candidate).is_ok() {
+            return Some(candidate.to_string());
+        }
+    }
+    // Try ```json block
+    if let Some(code_start) = text.find("```json") {
+        let after = &text[code_start + 7..];
+        if let Some(code_end) = after.find("```") {
+            let candidate = after[..code_end].trim();
+            if serde_json::from_str::<ExtractionResult>(candidate).is_ok() {
+                return Some(candidate.to_string());
+            }
+        }
+    }
+    // Try ``` block
+    if let Some(code_start) = text.find("```") {
+        let after = &text[code_start + 3..];
+        if let Some(code_end) = after.find("```") {
+            let candidate = after[..code_end].trim();
+            if serde_json::from_str::<ExtractionResult>(candidate).is_ok() {
+                return Some(candidate.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_extraction_response_handles_plain_json() {
+        let json = r#"{"entities":[{"label":"Acme Corp","entity_type":"organization","aliases":["Acme"]}],"relationships":[{"source":"Acme Corp","target":"John","label":"employs"}]}"#;
+        let result = parse_extraction_response(json).unwrap();
+        assert_eq!(result.entities.len(), 1);
+        assert_eq!(result.entities[0].label, "Acme Corp");
+        assert_eq!(result.relationships.len(), 1);
+    }
+
+    #[test]
+    fn parse_extraction_response_handles_markdown_wrapped_json() {
+        let content = "Here are the entities:\n```json\n{\"entities\":[{\"label\":\"Jane\",\"entity_type\":\"person\",\"aliases\":[]}],\"relationships\":[]}\n```\nDone.";
+        let result = parse_extraction_response(content).unwrap();
+        assert_eq!(result.entities.len(), 1);
+        assert_eq!(result.entities[0].label, "Jane");
+    }
+
+    #[test]
+    fn parse_extraction_response_returns_none_for_empty_extraction() {
+        let json = r#"{"entities":[],"relationships":[]}"#;
+        assert!(parse_extraction_response(json).is_none());
+    }
+
+    #[test]
+    fn parse_extraction_response_returns_none_for_invalid_json() {
+        assert!(parse_extraction_response("not json at all").is_none());
+        assert!(parse_extraction_response("").is_none());
+    }
+
+    #[test]
+    fn apply_extraction_upserts_nodes_and_edges() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        let extraction = ExtractionResult {
+            entities: vec![
+                ExtractedEntity {
+                    label: "Acme Corp".into(),
+                    entity_type: "organization".into(),
+                    aliases: vec!["Acme".into()],
+                },
+                ExtractedEntity {
+                    label: "Jane Doe".into(),
+                    entity_type: "person".into(),
+                    aliases: vec![],
+                },
+            ],
+            relationships: vec![ExtractedRelationship {
+                source: "Jane Doe".into(),
+                target: "Acme Corp".into(),
+                label: "works_at".into(),
+            }],
+        };
+        let report = db.apply_extraction(extraction);
+        assert_eq!(report.entities_added, 2);
+        assert_eq!(report.relationships_added, 1);
+
+        let (nodes, edges) = db.graph().unwrap();
+        assert!(nodes.iter().any(|n| n.label == "Acme Corp"));
+        assert!(nodes.iter().any(|n| n.label == "Jane Doe"));
+        assert!(edges.iter().any(|e| {
+            e.label == "works_at"
+                && nodes
+                    .iter()
+                    .find(|n| n.id == e.source)
+                    .is_some_and(|n| n.label == "Jane Doe")
+                && nodes
+                    .iter()
+                    .find(|n| n.id == e.target)
+                    .is_some_and(|n| n.label == "Acme Corp")
+        }));
+    }
+
+    #[test]
+    fn apply_extraction_skips_user_and_omi_entities() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        let extraction = ExtractionResult {
+            entities: vec![ExtractedEntity {
+                label: "User".into(),
+                entity_type: "person".into(),
+                aliases: vec![],
+            }],
+            relationships: vec![],
+        };
+        let report = db.apply_extraction(extraction);
+        assert_eq!(report.entities_added, 0);
+    }
+
+    #[test]
+    fn apply_extraction_creates_missing_relationship_nodes() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        let extraction = ExtractionResult {
+            entities: vec![],
+            relationships: vec![ExtractedRelationship {
+                source: " standalone entity".into(),
+                target: "other entity".into(),
+                label: "related_to".into(),
+            }],
+        };
+        let report = db.apply_extraction(extraction);
+        assert_eq!(report.relationships_added, 1);
+        let (nodes, _) = db.graph().unwrap();
+        assert!(nodes.iter().any(|n| n.label.contains("standalone")));
+    }
+}
