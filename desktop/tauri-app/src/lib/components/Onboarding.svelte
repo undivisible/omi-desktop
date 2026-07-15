@@ -454,6 +454,10 @@
     flex-direction: column;
     position: relative;
   }
+  .step-pane :global(> *) {
+    flex: 1 1 0%;
+    min-height: 0;
+  }
   .screen {
     flex: 1;
     min-height: 0;

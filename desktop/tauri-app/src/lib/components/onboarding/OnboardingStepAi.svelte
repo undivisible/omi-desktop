@@ -191,7 +191,7 @@
       {#each oauthProviders as p (p.id)}
         {@const st = app.settings.oauth[p.id] ?? "idle"}
         <button type="button"
-          class="flex justify-between items-center gap-3 p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-element)] text-[var(--text)] cursor-pointer {st==='connected'?'!border-[var(--accent)]':''} {st==='pending'?'!border-[var(--warn)]':''}"
+          class="flex justify-between items-center gap-3 p-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-element)] text-[var(--text)] cursor-pointer {st==='connected'?'!border-[var(--success)] !text-[var(--success)]':''} {st==='pending'?'!border-[var(--warn)]':''}"
           onclick={() => { showKeyPanel = false; void connectOauth(p.id); }} disabled={activeOauth === p.id}>
           <span class="inline-flex items-center gap-2.5"><MaterialIcon name={p.icon} size={18} />{p.label}</span>
           <span class="inline-flex items-center gap-1 text-xs" data-s={st}>
@@ -248,7 +248,7 @@
 </div>
 <div class="absolute right-9 bottom-8 z-5 flex gap-2.5 items-center">
   {#if anyConnected}
-    <button class="inline-flex items-center gap-2 rounded-full px-[18px] py-3 text-sm font-semibold cursor-pointer border border-[var(--border-focus)] bg-[var(--accent)] text-white hover:-translate-y-0.5 transition-transform" onclick={next}>Continue <MaterialIcon name="arrow_forward" size={16} /></button>
+    <button class="inline-flex items-center gap-2 rounded-full px-[18px] py-3 text-sm font-semibold cursor-pointer border border-[var(--border-focus)] bg-[var(--text)] text-[var(--bg)] hover:-translate-y-0.5 transition-transform" onclick={next}>Continue <MaterialIcon name="arrow_forward" size={16} /></button>
   {:else}
     <button class="inline-flex items-center gap-2 rounded-full px-[18px] py-3 text-sm font-semibold cursor-pointer border border-[var(--border-subtle)] bg-[var(--bg-element)] text-[var(--text-soft)] hover:-translate-y-0.5 transition-transform" onclick={skip}>Skip for now <MaterialIcon name="arrow_forward" size={16} /></button>
   {/if}
