@@ -1,3 +1,4 @@
+use rs_ai_core::{AiStream, Message, Prompt};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default)]
@@ -203,9 +204,10 @@ pub fn gemini_content(value: &serde_json::Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        gemini_body, gemini_url, stream_delta, xai_oauth_headers, xai_oauth_url,
+        gemini_body, gemini_url, rs_ai_prompt, stream_delta, xai_oauth_headers, xai_oauth_url,
         xai_responses_body, xai_responses_content, xai_responses_delta, ChatMsg, SseDecoder,
     };
+    use rs_ai_core::Prompt;
 
     #[test]
     fn decoder_keeps_an_event_split_across_chunks() {
@@ -303,6 +305,34 @@ mod tests {
             Some("hi")
         );
     }
+
+    #[test]
+    fn preserves_chat_roles_in_rs_ai_prompts() {
+        let prompt = rs_ai_prompt(&[
+            ChatMsg {
+                role: "developer".into(),
+                text: "Use the user's context".into(),
+            },
+            ChatMsg {
+                role: "assistant".into(),
+                text: "I can help".into(),
+            },
+            ChatMsg {
+                role: "user".into(),
+                text: "Plan my day".into(),
+            },
+        ]);
+        let Prompt::Messages(messages) = prompt else {
+            panic!("expected structured messages");
+        };
+        assert_eq!(messages[0].role, rs_ai_core::Role::System);
+        assert_eq!(messages[1].role, rs_ai_core::Role::Assistant);
+        assert_eq!(messages[2].role, rs_ai_core::Role::User);
+        assert!(matches!(
+            messages[2].content.as_slice(),
+            [rs_ai_core::ContentPart::Text { text }] if text == "Plan my day"
+        ));
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -334,8 +364,103 @@ pub struct Usage {
     pub completion_tokens: u32,
 }
 
+fn rs_ai_prompt(messages: &[ChatMsg]) -> Prompt {
+    Prompt::Messages(
+        messages
+            .iter()
+            .map(|message| match message.role.as_str() {
+                "system" | "developer" => Message::system(&message.text),
+                "assistant" => Message::assistant(&message.text),
+                _ => Message::user(&message.text),
+            })
+            .collect(),
+    )
+}
+
+async fn rs_ai_completion(req: &ChatRequest) -> Result<String, String> {
+    let prompt = rs_ai_prompt(&req.messages);
+    let endpoint = req.endpoint.as_deref();
+    let result = if is_gemini_endpoint(endpoint) {
+        rs_ai::gemini()
+            .api_key(&req.api_key)
+            .model(&req.model)
+            .generate_prompt(prompt)
+            .await
+    } else if endpoint.is_some_and(|url| url.contains("anthropic")) {
+        rs_ai::claude()
+            .api_key(&req.api_key)
+            .model(&req.model)
+            .generate_prompt(prompt)
+            .await
+    } else if endpoint.is_some_and(|url| url.contains("api.x.ai")) {
+        rs_ai::xai()
+            .api_key(&req.api_key)
+            .model(&req.model)
+            .generate_prompt(prompt)
+            .await
+    } else if endpoint.is_none() || endpoint == Some("https://api.openai.com/v1") {
+        rs_ai::chatgpt()
+            .api_key(&req.api_key)
+            .model(&req.model)
+            .generate_prompt(prompt)
+            .await
+    } else {
+        rs_ai::compatible(endpoint.unwrap_or_default())
+            .api_key(&req.api_key)
+            .model(&req.model)
+            .generate_prompt(prompt)
+            .await
+    };
+    result.map_err(|error| error.to_string())
+}
+
+pub async fn chat_completion_stream(req: &ChatRequest) -> Result<AiStream, String> {
+    let prompt = rs_ai_prompt(&req.messages);
+    let endpoint = req.endpoint.as_deref();
+    let result = if is_gemini_endpoint(endpoint) {
+        rs_ai::gemini()
+            .api_key(&req.api_key)
+            .model(&req.model)
+            .stream_prompt(prompt)
+            .await
+    } else if endpoint.is_some_and(|url| url.contains("anthropic")) {
+        rs_ai::claude()
+            .api_key(&req.api_key)
+            .model(&req.model)
+            .stream_prompt(prompt)
+            .await
+    } else if endpoint.is_some_and(|url| url.contains("api.x.ai")) {
+        rs_ai::xai()
+            .api_key(&req.api_key)
+            .model(&req.model)
+            .stream_prompt(prompt)
+            .await
+    } else if endpoint.is_none() || endpoint == Some("https://api.openai.com/v1") {
+        rs_ai::chatgpt()
+            .api_key(&req.api_key)
+            .model(&req.model)
+            .stream_prompt(prompt)
+            .await
+    } else {
+        rs_ai::compatible(endpoint.unwrap_or_default())
+            .api_key(&req.api_key)
+            .model(&req.model)
+            .stream_prompt(prompt)
+            .await
+    };
+    result.map_err(|error| error.to_string())
+}
+
 /// Send chat completion to provider API
 pub async fn chat_completion(req: ChatRequest) -> Result<ChatResponse, String> {
+    if !req.xai_oauth {
+        let content = rs_ai_completion(&req).await?;
+        return Ok(ChatResponse {
+            content,
+            model: req.model,
+            usage: None,
+        });
+    }
     let client = reqwest::Client::new();
     let endpoint = req
         .endpoint

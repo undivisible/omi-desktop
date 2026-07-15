@@ -1669,6 +1669,20 @@ async fn chat_completion_stream(
     use futures_util::StreamExt;
     use tauri::Emitter;
 
+    if !xai_oauth {
+        return chat_completion_stream_rs_ai(
+            app,
+            state,
+            thread_id,
+            latest_user_message,
+            messages,
+            model,
+            api_key,
+            endpoint,
+        )
+        .await;
+    }
+
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(300))
@@ -1807,6 +1821,97 @@ async fn chat_completion_stream(
         "content": final_content,
         "model": model,
         "interrupted": stalled || !complete,
+    }))
+}
+
+async fn chat_completion_stream_rs_ai(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    thread_id: String,
+    latest_user_message: Option<String>,
+    messages: Vec<backend_bridge::ChatMsg>,
+    model: String,
+    api_key: String,
+    endpoint: Option<String>,
+) -> Result<serde_json::Value, String> {
+    use futures_util::StreamExt;
+    use tauri::Emitter;
+
+    if let Some(text) = latest_user_message {
+        let _ = state.memory.append_chat(
+            &thread_id,
+            &crate::memory::ChatMessage {
+                sender: "user".into(),
+                text,
+                timestamp: String::new(),
+            },
+        );
+    }
+
+    let req = backend_bridge::ChatRequest {
+        messages,
+        model: model.clone(),
+        api_key,
+        endpoint,
+        xai_oauth: false,
+        xai_session: thread_id.clone(),
+    };
+    let mut stream = backend_bridge::chat_completion_stream(&req).await?;
+    let mut full_content = String::new();
+    let mut stalled = false;
+
+    while let Some(event) =
+        match tokio::time::timeout(std::time::Duration::from_secs(45), stream.next()).await {
+            Ok(event) => event,
+            Err(_) => {
+                stalled = true;
+                None
+            }
+        }
+    {
+        match event.map_err(|error| error.to_string())? {
+            rs_ai_core::StreamEvent::TextDelta { delta } => {
+                full_content.push_str(&delta);
+                let _ = app.emit(
+                    "chat-stream",
+                    serde_json::json!({
+                        "thread_id": thread_id,
+                        "delta": delta,
+                        "content": full_content,
+                    }),
+                );
+            }
+            rs_ai_core::StreamEvent::Error { error } => return Err(error),
+            _ => {}
+        }
+    }
+
+    if !full_content.is_empty() {
+        let _ = state.memory.append_chat(
+            &thread_id,
+            &crate::memory::ChatMessage {
+                sender: "assistant".into(),
+                text: full_content.clone(),
+                timestamp: String::new(),
+            },
+        );
+    }
+
+    let _ = app.emit(
+        "chat-stream",
+        serde_json::json!({
+            "thread_id": thread_id,
+            "delta": "",
+            "content": full_content,
+            "done": true,
+            "interrupted": stalled,
+        }),
+    );
+
+    Ok(serde_json::json!({
+        "content": full_content,
+        "model": model,
+        "interrupted": stalled,
     }))
 }
 
