@@ -469,7 +469,16 @@ mod platform {
 #[cfg(not(target_os = "macos"))]
 mod platform {
     use crate::capture_policy::SystemAudioCaptureMode;
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::{SampleFormat, Stream, StreamConfig};
     use serde::Serialize;
+    use std::sync::{mpsc, LazyLock, Mutex};
+
+    struct CaptureState {
+        recording: bool,
+        level: f32,
+        sample_rate: u32,
+    }
 
     #[derive(Clone, Serialize)]
     pub struct CaptureStatus {
@@ -478,6 +487,144 @@ mod platform {
         pub system_audio_capturing: bool,
         pub system_audio_message: Option<String>,
     }
+
+    enum CaptureControl {
+        Stop,
+    }
+
+    static STATE: LazyLock<Mutex<CaptureState>> = LazyLock::new(|| {
+        Mutex::new(CaptureState {
+            recording: false,
+            level: 0.0,
+            sample_rate: 16_000,
+        })
+    });
+    static CONTROL: LazyLock<Mutex<Option<mpsc::Sender<CaptureControl>>>> =
+        LazyLock::new(|| Mutex::new(None));
+
+    fn downmix(samples: &[f32], channels: usize) -> Vec<f32> {
+        samples
+            .chunks(channels.max(1))
+            .map(|frame| frame.iter().sum::<f32>() / frame.len() as f32)
+            .collect()
+    }
+
+    fn process_mono(mono: Vec<f32>) {
+        if mono.is_empty() {
+            return;
+        }
+        let level =
+            (mono.iter().map(|sample| sample * sample).sum::<f32>() / mono.len() as f32).sqrt();
+        if let Ok(mut state) = STATE.lock() {
+            state.level = level;
+        }
+        crate::rewind_core::append_audio_samples(&mono);
+        crate::stt::push_audio(mono);
+    }
+
+    fn process_samples(samples: impl Iterator<Item = f32>, channels: usize) {
+        let values: Vec<f32> = samples.collect();
+        if values.is_empty() {
+            return;
+        }
+        process_mono(downmix(&values, channels));
+    }
+
+    fn build_stream(
+        device: &cpal::Device,
+        config: &StreamConfig,
+        format: SampleFormat,
+    ) -> Result<Stream, String> {
+        let channels = config.channels as usize;
+        let on_error = |error| eprintln!("capture stream error: {error}");
+        match format {
+            SampleFormat::F32 => device
+                .build_input_stream(
+                    config,
+                    move |data: &[f32], _| process_samples(data.iter().copied(), channels),
+                    on_error,
+                    None,
+                )
+                .map_err(|error| error.to_string()),
+            SampleFormat::I16 => device
+                .build_input_stream(
+                    config,
+                    move |data: &[i16], _| {
+                        process_samples(
+                            data.iter().map(|sample| *sample as f32 / i16::MAX as f32),
+                            channels,
+                        )
+                    },
+                    on_error,
+                    None,
+                )
+                .map_err(|error| error.to_string()),
+            SampleFormat::U16 => device
+                .build_input_stream(
+                    config,
+                    move |data: &[u16], _| {
+                        process_samples(
+                            data.iter()
+                                .map(|sample| (*sample as f32 / u16::MAX as f32) * 2.0 - 1.0),
+                            channels,
+                        )
+                    },
+                    on_error,
+                    None,
+                )
+                .map_err(|error| error.to_string()),
+            format => Err(format!("Unsupported input sample format: {format:?}")),
+        }
+    }
+
+    fn start_microphone_capture() -> Result<(), String> {
+        if is_recording() {
+            return Ok(());
+        }
+        let (control_tx, control_rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("omi-capture".into())
+            .spawn(move || {
+                let result = (|| {
+                    let device = cpal::default_host()
+                        .default_input_device()
+                        .ok_or_else(|| "No default microphone is available".to_string())?;
+                    let supported = device
+                        .default_input_config()
+                        .map_err(|error| error.to_string())?;
+                    let config = supported.config();
+                    let stream = build_stream(&device, &config, supported.sample_format())?;
+                    stream.play().map_err(|error| error.to_string())?;
+                    Ok::<(Stream, u32), String>((stream, config.sample_rate.0))
+                })();
+                match result {
+                    Ok((stream, sample_rate)) => {
+                        let _ = ready_tx.send(Ok(sample_rate));
+                        let _ = control_rx.recv();
+                        drop(stream);
+                    }
+                    Err(error) => {
+                        let _ = ready_tx.send(Err(error));
+                    }
+                }
+            })
+            .map_err(|error| error.to_string())?;
+        let sample_rate = ready_rx
+            .recv()
+            .map_err(|_| "Capture thread exited before it started".to_string())??;
+        let mut state = STATE
+            .lock()
+            .map_err(|_| "Capture state is unavailable".to_string())?;
+        state.recording = true;
+        state.level = 0.0;
+        state.sample_rate = sample_rate;
+        *CONTROL
+            .lock()
+            .map_err(|_| "Capture control is unavailable".to_string())? = Some(control_tx);
+        Ok(())
+    }
+
     pub fn check_screen_permission() -> bool {
         true
     }
@@ -485,24 +632,39 @@ mod platform {
         true
     }
     pub fn start_capture() -> Result<(), String> {
-        Ok(())
+        start_microphone_capture()
     }
     pub fn start_meeting_capture(_: SystemAudioCaptureMode) -> Result<(), String> {
-        Ok(())
+        start_microphone_capture()
     }
-    pub fn stop_capture() {}
+    pub fn stop_capture() {
+        crate::stt::stop_streaming();
+        if let Ok(mut control) = CONTROL.lock() {
+            if let Some(sender) = control.take() {
+                let _ = sender.send(CaptureControl::Stop);
+            }
+        }
+        if let Ok(mut state) = STATE.lock() {
+            state.recording = false;
+            state.level = 0.0;
+        }
+    }
     pub fn is_recording() -> bool {
-        false
+        STATE.lock().map(|state| state.recording).unwrap_or(false)
     }
     pub fn get_audio_level() -> f32 {
-        0.0
+        STATE.lock().map(|state| state.level).unwrap_or(0.0)
     }
     pub fn sample_rate() -> u32 {
-        16_000
+        STATE
+            .lock()
+            .map(|state| state.sample_rate)
+            .unwrap_or(16_000)
     }
     pub fn get_capture_status() -> CaptureStatus {
+        let microphone = STATE.lock().map(|state| state.recording).unwrap_or(false);
         CaptureStatus {
-            microphone: false,
+            microphone,
             system_audio_requested: false,
             system_audio_capturing: false,
             system_audio_message: None,
