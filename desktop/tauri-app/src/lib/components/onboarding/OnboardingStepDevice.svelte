@@ -52,10 +52,10 @@
   <MaterialIcon name="bluetooth_searching" size={42} />
   <h1>Pair your device</h1>
   <p>Keep your Omi nearby. You can also pair it later in Settings.</p>
-  <button type="button" class="primary" onclick={() => void scan()} disabled={scanning}>{scanning ? "Scanning…" : "Scan for devices"}</button>
+  <button type="button" class="primary" onclick={() => void scan()} disabled={scanning} aria-label={scanning ? "Scanning for devices" : undefined}>{#if scanning}<span class="block h-4 w-24 animate-pulse rounded bg-black/20" aria-busy="true"></span>{:else}Scan for devices{/if}</button>
   {#if error}<p class="error">{error}</p>{/if}
   {#each devices as device (device.id)}
-    <div class="device"><span>{device.name} <small>{device.type}</small></span><button type="button" class="ghost" onclick={() => void connect(device)} disabled={device.connected || connecting === device.id}>{device.connected ? "Connected" : connecting === device.id ? "Connecting…" : "Connect"}</button></div>
+    <div class="device"><span>{device.name} <small>{device.type}</small></span><button type="button" class="ghost" onclick={() => void connect(device)} disabled={device.connected || connecting === device.id} aria-label={connecting === device.id ? `Connecting to ${device.name}` : undefined}>{#if device.connected}Connected{:else if connecting === device.id}<span class="block h-4 w-16 animate-pulse rounded bg-white/10" aria-busy="true"></span>{:else}Connect{/if}</button></div>
   {/each}
   {#if omiDevice}
     <form class="wifi" onsubmit={(event) => { event.preventDefault(); void setupWifi(); }}>
@@ -63,7 +63,7 @@
       <p>Your network details are sent directly to the connected Omi and are not saved in this app.</p>
       <input bind:value={ssid} autocomplete="off" placeholder="Wi-Fi network" aria-label="Wi-Fi network" />
       <input bind:value={password} type="password" autocomplete="new-password" placeholder="Wi-Fi password" aria-label="Wi-Fi password" />
-      <button type="submit" class="primary" disabled={wifiBusy || !ssid.trim() || !password}>{wifiBusy ? "Configuring…" : "Configure Wi-Fi"}</button>
+      <button type="submit" class="primary" disabled={wifiBusy || !ssid.trim() || !password} aria-label={wifiBusy ? "Configuring Wi-Fi" : undefined}>{#if wifiBusy}<span class="block h-4 w-24 animate-pulse rounded bg-black/20" aria-busy="true"></span>{:else}Configure Wi-Fi{/if}</button>
       {#if wifiMessage}<p class="wifi-message">{wifiMessage}</p>{/if}
     </form>
   {/if}

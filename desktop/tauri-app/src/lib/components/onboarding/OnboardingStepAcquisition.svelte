@@ -25,7 +25,7 @@
   }
 </script>
 
-<form class="flex flex-col justify-center gap-4 px-10 pb-24" onsubmit={(event) => { event.preventDefault(); void save(); }}>
+<form class="flex flex-1 flex-col justify-center gap-4 px-10 pb-24" onsubmit={(event) => { event.preventDefault(); void save(); }}>
   <div class="text-[clamp(32px,3.2vw,40px)] font-normal">How did you find Omi?</div>
   <p class="m-0 text-[var(--text-muted)] text-sm max-w-[560px]">This helps us understand which introductions are useful.</p>
   <div class="max-w-[560px] flex flex-wrap gap-2">

@@ -1,13 +1,15 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { app, showToast } from "$lib/app.svelte";
+  import { recordingShortcut } from "$lib/recording-shortcut";
   import { saveSettings } from "$lib/tauri";
 
   let { next }: { next: () => Promise<void> } = $props();
   let detected = $state(false);
   let capturing = $state(false);
+  let removeCapture: (() => void) | undefined;
   const shortcut = $derived(app.settings.recordShortcut || "⌘⇧R");
 
   function remapShortcut() {
@@ -15,21 +17,23 @@
     capturing = true;
     const capture = (event: KeyboardEvent) => {
       event.preventDefault();
-      if (["Meta", "Control", "Alt", "Shift"].includes(event.key)) return;
-      document.removeEventListener("keydown", capture);
-      const modifiers = [event.metaKey && "⌘", event.ctrlKey && "⌃", event.altKey && "⌥", event.shiftKey && "⇧"].filter(Boolean);
-      if (!modifiers.length) {
+      const value = recordingShortcut(event);
+      if (value === undefined) return;
+      removeCapture?.();
+      removeCapture = undefined;
+      if (!value) {
         capturing = false;
         showToast("Use a modifier key with your shortcut");
         return;
       }
-      app.settings.recordShortcut = [...modifiers, event.key === " " ? "Space" : event.key.length === 1 ? event.key.toUpperCase() : event.key].join("");
+      app.settings.recordShortcut = value;
       capturing = false;
       void saveSettings(app.settings)
         .then(() => showToast(`Recording shortcut set to ${app.settings.recordShortcut}`))
         .catch((error) => showToast(error instanceof Error ? error.message : "Could not save shortcut"));
     };
     document.addEventListener("keydown", capture);
+    removeCapture = () => document.removeEventListener("keydown", capture);
   }
 
   onMount(() => {
@@ -37,9 +41,11 @@
     void listen("record-shortcut", () => { detected = true; }).then((stop) => { unlisten = stop; });
     return () => unlisten?.();
   });
+
+  onDestroy(() => removeCapture?.());
 </script>
 
-<div class="flex flex-col justify-center gap-4 px-10 pb-24 voice-pane">
+<div class="flex flex-1 flex-col justify-center gap-4 px-10 pb-24 voice-pane">
   <div class="text-[clamp(32px,3.2vw,40px)] font-normal">Set your recording shortcut.</div>
   <p class="m-0 text-[var(--text-muted)] text-sm max-w-[560px]">This starts or stops listening. Click the keycap to change it, then press it once to test.</p>
   <div class="max-w-[560px] p-7 rounded-[28px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex flex-col gap-4 items-start">

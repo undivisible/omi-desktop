@@ -88,7 +88,7 @@
   }
 </script>
 
-<div class="flex flex-col items-start justify-center gap-4 px-10 pb-24 text-left">
+<div class="flex flex-1 flex-col items-start justify-center gap-4 px-10 pb-24 text-left">
   <div class="max-w-[min(980px,88vw)] text-[clamp(32px,3.2vw,40px)] font-normal leading-snug">Before we start, I need a few permissions for the best experience.</div>
   <div class="flex flex-col items-start gap-3">
     {#each activePermLines as line (line.key)}

@@ -1,18 +1,41 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { app } from "$lib/app.svelte";
+  import { app, showToast } from "$lib/app.svelte";
+  import { recordingShortcut } from "$lib/recording-shortcut";
   import { chatProviderConfig } from "$lib/chat-provider";
   import { connectedProviders } from "$lib/provider-models";
-  import { chatCompletion, startCapture, stopCapture, sttStart, sttStop, sttTranscript } from "$lib/tauri";
+  import { chatCompletion, saveSettings, startCapture, stopCapture, sttStart, sttStop, sttTranscript } from "$lib/tauri";
 
   let { next }: { next: () => Promise<void> } = $props();
   let status = $state<"ready" | "listening" | "responding" | "done" | "error">("ready");
   let transcript = $state("");
   let response = $state("");
   let error = $state("");
+  let capturing = $state(false);
+  let removeCapture: (() => void) | undefined;
   const shortcut = $derived(app.settings.recordShortcut || "⌘⇧R");
+
+  function remapShortcut() {
+    if (capturing || status === "listening" || status === "responding") return;
+    capturing = true;
+    const capture = (event: KeyboardEvent) => {
+      event.preventDefault();
+      const value = recordingShortcut(event);
+      if (value === undefined) return;
+      removeCapture?.();
+      removeCapture = undefined;
+      capturing = false;
+      if (!value) return showToast("Use a modifier key with your shortcut");
+      app.settings.recordShortcut = value;
+      void saveSettings(app.settings)
+        .then(() => showToast(`Recording shortcut set to ${value}`))
+        .catch((cause) => showToast(cause instanceof Error ? cause.message : "Could not save shortcut"));
+    };
+    document.addEventListener("keydown", capture);
+    removeCapture = () => document.removeEventListener("keydown", capture);
+  }
 
   function configuration() {
     const deepgramKey = app.providerKeys.deepgram?.key || app.settings.providerKeys?.deepgram?.key || "";
@@ -89,19 +112,21 @@
       window.speechSynthesis?.cancel();
       unlistenPressed?.();
       unlistenReleased?.();
-      if (status === "listening") void sttStop().finally(stopCapture);
+      if (status === "listening") void sttStop().catch(() => undefined).finally(() => void stopCapture().catch(() => undefined));
     };
   });
+
+  onDestroy(() => removeCapture?.());
 </script>
 
-<div class="flex flex-col justify-center gap-4 px-10 pb-24 voice-pane">
+<div class="flex flex-1 flex-col justify-center gap-4 px-10 pb-24 voice-pane">
   <div class="text-[clamp(32px,3.2vw,40px)] font-normal">Hold {shortcut} and ask Omi.</div>
   <p class="m-0 text-[var(--text-muted)] text-sm max-w-[560px]">Try asking: What should I focus on next?</p>
   <div class="max-w-[560px] p-7 rounded-[28px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex flex-col gap-4 items-start">
-    <div class="keycap h-14 min-w-36 px-5 rounded-xl bg-[var(--bg-element)] flex items-center justify-center gap-2 font-semibold" class:active={status === "listening"}>
-      <MaterialIcon name={status === "listening" ? "graphic_eq" : "keyboard_voice"} size={20} />{status === "listening" ? "Listening" : shortcut}
-    </div>
-    <p class="m-0 text-sm text-[var(--text-muted)]">{status === "ready" ? "Hold the shortcut while you speak, then release it." : status === "listening" ? "Listening… release when you are done." : status === "responding" ? "Omi is responding…" : status === "done" ? "Omi responded." : error}</p>
+    <button type="button" class="keycap h-14 min-w-36 px-5 rounded-xl bg-[var(--bg-element)] flex items-center justify-center gap-2 font-semibold cursor-pointer disabled:cursor-default" class:active={status === "listening"} onclick={remapShortcut} disabled={capturing || status === "listening" || status === "responding"} aria-label="Change recording shortcut">
+      <MaterialIcon name={status === "listening" ? "graphic_eq" : "keyboard_voice"} size={20} />{status === "listening" ? "Listening" : capturing ? "Press keys…" : shortcut}
+    </button>
+    <p class="m-0 text-sm text-[var(--text-muted)]">{status === "ready" ? "Click the keycap to change it, then hold it while you speak." : status === "listening" ? "Listening… release when you are done." : status === "responding" ? "Omi is responding…" : status === "done" ? "Omi responded." : error}</p>
     {#if transcript}<p class="m-0 text-sm">You: {transcript}</p>{/if}
     {#if response}<p class="m-0 text-sm">Omi: {response}</p>{/if}
     {#if status === "done"}<button class="inline-flex items-center gap-2 border-0 rounded-lg px-[18px] py-3 bg-[var(--text)] text-[var(--bg)] font-semibold cursor-pointer" onclick={() => void next()}>Continue <MaterialIcon name="chevron_right" size={15} /></button>{/if}

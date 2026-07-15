@@ -4,7 +4,7 @@
   let { start, skip }: { start: () => Promise<void>; skip: () => Promise<void> } = $props();
 </script>
 
-<div class="flex flex-col justify-center gap-4 px-10 pb-24 floating-pane">
+<div class="flex flex-1 flex-col justify-center gap-4 px-10 pb-24 floating-pane">
   <div class="text-[clamp(32px,3.2vw,40px)] font-normal">Ask Omi from anywhere.</div>
   <p class="m-0 text-[var(--text-muted)] text-sm max-w-[560px]">Open the Floating Bar and ask a real question. Omi keeps the answer in your chat history.</p>
   <div class="max-w-[560px] p-7 rounded-[28px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
