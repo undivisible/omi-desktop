@@ -3,7 +3,6 @@ pub mod briefing;
 pub mod content;
 pub mod db;
 pub mod structs;
-pub mod sync;
 pub mod tasks;
 
 pub(crate) use briefing::proactive_briefing_in;
@@ -73,6 +72,55 @@ mod tests {
         );
         db.save_draft("t-work", "  ").unwrap();
         assert_eq!(db.load_draft("t-work").unwrap(), None);
+    }
+
+    #[test]
+    fn chat_thread_archive_and_delete_keep_or_remove_local_records() {
+        let dir = TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        db.create_chat_thread("t-delete", "Delete me").unwrap();
+        db.append_chat(
+            "t-delete",
+            &ChatMessage {
+                sender: "user".into(),
+                text: "remove this".into(),
+                timestamp: String::new(),
+            },
+        )
+        .unwrap();
+        db.save_draft("t-delete", "draft").unwrap();
+
+        db.archive_chat_thread("t-delete").unwrap();
+        assert!(db
+            .list_chat_threads()
+            .unwrap()
+            .iter()
+            .all(|thread| thread.id != "t-delete"));
+        assert_eq!(
+            db.conn()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM chat WHERE thread_id = 't-delete'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap(),
+            1
+        );
+
+        db.delete_chat_thread("t-delete").unwrap();
+        assert_eq!(
+            db.conn()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM chat WHERE thread_id = 't-delete'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap(),
+            0
+        );
+        assert_eq!(db.load_draft("t-delete").unwrap(), None);
     }
 
     #[test]

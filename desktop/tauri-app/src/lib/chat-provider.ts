@@ -1,5 +1,5 @@
 import type { Settings } from "./tauri";
-import type { ProviderCredential } from "./provider-models";
+import { availableProviderModels, type ProviderCredential } from "./provider-models";
 
 export type ChatProviderConfig = {
   provider: string;
@@ -29,7 +29,7 @@ export function selectedChatModel(
   credential: ProviderCredential | undefined,
   models: Record<string, string[]> = {},
 ): string {
-  const available = models[provider] || [];
+  const available = availableProviderModels(provider, credential, models[provider]);
   if (selected && available.includes(selected)) return selected;
   return credential?.model?.trim() || available[0] || "";
 }

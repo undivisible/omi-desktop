@@ -62,6 +62,91 @@ pub fn stream_delta(data: &str) -> Option<String> {
         })
 }
 
+pub fn xai_responses_body(messages: &[ChatMsg], model: &str, stream: bool) -> serde_json::Value {
+    let instructions = messages
+        .iter()
+        .filter(|message| message.role == "system" || message.role == "developer")
+        .map(|message| message.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let input = messages
+        .iter()
+        .filter(|message| message.role != "system" && message.role != "developer")
+        .map(|message| {
+            serde_json::json!({
+                "role": message.role,
+                "content": [{ "type": "input_text", "text": message.text }],
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut body = serde_json::json!({
+        "model": model,
+        "input": input,
+        "stream": stream,
+    });
+    if !instructions.is_empty() {
+        body["instructions"] = serde_json::Value::String(instructions);
+    }
+    body
+}
+
+pub fn xai_responses_content(value: &serde_json::Value) -> Option<String> {
+    value["output_text"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| {
+            let content = value["output"]
+                .as_array()?
+                .iter()
+                .flat_map(|output| output["content"].as_array().into_iter().flatten())
+                .filter_map(|part| part["text"].as_str())
+                .collect::<String>();
+            (!content.is_empty()).then_some(content)
+        })
+}
+
+pub fn xai_responses_delta(data: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(data)
+        .ok()
+        .and_then(|value| {
+            (value["type"].as_str() == Some("response.output_text.delta"))
+                .then(|| value["delta"].as_str().map(str::to_owned))
+                .flatten()
+        })
+}
+
+pub fn xai_oauth_url(endpoint: &str, model: &str) -> String {
+    if xai_cli_proxy_model(model) {
+        "https://cli-chat-proxy.grok.com/v1/responses".to_string()
+    } else {
+        format!("{endpoint}/responses")
+    }
+}
+
+pub fn xai_oauth_headers(model: &str, session_id: &str) -> Vec<(&'static str, String)> {
+    if !xai_cli_proxy_model(model) {
+        return Vec::new();
+    }
+    vec![
+        ("x-grok-client-identifier", "pi-xai-oauth".to_string()),
+        ("x-grok-client-version", "0.2.16".to_string()),
+        ("x-xai-token-auth", "xai-grok-cli".to_string()),
+        ("x-grok-model-override", normalized_xai_model(model)),
+        ("x-grok-conv-id", session_id.to_string()),
+    ]
+}
+
+fn xai_cli_proxy_model(model: &str) -> bool {
+    matches!(
+        normalized_xai_model(model).as_str(),
+        "grok-build" | "grok-composer-2.5-fast"
+    )
+}
+
+fn normalized_xai_model(model: &str) -> String {
+    model.rsplit('/').next().unwrap_or_default().to_lowercase()
+}
+
 pub fn is_gemini_endpoint(endpoint: Option<&str>) -> bool {
     endpoint.is_some_and(|value| value.contains("generativelanguage.googleapis.com"))
 }
@@ -117,7 +202,10 @@ pub fn gemini_content(value: &serde_json::Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{gemini_body, gemini_url, stream_delta, ChatMsg, SseDecoder};
+    use super::{
+        gemini_body, gemini_url, stream_delta, xai_oauth_headers, xai_oauth_url,
+        xai_responses_body, xai_responses_content, xai_responses_delta, ChatMsg, SseDecoder,
+    };
 
     #[test]
     fn decoder_keeps_an_event_split_across_chunks() {
@@ -182,6 +270,39 @@ mod tests {
         assert_eq!(body["contents"][1]["role"], "model");
         assert_eq!(gemini_url("https://generativelanguage.googleapis.com/v1beta", "models/gemini-2.0-flash", true), "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse");
     }
+
+    #[test]
+    fn builds_and_reads_xai_responses_requests() {
+        let messages = vec![
+            ChatMsg {
+                role: "system".into(),
+                text: "Be brief".into(),
+            },
+            ChatMsg {
+                role: "user".into(),
+                text: "Hello".into(),
+            },
+        ];
+        let body = xai_responses_body(&messages, "grok-4.5", true);
+        assert_eq!(body["instructions"], "Be brief");
+        assert_eq!(body["input"][0]["content"][0]["type"], "input_text");
+        assert_eq!(
+            xai_responses_content(&serde_json::json!({ "output_text": "hi" })).as_deref(),
+            Some("hi")
+        );
+        assert_eq!(
+            xai_oauth_url("https://api.x.ai/v1", "grok-build"),
+            "https://cli-chat-proxy.grok.com/v1/responses"
+        );
+        assert_eq!(
+            xai_oauth_headers("grok-build", "session")[3],
+            ("x-grok-model-override", "grok-build".to_string())
+        );
+        assert_eq!(
+            xai_responses_delta(r#"{"type":"response.output_text.delta","delta":"hi"}"#).as_deref(),
+            Some("hi")
+        );
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -190,6 +311,8 @@ pub struct ChatRequest {
     pub model: String,
     pub api_key: String,
     pub endpoint: Option<String>,
+    pub xai_oauth: bool,
+    pub xai_session: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -243,7 +366,11 @@ pub async fn chat_completion(req: ChatRequest) -> Result<ChatResponse, String> {
             })
             .ok_or("Gemini returned no text content".into());
     }
-    let url = format!("{}/chat/completions", endpoint);
+    let url = if req.xai_oauth {
+        xai_oauth_url(endpoint, &req.model)
+    } else {
+        format!("{endpoint}/chat/completions")
+    };
 
     let messages: Vec<serde_json::Value> = req
         .messages
@@ -256,11 +383,15 @@ pub async fn chat_completion(req: ChatRequest) -> Result<ChatResponse, String> {
         })
         .collect();
 
-    let body = serde_json::json!({
-        "model": req.model,
-        "messages": messages,
-        "max_tokens": 2048,
-    });
+    let body = if req.xai_oauth {
+        xai_responses_body(&req.messages, &req.model, false)
+    } else {
+        serde_json::json!({
+            "model": req.model,
+            "messages": messages,
+            "max_tokens": 2048,
+        })
+    };
 
     // Anthropic uses different headers and endpoint
     let is_anthropic = url.contains("anthropic");
@@ -280,11 +411,21 @@ pub async fn chat_completion(req: ChatRequest) -> Result<ChatResponse, String> {
             .await
             .map_err(|e| format!("Request failed: {}", e))?
     } else {
-        client
+        let request = client
             .post(&url)
             .header("Authorization", format!("Bearer {}", req.api_key))
             .header("Content-Type", "application/json")
-            .json(&body)
+            .json(&body);
+        let request = if req.xai_oauth {
+            xai_oauth_headers(&req.model, &req.xai_session)
+                .into_iter()
+                .fold(request, |request, (name, value)| {
+                    request.header(name, value)
+                })
+        } else {
+            request
+        };
+        request
             .send()
             .await
             .map_err(|e| format!("Request failed: {}", e))?
@@ -301,10 +442,14 @@ pub async fn chat_completion(req: ChatRequest) -> Result<ChatResponse, String> {
         .await
         .map_err(|e| format!("Parse error: {}", e))?;
 
-    let content = data["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
+    let content = if req.xai_oauth {
+        xai_responses_content(&data).ok_or("xAI returned no text content")?
+    } else {
+        data["choices"][0]["message"]["content"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    };
 
     let model = data["model"].as_str().unwrap_or(&req.model).to_string();
 

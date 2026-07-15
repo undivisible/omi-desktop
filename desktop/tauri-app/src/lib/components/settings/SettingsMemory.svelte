@@ -76,7 +76,6 @@
 
 <div class="settings-section">
 
-                        <h2>Memory</h2>
                         <p class="sub">Local SQLite graph + soul-style personal context (openclaw soul.md patterns).</p>
                         <div class="setting-row"><span>Database</span><span class="sub">{memoryPath || "~/.omi/memory.db"}</span></div>
                         <div class="setting-row"><span>Nodes</span><span class="sub">{app.nodes.length}</span></div>

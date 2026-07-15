@@ -18,6 +18,7 @@
   import SettingsDiagnostics from "./settings/SettingsDiagnostics.svelte";
   import SettingsAccount from "./settings/SettingsAccount.svelte";
   import SettingsGeneral from "./settings/SettingsGeneral.svelte";
+  import SettingsApps from "./settings/SettingsApps.svelte";
   import Help from "./Help.svelte";
 
   const sections: [SettingsSection, string, string][] = [
@@ -26,6 +27,7 @@
     ["providers", "Providers", "key"],
     ["memory", "Memory", "psychology"],
     ["connect", "Connect data", "hub"],
+    ["apps", "Apps", "extension"],
     ["rewind", "Rewind", "history"],
     ["transcription", "Transcription", "mic"],
     ["notifications", "Notifications", "notifications"],
@@ -58,6 +60,7 @@
         {:else if app.settingsSection === "providers"}<SettingsProviders />
         {:else if app.settingsSection === "memory"}<SettingsMemory />
         {:else if app.settingsSection === "connect"}<SettingsConnect />
+        {:else if app.settingsSection === "apps"}<SettingsApps />
         {:else if app.settingsSection === "rewind"}<SettingsRewind />
         {:else if app.settingsSection === "transcription"}<SettingsTranscription />
         {:else if app.settingsSection === "notifications"}<SettingsNotifications />
@@ -77,10 +80,10 @@
 </div>
 
 <style>
-  .settings { flex: 1; min-height: 0; display: flex; border: 1px solid var(--border-subtle); border-radius: 0; overflow: hidden; background: var(--bg-elevated); }
-  .settings-nav { width: 180px; border-right: 1px solid var(--border-subtle); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+  .settings { flex: 1; min-height: 0; box-sizing: border-box; display: flex; margin: var(--pane-inset); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); overflow: hidden; background: var(--bg-elevated); }
+  .settings-nav { flex: 0 0 180px; min-height: 0; overflow-y: auto; border-right: 1px solid var(--border-subtle); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
   .settings-nav button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text-soft); border-radius: 4px; padding: 10px; font: inherit; cursor: pointer; text-align: left; }
   .settings-nav button.on, .settings-nav button:hover { background: var(--bg-active); color: var(--text); }
-  .settings-body { flex: 1; position: relative; min-height: 0; }
-  .settings-pane { position: absolute; inset: 0; overflow: auto; padding: 18px 20px; }
+  .settings-body { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+  .settings-pane { position: absolute; inset: 0; overflow: auto; padding: 24px; }
 </style>

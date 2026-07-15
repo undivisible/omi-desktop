@@ -77,6 +77,7 @@ pub struct ChatThread {
     pub id: String,
     pub title: String,
     pub updated_at: String,
+    pub archived: bool,
     pub messages: Vec<ChatMessage>,
 }
 

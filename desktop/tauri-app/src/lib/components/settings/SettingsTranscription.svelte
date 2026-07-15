@@ -25,7 +25,6 @@
 
 <div class="settings-section">
 
-                        <h2>Transcription</h2>
                         <div class="setting-row"><span>Language mode</span>
                           <select class="setting-select" onchange={(e) => { app.settings.transcriptionAutoDetect = (e.target as HTMLSelectElement).value === "auto"; debouncedSave(); }}>
                             <option value="auto" selected={app.settings.transcriptionAutoDetect !== false}>Multi-language auto</option>

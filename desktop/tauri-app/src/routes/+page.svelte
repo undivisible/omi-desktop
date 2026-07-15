@@ -10,8 +10,9 @@
   import TrafficLights from "$lib/components/TrafficLights.svelte";
   import { listeningResumeKey } from "$lib/listening-resume";
   import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
-  import { getSettings, listeningStart, listeningStop, restoreAuthSession } from "$lib/tauri";
+  import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession } from "$lib/tauri";
   import { listen } from "@tauri-apps/api/event";
+  import { TooltipProvider } from "kumo-svelte";
 
   let mode = $state<"main" | "notch">("main");
   let ready = $state(false);
@@ -57,6 +58,14 @@
       if (mode === "main") {
         try {
           const settings = await getSettings();
+          const oauth = await getOAuthStatus().catch(() => undefined);
+          settings.oauth = {
+            ...settings.oauth,
+            openai: oauth?.openai || "idle",
+            grok: oauth?.grok || "idle",
+            ...oauth,
+          };
+          if (!settings.provider && settings.oauth.grok === "connected") settings.provider = "grok";
           app.settings = settings;
           const deepgramKey = listeningResumeKey(settings);
           if (deepgramKey) {
@@ -87,28 +96,30 @@
   });
 </script>
 
-{#if !ready}
-  <div class="shell boot">Loading Omi…</div>
-{:else if mode === "notch"}
-  <Notch />
-{:else}
-  <div class="shell">
-    {#if !app.mobile}<TrafficLights />{/if}
-    <div class="body">
-      {#if !app.onboarded}
-        <div class="fade-shell" in:fade={{ duration: 240 }}>
-          <Onboarding />
-        </div>
-      {:else}
-        <div class="fade-shell" in:fade={{ duration: 280 }}>
-          <Workspace />
-        </div>
-      {/if}
+<TooltipProvider>
+  {#if !ready}
+    <div class="shell boot">Loading Omi…</div>
+  {:else if mode === "notch"}
+    <Notch />
+  {:else}
+    <div class="shell">
+      {#if !app.mobile}<TrafficLights />{/if}
+      <div class="body">
+        {#if !app.onboarded}
+          <div class="fade-shell" in:fade={{ duration: 240 }}>
+            <Onboarding />
+          </div>
+        {:else}
+          <div class="fade-shell" in:fade={{ duration: 280 }}>
+            <Workspace />
+          </div>
+        {/if}
+      </div>
     </div>
-  </div>
-{/if}
+  {/if}
 
-<Toast />
+  <Toast />
+</TooltipProvider>
 
 <style>
   :global(html),
@@ -117,8 +128,8 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: var(--bg, #111110);
-    color: var(--text, #eeeeec);
+    background: var(--bg, #0f0f0f);
+    color: var(--text, #fff);
     font-family: var(--font);
   }
 

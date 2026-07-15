@@ -313,7 +313,6 @@
 
 <div class="rewind">
   <div class="rewind-header">
-    <h2>Rewind</h2>
     <button type="button" class="ghost sm" onclick={startRecording} disabled={recordingNew}>
       <MaterialIcon name="fiber_manual_record" size={14} />
       {recordingNew ? "Capturing…" : "Capture frame"}
@@ -452,14 +451,9 @@
     flex-direction: column;
     height: 100%;
     gap: 16px;
-    padding: 4px;
+    padding: 0;
   }
-  .rewind-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .rewind-header h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .rewind-header { display: flex; justify-content: flex-end; }
   .meeting-mode { display:flex; align-items:center; gap:8px; padding:12px; border:1px solid var(--border); border-radius:10px; flex-wrap:wrap; }
   .meeting-mode h3 { margin:0; font-size:13px; }
   .meeting-mode .sub { margin:3px 0 0; font-size:11px; }

@@ -19,7 +19,6 @@
 
 <div class="settings-section">
 
-                        <h2>Notifications</h2>
                         <div class="setting-row"><span>Enabled</span>
                           <button type="button" class="ghost sm" onclick={() => { app.settings.notificationsEnabled = !(app.settings.notificationsEnabled ?? true); debouncedSave(); }}>{(app.settings.notificationsEnabled ?? true) ? "On" : "Off"}</button>
                         </div>

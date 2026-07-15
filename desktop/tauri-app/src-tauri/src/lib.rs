@@ -6,6 +6,7 @@ mod ble;
 mod capture;
 mod capture_policy;
 mod cloud_sync;
+mod commands;
 mod export;
 mod firebase_config;
 mod firestore;
@@ -31,11 +32,8 @@ mod rewind_core;
 mod rewind_ocr;
 mod rewind_scheduler;
 mod scan;
-mod shell;
 mod speech_profile;
 mod stt;
-mod web_search;
-mod writing_tools;
 
 #[cfg(desktop)]
 use assistants::start_scheduler;
@@ -82,8 +80,8 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 
 use oauth::{
-    connect_anthropic_token, get_tokens, start_provider_oauth, submit_manual_oauth_code, OAuthHub,
-    OAuthState,
+    connect_anthropic_token, fresh_xai_access_token, get_tokens, start_provider_oauth,
+    submit_manual_oauth_code, OAuthHub, OAuthState,
 };
 use permissions::{
     app_shortcut, check_permissions, create_settings_drag_alias, open_permission_settings,
@@ -96,16 +94,19 @@ use scan::{
     cached_scan, default_scan_roots, persist_scan, scan_workspace_depth, scan_workspace_with_roots,
     ScanSnapshot,
 };
-use writing_tools::configure_writing_tools;
 
 use capture_policy::SystemAudioCaptureMode;
-use memory::{
-    Conversation, ConversationSegment, FocusSession, LiveNote, MeetingBrief, MemoryDb, MemoryEdge,
-    MemoryNode, StoredInsight,
+use commands::conversations::{
+    archive_chat_thread, create_chat_thread, delete_chat_draft, delete_chat_thread,
+    delete_conversation, finalize_conversation, get_chat_threads, get_conversation,
+    get_conversation_segments, get_memory_graph, get_memory_path, list_chat_drafts,
+    list_conversations, load_chat_draft, rename_chat_thread, rename_conversation_speaker,
+    save_chat_draft, search_conversations, start_new_conversation, update_conversation_segment,
 };
+use memory::{FocusSession, LiveNote, MeetingBrief, MemoryDb, StoredInsight};
 
 pub struct AppState {
-    pub memory: MemoryDb,
+    pub memory: Arc<MemoryDb>,
     pub last_scan: Mutex<Option<ScanSnapshot>>,
     pub oauth: Arc<OAuthHub>,
     #[cfg(desktop)]
@@ -120,7 +121,7 @@ impl AppState {
             MemoryDb::open().expect("memory db required")
         });
         Self {
-            memory,
+            memory: Arc::new(memory),
             last_scan: Mutex::new(None),
             oauth: Arc::new(OAuthHub::default()),
             #[cfg(desktop)]
@@ -233,7 +234,7 @@ fn get_username() -> String {
 use reset::wipe_tauri_data;
 
 #[tauri::command]
-fn get_settings(app: tauri::AppHandle) -> String {
+fn get_settings(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> String {
     let config_dir = app.path().app_config_dir().unwrap_or_default();
     let settings_path = config_dir.join("settings.json");
     let raw = if settings_path.exists() {
@@ -294,6 +295,17 @@ fn get_settings(app: tauri::AppHandle) -> String {
     {
         if let Some(token) = auth_session::current_token() {
             json["authToken"] = serde_json::Value::String(token);
+        }
+    }
+    if !json["oauth"].is_object() {
+        json["oauth"] = serde_json::json!({});
+    }
+    if let Some(oauth) = json["oauth"].as_object_mut() {
+        for provider in ["openai", "grok", "anthropic"] {
+            oauth.insert(
+                provider.to_string(),
+                serde_json::to_value(state.oauth.verified_status(provider)).unwrap_or_default(),
+            );
         }
     }
     serde_json::to_string(&json).unwrap_or_default()
@@ -442,6 +454,12 @@ mod provider_model_tests {
         });
         assert_eq!(model_ids(&response, true), ["gemini-2.0-flash"]);
     }
+
+    #[test]
+    fn preserves_authenticated_grok_model_ids() {
+        let response = json!({ "data": [{ "id": "grok-4.5" }] });
+        assert_eq!(model_ids(&response, false), ["grok-4.5"]);
+    }
 }
 
 #[tauri::command]
@@ -454,14 +472,13 @@ async fn list_provider_models(
     if provider == "anthropic" {
         return Ok(Vec::new());
     }
-    let token = api_key
-        .filter(|key| !key.trim().is_empty())
-        .or_else(|| {
-            (provider == "grok")
-                .then(|| get_tokens(&state.oauth, "grok").map(|tokens| tokens.access_token))
-                .flatten()
-        })
-        .ok_or("Connect this provider before loading models")?;
+    let token = if let Some(api_key) = api_key.filter(|key| !key.trim().is_empty()) {
+        api_key
+    } else if provider == "grok" {
+        fresh_xai_access_token(&state.oauth).await?
+    } else {
+        return Err("Connect this provider before loading models".into());
+    };
     let base = endpoint
         .filter(|endpoint| !endpoint.trim().is_empty())
         .unwrap_or_else(|| provider_endpoint(&provider).into());
@@ -845,11 +862,6 @@ mod diagnostics_tests {
             Some(2.0)
         );
     }
-}
-
-#[tauri::command]
-fn run_shell_command(program: String, args: Vec<String>) -> Result<String, String> {
-    shell::run(program, args)
 }
 
 #[tauri::command]
@@ -1373,17 +1385,25 @@ fn oauth_has_tokens(state: tauri::State<'_, AppState>, provider: String) -> bool
 fn get_oauth_status(
     state: tauri::State<'_, AppState>,
 ) -> std::collections::HashMap<String, OAuthState> {
-    state.oauth.all()
+    state
+        .oauth
+        .all()
+        .into_keys()
+        .map(|provider| {
+            let status = state.oauth.verified_status(&provider);
+            (provider, status)
+        })
+        .collect()
 }
 
 #[tauri::command]
 fn poll_oauth(state: tauri::State<'_, AppState>, provider: String) -> OAuthState {
-    state.oauth.get(&provider)
+    state.oauth.verified_status(&provider)
 }
 
 #[tauri::command]
 fn mark_oauth_connected(state: tauri::State<'_, AppState>, provider: String) -> OAuthState {
-    let cur = state.oauth.get(&provider);
+    let cur = state.oauth.verified_status(&provider);
     if cur == OAuthState::Connected {
         return cur;
     }
@@ -1402,129 +1422,6 @@ fn mark_oauth_connected(state: tauri::State<'_, AppState>, provider: String) -> 
         return cur;
     }
     cur
-}
-
-#[tauri::command]
-fn get_chat_threads(state: tauri::State<'_, AppState>) -> Result<Vec<memory::ChatThread>, String> {
-    state.memory.list_chat_threads()
-}
-
-#[tauri::command]
-fn create_chat_thread(
-    state: tauri::State<'_, AppState>,
-    id: String,
-    title: String,
-) -> Result<(), String> {
-    state.memory.create_chat_thread(&id, &title)
-}
-
-// --- Chat Drafts ---
-#[tauri::command]
-fn save_chat_draft(
-    state: tauri::State<'_, AppState>,
-    thread_id: String,
-    text: String,
-) -> Result<(), String> {
-    state.memory.save_draft(&thread_id, &text)
-}
-
-#[tauri::command]
-fn load_chat_draft(
-    state: tauri::State<'_, AppState>,
-    thread_id: String,
-) -> Result<Option<String>, String> {
-    state.memory.load_draft(&thread_id)
-}
-
-#[tauri::command]
-fn list_chat_drafts(
-    state: tauri::State<'_, AppState>,
-) -> Result<Vec<(String, String, String)>, String> {
-    state.memory.list_drafts()
-}
-
-#[tauri::command]
-fn delete_chat_draft(state: tauri::State<'_, AppState>, thread_id: String) -> Result<(), String> {
-    state.memory.delete_draft(&thread_id)
-}
-
-#[tauri::command]
-fn get_memory_graph(state: tauri::State<'_, AppState>) -> (Vec<MemoryNode>, Vec<MemoryEdge>) {
-    state.memory.graph().unwrap_or_default()
-}
-
-#[tauri::command]
-fn get_memory_path() -> String {
-    MemoryDb::path_display()
-}
-
-#[tauri::command]
-fn list_conversations(
-    state: tauri::State<'_, AppState>,
-    limit: Option<usize>,
-) -> Vec<Conversation> {
-    state
-        .memory
-        .list_conversations(limit.unwrap_or(50))
-        .unwrap_or_default()
-}
-
-#[tauri::command]
-fn get_conversation(state: tauri::State<'_, AppState>, id: String) -> Option<Conversation> {
-    state.memory.get_conversation(&id).ok().flatten()
-}
-
-#[tauri::command]
-fn get_conversation_segments(
-    state: tauri::State<'_, AppState>,
-    id: String,
-) -> Vec<ConversationSegment> {
-    state
-        .memory
-        .get_conversation_segments(&id)
-        .unwrap_or_default()
-}
-
-#[tauri::command]
-fn finalize_conversation(
-    state: tauri::State<'_, AppState>,
-    id: String,
-    title: String,
-) -> Result<(), String> {
-    state.memory.finalize_conversation(&id, &title)
-}
-
-#[tauri::command]
-fn delete_conversation(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    state.memory.delete_conversation(&id)
-}
-
-#[tauri::command]
-fn start_new_conversation(
-    state: tauri::State<'_, AppState>,
-    source: Option<String>,
-) -> Result<Conversation, String> {
-    let id = format!(
-        "conv-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    );
-    let now = chrono::Utc::now().to_rfc3339();
-    let title = "New conversation";
-    let src = source.unwrap_or_else(|| "capture".to_string());
-    state.memory.insert_conversation(&id, title, &now, &src)?;
-    Ok(Conversation {
-        id,
-        title: title.to_string(),
-        started_at: now,
-        ended_at: None,
-        duration_secs: 0,
-        speaker_count: 1,
-        status: "recording".into(),
-        source: src,
-    })
 }
 
 #[tauri::command]
@@ -1653,11 +1550,6 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 #[tauri::command]
-async fn web_search(query: String) -> Result<Vec<web_search::SearchResult>, String> {
-    web_search::search(query).await
-}
-
-#[tauri::command]
 async fn chat_completion(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -1683,14 +1575,12 @@ async fn chat_completion(
         .collect();
 
     let latest_user_message = latest_user_message(&messages);
-    let api_key = if api_key.trim().is_empty()
+    let xai_oauth = api_key.trim().is_empty()
         && endpoint
             .as_deref()
-            .is_some_and(|url| url.contains("api.x.ai"))
-    {
-        get_tokens(&state.oauth, "grok")
-            .map(|tokens| tokens.access_token)
-            .ok_or("Grok sign-in expired. Connect it again in Settings → Providers.")?
+            .is_some_and(|url| url.contains("api.x.ai"));
+    let api_key = if xai_oauth {
+        fresh_xai_access_token(&state.oauth).await?
     } else {
         api_key
     };
@@ -1706,6 +1596,7 @@ async fn chat_completion(
             model,
             api_key,
             endpoint,
+            xai_oauth,
         )
         .await;
     }
@@ -1715,6 +1606,8 @@ async fn chat_completion(
         model: model.clone(),
         api_key,
         endpoint,
+        xai_oauth,
+        xai_session: thread_id.clone(),
     };
 
     let resp = backend_bridge::chat_completion(req).await?;
@@ -1771,6 +1664,7 @@ async fn chat_completion_stream(
     model: String,
     api_key: String,
     endpoint: Option<String>,
+    xai_oauth: bool,
 ) -> Result<serde_json::Value, String> {
     use futures_util::StreamExt;
     use tauri::Emitter;
@@ -1784,6 +1678,8 @@ async fn chat_completion_stream(
     let gemini = backend_bridge::is_gemini_endpoint(Some(&ep));
     let url = if gemini {
         backend_bridge::gemini_url(&ep, &model, true)
+    } else if xai_oauth {
+        backend_bridge::xai_oauth_url(&ep, &model)
     } else {
         format!("{ep}/chat/completions")
     };
@@ -1796,11 +1692,10 @@ async fn chat_completion_stream(
             .send()
             .await
     } else {
-        client
-            .post(&url)
-            .header("Authorization", format!("Bearer {api_key}"))
-            .header("Content-Type", "application/json")
-            .json(&serde_json::json!({
+        let body = if xai_oauth {
+            backend_bridge::xai_responses_body(&messages, &model, true)
+        } else {
+            serde_json::json!({
                 "model": model,
                 "messages": messages.iter().map(|m| serde_json::json!({
                     "role": m.role,
@@ -1808,9 +1703,23 @@ async fn chat_completion_stream(
                 })).collect::<Vec<_>>(),
                 "stream": true,
                 "max_tokens": 4096,
-            }))
-            .send()
-            .await
+            })
+        };
+        let request = client
+            .post(&url)
+            .header("Authorization", format!("Bearer {api_key}"))
+            .header("Content-Type", "application/json")
+            .json(&body);
+        let request = if xai_oauth {
+            backend_bridge::xai_oauth_headers(&model, &thread_id)
+                .into_iter()
+                .fold(request, |request, (name, value)| {
+                    request.header(name, value)
+                })
+        } else {
+            request
+        };
+        request.send().await
     }
     .map_err(|e| format!("stream req: {e}"))?;
 
@@ -1848,7 +1757,12 @@ async fn chat_completion_stream(
     {
         let chunk = chunk_result.map_err(|e| format!("stream chunk: {e}"))?;
         for data in decoder.push(&chunk)? {
-            if let Some(delta) = backend_bridge::stream_delta(&data) {
+            let delta = if xai_oauth {
+                backend_bridge::xai_responses_delta(&data)
+            } else {
+                backend_bridge::stream_delta(&data)
+            };
+            if let Some(delta) = delta {
                 full_content.push_str(&delta);
                 let _ = app.emit(
                     "chat-stream",
@@ -2240,7 +2154,10 @@ async fn omi_api_get(
     };
     let endpoint = endpoint.trim_start_matches('/');
     let url = format!("{base}{endpoint}");
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|error| error.to_string())?;
     let mut req = client
         .get(url)
         .header("Content-Type", "application/json")
@@ -2259,6 +2176,42 @@ async fn omi_api_get(
         ));
     }
     serde_json::from_str(&body).map_err(|e| format!("decode API response: {e}"))
+}
+
+#[tauri::command]
+async fn set_app_enabled(app_id: String, enabled: bool, auth_token: String) -> Result<(), String> {
+    let auth_token = auth_token.trim();
+    if auth_token.is_empty() {
+        return Err("Connect your cloud account to manage apps".into());
+    }
+    let base =
+        std::env::var("OMI_PYTHON_API_URL").unwrap_or_else(|_| "https://api.omi.me/".to_string());
+    let path = if enabled {
+        "v1/apps/enable"
+    } else {
+        "v1/apps/disable"
+    };
+    let mut url = reqwest::Url::parse(&format!("{}/{}", base.trim_end_matches('/'), path))
+        .map_err(|_| "Invalid Omi API URL".to_string())?;
+    url.query_pairs_mut().append_pair("app_id", &app_id);
+    let response = reqwest::Client::new()
+        .post(url)
+        .bearer_auth(auth_token)
+        .header("X-App-Platform", "macos")
+        .header("X-App-Version", env!("CARGO_PKG_VERSION"))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status.is_success() {
+        Ok(())
+    } else {
+        let body = response.text().await.map_err(|error| error.to_string())?;
+        Err(format!(
+            "Omi API {status}: {}",
+            body.chars().take(240).collect::<String>()
+        ))
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -2471,58 +2424,6 @@ async fn firestore_delete(
     enabled: bool,
 ) -> Result<(), String> {
     firestore::delete(&path, project_id, auth_token, enabled).await
-}
-
-#[tauri::command]
-async fn get_backend_conversations(
-    state: tauri::State<'_, AppState>,
-    auth_token: Option<String>,
-    limit: Option<u32>,
-) -> Result<serde_json::Value, String> {
-    let base =
-        std::env::var("OMI_PYTHON_API_URL").unwrap_or_else(|_| "https://api.omi.me/".to_string());
-    let base = if base.ends_with('/') {
-        base
-    } else {
-        format!("{base}/")
-    };
-    let url = format!(
-        "{}v1/conversations?limit={}&offset=0",
-        base,
-        limit.unwrap_or(50)
-    );
-    let client = reqwest::Client::new();
-    let mut req = client
-        .get(url)
-        .header("Content-Type", "application/json")
-        .header("X-App-Platform", "macos")
-        .header("X-App-Version", env!("CARGO_PKG_VERSION"));
-    if let Some(token) = auth_token.filter(|t| !t.trim().is_empty()) {
-        req = req.bearer_auth(token);
-    }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    let status = resp.status();
-    let body = resp.text().await.map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        return Err(format!(
-            "Omi API {status}: {}",
-            body.chars().take(240).collect::<String>()
-        ));
-    }
-    let response = serde_json::from_str(&body).map_err(|e| format!("decode conversations: {e}"))?;
-    if !memory::sync::recognizes_backend_response(&response) {
-        return Ok(response);
-    }
-    let local = state
-        .memory
-        .list_conversations(limit.unwrap_or(50) as usize)?;
-    let conn = state.memory.conn()?;
-    memory::sync::reconcile_backend_response(
-        &conn,
-        response,
-        &local,
-        chrono::Utc::now().timestamp_millis(),
-    )
 }
 
 #[tauri::command]
@@ -3082,8 +2983,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            configure_writing_tools,
-            web_search,
             get_username,
             get_settings,
             save_settings,
@@ -3113,6 +3012,9 @@ pub fn run() {
             mark_oauth_connected,
             get_chat_threads,
             create_chat_thread,
+            rename_chat_thread,
+            archive_chat_thread,
+            delete_chat_thread,
             get_memory_graph,
             get_memory_path,
             list_focus_sessions,
@@ -3132,10 +3034,13 @@ pub fn run() {
             delete_live_note,
             search_live_notes,
             list_conversations,
+            search_conversations,
             get_conversation,
             get_conversation_segments,
             finalize_conversation,
             delete_conversation,
+            update_conversation_segment,
+            rename_conversation_speaker,
             start_new_conversation,
             get_installed_apps,
             set_launch_at_login,
@@ -3148,8 +3053,8 @@ pub fn run() {
             stop_capture,
             is_recording,
             check_backend_health,
-            get_backend_conversations,
             omi_api_get,
+            set_app_enabled,
             create_customer_portal_session,
             get_crisp_unread,
             get_cloud_sync_job_status,
@@ -3247,7 +3152,6 @@ pub fn run() {
             ble_disconnect,
             ble_read_characteristic,
             ble_list_devices,
-            run_shell_command,
             ble_write_storage_command,
             ble_read_storage_list,
             ble_start_storage_stream,

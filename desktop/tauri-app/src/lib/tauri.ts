@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { normalizeKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
+import { normalizeKnowledgeGraph, renderedKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
 import { isMobileUserAgent, microphonePermissionGranted, requestMicrophonePermission } from "./runtime";
 import { mobileCaptureActive, mobileCaptureLevel, startMobileCapture, stopMobileCapture } from "./mobile-audio";
 
@@ -424,10 +424,26 @@ export async function createChatThread(id: string, title: string): Promise<void>
   await invoke("create_chat_thread", { id, title });
 }
 
+export async function renameChatThread(id: string, title: string): Promise<void> {
+  await invoke("rename_chat_thread", { id, title });
+}
+
+export async function archiveChatThread(id: string): Promise<void> {
+  await invoke("archive_chat_thread", { id });
+}
+
+export async function deleteChatThread(id: string): Promise<void> {
+  await invoke("delete_chat_thread", { id });
+}
+
 export async function getMemoryGraph(authToken?: string): Promise<[MemoryNode[], MemoryEdge[]]> {
   const graph = await invoke<[MemoryNode[], MemoryEdge[]]>("get_memory_graph");
-  if (!shouldFetchCloudGraph(graph[0], authToken)) return graph;
-  return normalizeKnowledgeGraph(await omiApiGet("v1/knowledge-graph", authToken));
+  if (!shouldFetchCloudGraph(graph[0], authToken)) return renderedKnowledgeGraph(graph[0], graph[1]);
+  try {
+    return normalizeKnowledgeGraph(await omiApiGet("v1/knowledge-graph", authToken));
+  } catch {
+    return renderedKnowledgeGraph(graph[0], graph[1]);
+  }
 }
 
 
@@ -535,10 +551,6 @@ export async function importCalendarEvents(daysBack = 365, daysForward = 30): Pr
   return invoke<ConnectorImportResult>("import_calendar_events", { daysBack, daysForward });
 }
 
-export async function getBackendConversations(authToken?: string, limit = 50): Promise<unknown> {
-  return invoke("get_backend_conversations", { authToken: authToken || null, limit });
-}
-
 export async function importAppleNotes(selectedFolder?: string, limit = 200): Promise<ConnectorImportResult> {
   return invoke<ConnectorImportResult>("import_apple_notes", { selectedFolder: selectedFolder || null, limit });
 }
@@ -549,6 +561,10 @@ export async function importGmailAtom(maxResults = 50): Promise<ConnectorImportR
 
 export async function omiApiGet<T = unknown>(endpoint: string, authToken?: string): Promise<T> {
   return invoke<T>("omi_api_get", { endpoint, authToken: authToken || null });
+}
+
+export async function setAppEnabled(appId: string, enabled: boolean, authToken: string): Promise<void> {
+  await invoke("set_app_enabled", { appId, enabled, authToken });
 }
 
 export async function getUserSubscription(authToken: string): Promise<UserSubscription> {
@@ -638,6 +654,10 @@ export async function listConversations(limit = 50): Promise<Conversation[]> {
   return invoke<Conversation[]>("list_conversations", { limit });
 }
 
+export async function searchConversations(query: string, startedOn?: string, limit = 50): Promise<Conversation[]> {
+  return invoke<Conversation[]>("search_conversations", { query, startedOn: startedOn || null, limit });
+}
+
 export async function getConversation(id: string): Promise<Conversation | null> {
   return invoke<Conversation | null>("get_conversation", { id });
 }
@@ -652,6 +672,14 @@ export async function finalizeConversation(id: string, title: string): Promise<v
 
 export async function deleteConversation(id: string): Promise<void> {
   return invoke("delete_conversation", { id });
+}
+
+export async function updateConversationSegment(conversationId: string, segmentId: number, text: string): Promise<void> {
+  return invoke("update_conversation_segment", { conversationId, segmentId, text });
+}
+
+export async function renameConversationSpeaker(conversationId: string, speakerIndex: number, label: string): Promise<void> {
+  return invoke("rename_conversation_speaker", { conversationId, speakerIndex, label });
 }
 
 export async function startNewConversation(source?: string): Promise<Conversation> {
@@ -1191,12 +1219,6 @@ export async function bleStopWifiStatusStream(deviceId: string): Promise<void> {
 // --- Firebase Auth ---
 export async function firebaseSignInWithCustomToken(token: string): Promise<AuthSessionStatus> {
   return invoke("firebase_sign_in_with_custom_token", { token });
-}
-
-export type SearchResult = { title: string; snippet: string; url: string };
-
-export async function webSearch(query: string): Promise<SearchResult[]> {
-  return invoke<SearchResult[]>("web_search", { query });
 }
 
 export async function getReleaseReadiness(): Promise<ReleaseReadiness> {

@@ -1,6 +1,19 @@
 use super::*;
 use crate::memory::structs::{slugify, MeetingBrief};
 
+fn conversation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
+    Ok(Conversation {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        started_at: row.get(2)?,
+        ended_at: row.get(3)?,
+        duration_secs: row.get::<_, i64>(4)? as u64,
+        speaker_count: row.get::<_, i64>(5)? as usize,
+        status: row.get(6)?,
+        source: row.get(7)?,
+    })
+}
+
 impl MemoryDb {
     pub fn meeting_brief(&self, title: &str) -> Result<MeetingBrief, String> {
         let title = title.trim();
@@ -151,7 +164,8 @@ impl MemoryDb {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, title, updated_at FROM chat_threads ORDER BY updated_at DESC, id DESC",
+                "SELECT id, title, updated_at, archived FROM chat_threads
+                 WHERE archived = 0 ORDER BY updated_at DESC, id DESC",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
@@ -160,6 +174,7 @@ impl MemoryDb {
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)? != 0,
                 ))
             })
             .map_err(|e| e.to_string())?;
@@ -170,12 +185,13 @@ impl MemoryDb {
         drop(conn);
         threads
             .into_iter()
-            .map(|(id, title, updated_at)| {
+            .map(|(id, title, updated_at, archived)| {
                 Ok(ChatThread {
                     messages: self.list_chat_for_thread(&id)?,
                     id,
                     title,
                     updated_at,
+                    archived,
                 })
             })
             .collect()
@@ -189,6 +205,43 @@ impl MemoryDb {
             params![id, title],
         )
         .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn rename_chat_thread(&self, id: &str, title: &str) -> Result<(), String> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err("chat title cannot be empty".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE chat_threads SET title = ?1, updated_at = datetime('now') WHERE id = ?2",
+            params![title, id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn archive_chat_thread(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE chat_threads SET archived = 1, updated_at = datetime('now') WHERE id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn delete_chat_thread(&self, id: &str) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM chat WHERE thread_id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM chat_drafts WHERE thread_id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM chat_threads WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -289,20 +342,41 @@ impl MemoryDb {
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([limit as i64], |r| {
-                Ok(Conversation {
-                    id: r.get(0)?,
-                    title: r.get(1)?,
-                    started_at: r.get(2)?,
-                    ended_at: r.get(3)?,
-                    duration_secs: r.get::<_, i64>(4)? as u64,
-                    speaker_count: r.get::<_, i64>(5)? as usize,
-                    status: r.get(6)?,
-                    source: r.get(7)?,
-                })
-            })
+            .query_map([limit as i64], conversation_from_row)
             .map_err(|e| e.to_string())?;
         Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    pub fn search_conversations(
+        &self,
+        query: &str,
+        started_on: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<Conversation>, String> {
+        let query = format!("%{}%", query.trim());
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT c.id, c.title, c.started_at, c.ended_at, c.duration_secs, c.speaker_count, c.status, c.source
+                 FROM conversations c
+                 WHERE (c.title LIKE ?1 COLLATE NOCASE
+                    OR EXISTS (
+                        SELECT 1 FROM conversation_segments s
+                        WHERE s.conversation_id = c.id AND s.text LIKE ?1 COLLATE NOCASE
+                    ))
+                   AND (?2 IS NULL OR date(c.started_at) = date(?2))
+                 ORDER BY c.started_at DESC
+                 LIMIT ?3",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(
+                params![query, started_on, limit.clamp(1, 100) as i64],
+                conversation_from_row,
+            )
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn get_conversation(&self, id: &str) -> Result<Option<Conversation>, String> {
@@ -314,18 +388,7 @@ impl MemoryDb {
             )
             .map_err(|e| e.to_string())?;
         let mut rows = stmt
-            .query_map(params![id], |r| {
-                Ok(Conversation {
-                    id: r.get(0)?,
-                    title: r.get(1)?,
-                    started_at: r.get(2)?,
-                    ended_at: r.get(3)?,
-                    duration_secs: r.get::<_, i64>(4)? as u64,
-                    speaker_count: r.get::<_, i64>(5)? as usize,
-                    status: r.get(6)?,
-                    source: r.get(7)?,
-                })
-            })
+            .query_map(params![id], conversation_from_row)
             .map_err(|e| e.to_string())?;
         Ok(rows.next().and_then(|r| r.ok()))
     }
@@ -388,9 +451,6 @@ impl MemoryDb {
             id.replace('\'', "''"),
         ))
         .map_err(|e| e.to_string())?;
-        if !title.trim().is_empty() {
-            super::sync::record_title(&conn, id, title, chrono::Utc::now().timestamp_millis())?;
-        }
         // Store as memory graph page
         let meta = format!("Conversation: {} (finalized)", title);
         let slug = format!("conv-{}", slugify(id));
@@ -433,6 +493,52 @@ impl MemoryDb {
             ],
         )
         .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn update_conversation_segment(
+        &self,
+        conversation_id: &str,
+        segment_id: u64,
+        text: &str,
+    ) -> Result<(), String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("segment text cannot be empty".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE conversation_segments SET text = ?1 WHERE id = ?2 AND conversation_id = ?3",
+                params![text, segment_id as i64, conversation_id],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("conversation segment not found".to_string());
+        }
+        Ok(())
+    }
+
+    pub fn rename_conversation_speaker(
+        &self,
+        conversation_id: &str,
+        speaker_index: usize,
+        label: &str,
+    ) -> Result<(), String> {
+        let label = label.trim();
+        if label.is_empty() {
+            return Err("speaker name cannot be empty".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE conversation_segments SET speaker_label = ?1 WHERE conversation_id = ?2 AND speaker_index = ?3",
+                params![label, conversation_id, speaker_index as i64],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("conversation speaker not found".to_string());
+        }
         Ok(())
     }
 }
@@ -481,6 +587,8 @@ fn meeting_brief_from_pages(
 #[cfg(test)]
 mod tests {
     use super::meeting_brief_from_pages;
+    use crate::memory::{ConversationSegment, MemoryDb};
+    use tempfile::TempDir;
 
     #[test]
     fn brief_includes_calendar_attendees_for_matching_meeting() {
@@ -490,5 +598,107 @@ mod tests {
             vec![("Calendar event: Ada planning from now to later Attendees: Ada Lovelace, Grace Hopper.".into(), String::new())],
         );
         assert_eq!(brief.people, ["Ada Lovelace", "Grace Hopper"]);
+    }
+
+    #[test]
+    fn conversation_transcript_edits_and_speaker_names_persist() {
+        let dir = TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        db.insert_conversation(
+            "conversation",
+            "Conversation",
+            "2026-01-01T00:00:00Z",
+            "capture",
+        )
+        .unwrap();
+        db.add_conversation_segment(
+            "conversation",
+            &ConversationSegment {
+                id: 0,
+                speaker_index: 1,
+                speaker_label: None,
+                text: "Original".into(),
+                start_secs: 0.0,
+                end_secs: None,
+                is_user: false,
+                person_id: None,
+            },
+        )
+        .unwrap();
+        let segment = db
+            .get_conversation_segments("conversation")
+            .unwrap()
+            .pop()
+            .unwrap();
+
+        db.update_conversation_segment("conversation", segment.id, "Edited")
+            .unwrap();
+        db.rename_conversation_speaker("conversation", 1, "Ada")
+            .unwrap();
+
+        let segment = db
+            .get_conversation_segments("conversation")
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert_eq!(segment.text, "Edited");
+        assert_eq!(segment.speaker_label.as_deref(), Some("Ada"));
+    }
+
+    #[test]
+    fn conversation_search_matches_titles() {
+        let dir = TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        db.insert_conversation("title", "Project Atlas", "2026-01-01T00:00:00Z", "capture")
+            .unwrap();
+        db.insert_conversation("other", "Weekly review", "2026-01-02T00:00:00Z", "capture")
+            .unwrap();
+
+        let results = db.search_conversations("atlas", None, 50).unwrap();
+
+        assert_eq!(
+            results.iter().map(|result| &result.id).collect::<Vec<_>>(),
+            ["title"]
+        );
+    }
+
+    #[test]
+    fn conversation_search_matches_segments_with_a_date_filter() {
+        let dir = TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        db.insert_conversation("matching", "Daily notes", "2026-01-02T09:00:00Z", "capture")
+            .unwrap();
+        db.insert_conversation(
+            "other-day",
+            "Daily notes",
+            "2026-01-03T09:00:00Z",
+            "capture",
+        )
+        .unwrap();
+        for conversation_id in ["matching", "other-day"] {
+            db.add_conversation_segment(
+                conversation_id,
+                &ConversationSegment {
+                    id: 0,
+                    speaker_index: 0,
+                    speaker_label: None,
+                    text: "Discussed release readiness".into(),
+                    start_secs: 0.0,
+                    end_secs: None,
+                    is_user: false,
+                    person_id: None,
+                },
+            )
+            .unwrap();
+        }
+
+        let results = db
+            .search_conversations("release readiness", Some("2026-01-02"), 50)
+            .unwrap();
+
+        assert_eq!(
+            results.iter().map(|result| &result.id).collect::<Vec<_>>(),
+            ["matching"]
+        );
     }
 }

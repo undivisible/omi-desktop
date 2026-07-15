@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { Button, Input } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
-  import { configuredModels, connectedProviders } from "$lib/provider-models";
+  import { saveSettings, startOAuth, pollOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
+  import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import { chatEndpoint, selectedChatModel } from "$lib/chat-provider";
   import { listProviderModels } from "$lib/tauri";
 
@@ -22,27 +24,67 @@
   const providers = $derived(connectedProviders(app.settings, app.providerKeys));
   const models = $derived.by(() => {
     const provider = app.settings.provider;
-    return provider ? [...new Set([...(app.providerModels[provider] || []), ...configuredModels(provider, app.providerKeys[provider])])] : [];
+    return provider ? availableProviderModels(provider, app.providerKeys[provider], app.providerModels[provider]) : [];
   });
   const activeModel = $derived(selectedChatModel(app.settings.provider, app.settings.chatModel, app.providerKeys[app.settings.provider], app.providerModels));
+  let modelsLoading = $state(false);
+  let mounted = true;
+
+  async function loadModels(id: string) {
+    const credential = app.providerKeys[id];
+    if (!connectedProviders(app.settings, app.providerKeys).includes(id)) return;
+    modelsLoading = true;
+    try {
+      app.providerModels = { ...app.providerModels, [id]: await listProviderModels(id, credential?.key, chatEndpoint(id, credential?.endpoint)) };
+    } catch {
+      app.providerModels = { ...app.providerModels, [id]: [] };
+    } finally {
+      modelsLoading = false;
+    }
+  }
+
+  onMount(() => {
+    if (app.settings.provider) void loadModels(app.settings.provider);
+    return () => {
+      mounted = false;
+    };
+  });
+
+  async function startProviderOAuth(id: string, label: string) {
+    try {
+      await startOAuth(id);
+      showToast(`Login ${label}: opening browser…`);
+      for (let attempt = 0; mounted && attempt < 180; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const status = await pollOAuth(id);
+        app.settings.oauth = { ...app.settings.oauth, [id]: status };
+        if (status === "connected") {
+          await loadModels(id);
+          await saveSettings(app.settings);
+          showToast(`${label} connected`);
+          return;
+        }
+        if (status === "failed") {
+          showToast(`${label} login failed`);
+          return;
+        }
+      }
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "OAuth failed");
+    }
+  }
 
   async function saveProvider(id: string) {
     const credential = app.providerKeys[id];
-    if (!credential?.key?.trim() || id === "anthropic") return;
+    const oauthConnected = id === "grok" && app.settings.oauth?.grok === "connected";
+    if ((!credential?.key?.trim() && !oauthConnected) || id === "anthropic") return;
     if (id === "deepgram") {
       app.settings.providerKeys = app.providerKeys;
       await saveSettings(app.settings);
       showToast("Deepgram key saved");
       return;
     }
-    try {
-      const models = await listProviderModels(id, credential.key, chatEndpoint(id, credential.endpoint));
-      if (!models.length && !credential.model?.trim()) throw new Error("This provider returned no models");
-      app.providerModels = { ...app.providerModels, [id]: models };
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not connect provider");
-      return;
-    }
+    await loadModels(id);
     app.settings.providerKeys = app.providerKeys;
     app.settings.provider = id;
     await saveSettings(app.settings);
@@ -52,7 +94,6 @@
 
 <div class="settings-section">
 
-                        <h2>AI providers</h2>
                         <div class="setting-row">
                           <span>Active provider</span>
                           <select class="setting-select" onchange={(e) => { app.settings.provider = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
@@ -64,7 +105,7 @@
                         </div>
                         <div class="setting-row"><span>Default model</span>
                           <select class="setting-select" disabled={!models.length} onchange={(e) => { app.settings.chatModel = (e.target as HTMLSelectElement).value; debouncedSave(); }}>
-                            {#if !models.length}<option value="">Connect a provider</option>{/if}
+                            {#if !models.length}<option value="">{modelsLoading ? "Loading models…" : "Connect a provider"}</option>{/if}
                             {#each models as model (model)}<option value={model} selected={activeModel === model}>{model}</option>{/each}
                           </select>
                         </div>
@@ -75,7 +116,7 @@
                             {#if app.settings.oauth?.[prov.id] === "connected"}
                               <span class="perm-badge granted">Connected</span>
                             {:else}
-                              <button type="button" class="ghost sm" onclick={async () => { try { await startOAuth(prov.id); showToast(`Login ${prov.label}: opening browser…`); } catch(e) { showToast(e instanceof Error ? e.message : "OAuth failed"); } }}>Login</button>
+                              <Button type="button" size="sm" variant="secondary" onclick={() => void startProviderOAuth(prov.id, prov.label)}>Login</Button>
                             {/if}
                           </div>
                         {/each}
@@ -84,14 +125,14 @@
                           <div class="setting-row">
                             <span>{prov.label}</span>
                             <div style="display:flex;gap:6px;align-items:center">
-                              <input type="password" class="setting-input" style="width:180px" placeholder={prov.ph} value={app.providerKeys[prov.id]?.key || ""} oninput={(e) => { const v = (e.target as HTMLInputElement).value; app.providerKeys = { ...app.providerKeys, [prov.id]: { ...(app.providerKeys[prov.id] || {}), key: v } }; }} />
-                              <button type="button" class="ghost sm" onclick={() => void saveProvider(prov.id)}>Save</button>
+                              <Input type="password" size="sm" style="width:180px" placeholder={prov.ph} value={app.providerKeys[prov.id]?.key || ""} onValueChange={(key) => { app.providerKeys = { ...app.providerKeys, [prov.id]: { ...(app.providerKeys[prov.id] || {}), key } }; }} />
+                              <Button type="button" size="sm" variant="secondary" onclick={() => void saveProvider(prov.id)}>Save</Button>
                             </div>
                           </div>
                         {/each}
                         <h3 class="h3">Custom OpenAI-compatible provider</h3>
-                        <div class="setting-row"><span>Endpoint</span><input class="setting-input" style="width:240px" placeholder="https://api.example.com/v1" value={app.providerKeys.custom?.endpoint || ""} oninput={(e) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), endpoint: (e.target as HTMLInputElement).value } }; }} /></div>
-                        <div class="setting-row"><span>API key</span><input type="password" class="setting-input" style="width:240px" value={app.providerKeys.custom?.key || ""} oninput={(e) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || {}), key: (e.target as HTMLInputElement).value } }; }} /></div>
-                        <div class="setting-row"><span>Model</span><input class="setting-input" style="width:240px" placeholder="Optional fallback model" value={app.providerKeys.custom?.model || ""} oninput={(e) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), model: (e.target as HTMLInputElement).value } }; }} /><button type="button" class="ghost sm" onclick={() => void saveProvider("custom")}>Save</button></div>
-                        <button type="button" class="ghost" onclick={() => void resetSetup()}>Reset onboarding</button>
+                        <div class="setting-row"><span>Endpoint</span><Input size="sm" style="width:240px" placeholder="https://api.example.com/v1" value={app.providerKeys.custom?.endpoint || ""} onValueChange={(endpoint) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), endpoint } }; }} /></div>
+                        <div class="setting-row"><span>API key</span><Input type="password" size="sm" style="width:240px" value={app.providerKeys.custom?.key || ""} onValueChange={(key) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || {}), key } }; }} /></div>
+                        <div class="setting-row"><span>Model</span><Input size="sm" style="width:240px" placeholder="Optional fallback model" value={app.providerKeys.custom?.model || ""} onValueChange={(model) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), model } }; }} /><Button type="button" size="sm" variant="secondary" onclick={() => void saveProvider("custom")}>Save</Button></div>
+                        <Button type="button" size="sm" variant="outline" onclick={() => void resetSetup()}>Reset onboarding</Button>
 </div>

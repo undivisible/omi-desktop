@@ -1,12 +1,15 @@
 <script lang="ts">
   import { app, setThreadMessages, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import { Button, Textarea } from "kumo-svelte";
   import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, listProviderModels, loadChatDraft, saveChatDraft, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
-  import { configuredModels, connectedProviders } from "$lib/provider-models";
+  import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import { chatEndpoint, chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
   import { formatRecordingDuration } from "$lib/recording-duration";
   import { listen } from "@tauri-apps/api/event";
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
+
+  let { children }: { children?: Snippet } = $props();
 
   let draft = $state("");
   let recording = $state(false);
@@ -16,7 +19,6 @@
   let recordingStartedAt = 0;
   let recordingSeconds = $state(0);
   let scroller: HTMLDivElement | undefined = $state();
-  let ta: HTMLTextAreaElement | undefined = $state();
   let draftTimer: number | undefined;
   let loadedDraftThreadId = $state("");
   let draftReady = $state(false);
@@ -25,6 +27,7 @@
   const streamingThreads = new Set<string>();
 
   onMount(() => {
+    if (app.settings.provider) void refreshModels(app.settings.provider);
     let unlistenTranscript: (() => void) | undefined;
     let unlistenError: (() => void) | undefined;
     let unlistenChatStream: (() => void) | undefined;
@@ -57,7 +60,7 @@
   const availableModels = $derived.by(() => {
     const provider = activeProvider;
     if (!provider) return [];
-    return [...new Set([...(app.providerModels[provider] || []), ...configuredModels(provider, app.providerKeys[provider])])];
+    return availableProviderModels(provider, app.providerKeys[provider], app.providerModels[provider]);
   });
   const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
 
@@ -77,12 +80,18 @@
   async function send() {
     const content = draft.trim();
     if (!content || app.busy) return;
-    const threadId = app.activeThreadId;
+    const threadId = app.activeThreadId || `t-${Date.now()}`;
     app.busy = true;
     draft = "";
     try { await deleteChatDraft(threadId); } catch {}
     resize();
     const userMessage = { sender: "user", text: content, timestamp: "" };
+    if (!app.activeThreadId) {
+      const thread = { id: threadId, title: "New chat", preview: content.slice(0, 80), updatedAt: Date.now(), messages: [] };
+      await createChatThread(thread.id, thread.title);
+      app.threads = [thread, ...app.threads];
+      app.activeThreadId = thread.id;
+    }
     const threadMessages = [...(app.threads.find((thread) => thread.id === threadId)?.messages || []), userMessage];
     setThreadMessages(threadId, threadMessages);
     try {
@@ -125,7 +134,7 @@
       showToast(err instanceof Error ? err.message : "Chat failed");
     } finally {
       app.busy = false;
-      queueMicrotask(() => ta?.focus());
+      queueMicrotask(() => document.getElementById("chat-composer")?.focus());
     }
   }
 
@@ -180,9 +189,10 @@
   }
 
   function resize() {
-    if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`;
+    const textarea = document.getElementById("chat-composer") as HTMLTextAreaElement | null;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
   }
 
   $effect(() => {
@@ -217,38 +227,44 @@
 
 <div class="chat">
   <div class="messages" bind:this={scroller}>
-    {#each app.chat as msg, i (i + msg.sender + msg.text)}
-      <div class="bubble" class:user={msg.sender === "user"} class:agent={msg.sender !== "user"}>
-        <div class="who">{msg.sender === "user" ? "You" : "Omi"}</div>
-        <div class="text">{msg.text}</div>
-      </div>
-    {/each}
+    {#if app.chat.length === 0}
+      {@render children?.()}
+    {:else}
+      {#each app.chat as msg, i (i + msg.sender + msg.text)}
+        <div class="bubble" class:user={msg.sender === "user"} class:agent={msg.sender !== "user"}>
+          <div class="who">{msg.sender === "user" ? "You" : "Omi"}</div>
+          <div class="text">{msg.text}</div>
+        </div>
+      {/each}
+    {/if}
   </div>
 
   <!-- Zed-style agent input: anchored bottom, soft border, inline send -->
   <div class="agent-input">
-    <textarea
-      bind:this={ta}
+    <Textarea
+      id="chat-composer"
       bind:value={draft}
       onkeydown={onKey}
       oninput={resize}
-      rows="1"
+      class="chat-composer !ring-0 focus:!ring-0"
       placeholder={app.busy ? "Thinking…" : "Message the agent…"}
       disabled={app.busy}
       aria-label="Message the agent"
-    ></textarea>
+    />
       <div class="agent-toolbar">
       <div class="toolbar-left">
-        <button
+        <Button
           type="button"
+          size="sm"
+          shape="square"
+          variant={recording ? "destructive" : "ghost"}
           class="mic-btn"
-          class:recording
           onclick={toggleRecord}
           aria-label={recording ? "Stop recording" : "Record audio"}
           title={recording ? "Stop recording" : "Record audio"}
         >
           <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
-        </button>
+        </Button>
         {#if recording}<span class="recording-duration">{formatRecordingDuration(recordingSeconds)}</span>{/if}
         <select class="model-select" value={activeModel} onchange={(e) => { app.settings.chatModel = (e.target as HTMLSelectElement).value; }} aria-label="Chat model" disabled={!availableModels.length || modelsLoading}>
           {#if !availableModels.length}<option value="">{modelsLoading ? "Loading models…" : "Connect a provider"}</option>{/if}
@@ -287,7 +303,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 8px 4px 16px;
+    padding: 0 0 16px;
   }
   .bubble {
     max-width: 88%;
@@ -321,20 +337,12 @@
   .agent-input {
     flex: 0 0 auto;
     margin-top: auto;
-    border: 1px solid var(--border-subtle);
+    border: 0;
     border-radius: 12px;
     background: var(--bg-elevated);
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
     padding: 10px 12px 8px;
-    transition:
-      border-color var(--dur-med) var(--ease-soft),
-      box-shadow var(--dur-med) var(--ease-soft);
   }
-  .agent-input:focus-within {
-    border-color: var(--border-focus);
-    box-shadow: 0 0 0 3px rgba(59, 158, 255, 0.12);
-  }
-  textarea {
+  :global(.chat-composer) {
     width: 100%;
     border: 0;
     outline: none;
@@ -349,10 +357,10 @@
     padding: 0;
     field-sizing: content;
   }
-  textarea::placeholder {
+  :global(.chat-composer)::placeholder {
     color: var(--text-muted);
   }
-  textarea:disabled {
+  :global(.chat-composer):disabled {
     opacity: 0.6;
   }
   .agent-toolbar {
@@ -367,31 +375,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .mic-btn {
-    width: 28px;
-    height: 28px;
-    border: 0;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.04);
-    color: var(--text-muted);
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    transition: background 120ms ease, color 120ms ease;
-  }
-  .mic-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: var(--text);
-  }
-  .mic-btn.recording {
-    background: rgba(255, 95, 87, 0.2);
-    color: var(--danger);
-    animation: pulse 1.2s ease infinite;
-  }
-  @keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.7; }
   }
   .hint {
     font-size: 11px;
@@ -413,24 +396,14 @@
   }
   .model-select:hover { color: var(--text); }
   .send {
-    width: 30px;
-    height: 30px;
-    border: 0;
-    border-radius: 8px;
     display: grid;
+    width: 28px;
+    height: 28px;
     place-items: center;
+    border: 0;
+    border-radius: 7px;
     background: var(--text);
     color: var(--bg);
-    cursor: pointer;
-    transition:
-      opacity var(--dur-fast) var(--ease-soft),
-      transform var(--dur-fast) var(--ease-out);
   }
-  .send:hover:not(:disabled) {
-    transform: translateY(-1px);
-  }
-  .send:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
+  .send:disabled { opacity: 0.4; }
 </style>

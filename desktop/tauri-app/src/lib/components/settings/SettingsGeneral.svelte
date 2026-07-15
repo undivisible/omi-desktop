@@ -38,7 +38,6 @@
 </script>
 
 <div class="settings-section">
-                        <h2>General</h2>
                         <div class="setting-row">
                           <span>Notch overlay</span>
                           <button type="button" class="toggle" class:on={app.settings.notchEnabled} onclick={() => { app.settings.notchEnabled = !app.settings.notchEnabled; debouncedSave(); }}>{app.settings.notchEnabled ? "On" : "Off"}</button>

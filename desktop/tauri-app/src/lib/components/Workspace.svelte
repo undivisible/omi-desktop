@@ -2,7 +2,6 @@
   import { onDestroy, onMount } from "svelte";
   import {
     app,
-    ensureDefaultThreads,
     filterThreads,
     seedHomeCardsFromMemory,
     showToast,
@@ -10,6 +9,7 @@
     type SettingsSection,
     setThreadMessages,
   } from "$lib/app.svelte";
+  import { isPlaceholderThread } from "$lib/thread-placeholders";
   import { fade } from "svelte/transition";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import Rewind from "$lib/components/Rewind.svelte";
@@ -27,10 +27,12 @@
     enableNotchMode,
     getChatThreads,
     createChatThread,
+    renameChatThread,
+    archiveChatThread,
+    deleteChatThread,
     getMemoryGraph,
     listProactiveEvents,
     getMemoryPath,
-    getSettings,
     saveSettings,
     scanFiles,
     getInstalledApps,
@@ -58,7 +60,6 @@
   import { listen } from "@tauri-apps/api/event";
   import { isPermissionGranted, sendNotification } from "@tauri-apps/plugin-notification";
 
-  let loaded = $state(false);
   let memoryPath = $state("");
   let customLangDraft = $state("");
   let installedApps = $state<string[]>([]);
@@ -66,6 +67,7 @@
   let briefing = $state<ProactiveBriefingData | null>(null);
   let unlistenBriefing: (() => void) | undefined;
   let capturingShortcut = $state(false);
+  let threadMenu = $state<string | null>(null);
 
   function markHelpRead() {
     app.helpUnread = 0;
@@ -191,42 +193,26 @@
 
   async function refreshGraph() {
     try {
-      const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
+      const [[nodes, edges], proactiveEvents] = await Promise.all([
+        getMemoryGraph(app.settings.authToken),
+        listProactiveEvents(),
+      ]);
       app.nodes = nodes;
       app.edges = edges;
-      app.proactiveEvents = await listProactiveEvents();
+      app.proactiveEvents = proactiveEvents;
       seedHomeCardsFromMemory();
     } catch {
       /* ignore */
     }
   }
 
-  async function ensureScan() {
-    if (app.mobile) return;
-    if (app.scan?.file_count) return;
-    try {
-      app.scanning = true;
-      const snap = await scanFiles();
-      app.scan = snap;
-      app.settings.scan = snap;
-      await saveSettings(app.settings);
-      await refreshGraph();
-      showToast(`${snap.file_count.toLocaleString()} files indexed`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Scan failed");
-    } finally {
-      app.scanning = false;
-    }
-  }
-
-  let scanDone = false;
   onMount(() => {
+    void hydrateWorkspace();
     void listen("proactive-briefing", () => {
       void getProactiveBriefing().then((next) => { briefing = next; }).catch(() => {});
     }).then((unlisten) => { unlistenBriefing = unlisten; });
-    if (!app.mobile && !scanDone) { scanDone = true; void ensureScan(); }
     graphPoll = window.setInterval(() => {
-      if (app.screen === "memories") void refreshGraph();
+      if (app.screen === "context") void refreshGraph();
     }, 8000);
     const onKey = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;
@@ -268,8 +254,6 @@
       void refreshTrialNudge();
     };
     window.addEventListener("focus", refreshOnFocus);
-    void refreshHelpUnread();
-    void refreshTrialNudge();
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("focus", refreshOnFocus);
@@ -291,38 +275,33 @@
     { id: "context", label: "Context", icon: "insights" },
   ];
 
-  $effect(() => {
-    void (async () => {
-      try {
-        app.settings = await getSettings();
+  async function hydrateWorkspace() {
+    try {
         app.settings.languages = [...new Set((app.settings.languages || []).map((l) => l === "Chinese" ? "Chinese (Simplified)" : l))];
         const storedThreads = await getChatThreads();
-        const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
-        app.nodes = nodes;
-        app.edges = edges;
-        app.proactiveEvents = await listProactiveEvents();
-        try {
-          memoryPath = await getMemoryPath();
-        } catch {
-          memoryPath = "~/.omi/memory.db";
-        }
         // restore provider keys if stashed on settings blob
         const raw = app.settings as SettingsWithKeys;
         if (raw.providerKeys && typeof raw.providerKeys === "object") {
           app.providerKeys = raw.providerKeys;
         }
-        app.threads = storedThreads.map((thread) => ({
-          id: thread.id,
-          title: thread.title,
-          preview: thread.messages.at(-1)?.text.slice(0, 80) || "Empty",
-          updatedAt: Date.parse(thread.updated_at) || Date.now(),
-          messages: thread.messages,
-          embeds: [],
-        }));
-        ensureDefaultThreads();
+        app.threads = storedThreads
+          .filter((thread) => !isPlaceholderThread(thread))
+          .map((thread) => ({
+            id: thread.id,
+            title: thread.title,
+            preview: thread.messages.at(-1)?.text.slice(0, 80) || "Empty",
+            updatedAt: Date.parse(thread.updated_at) || Date.now(),
+            messages: thread.messages,
+            embeds: [],
+          }));
         app.activeThreadId = app.threads[0]?.id || "";
         app.chat = app.threads[0]?.messages || [];
-        seedHomeCardsFromMemory();
+        await refreshGraph();
+        try {
+          memoryPath = await getMemoryPath();
+        } catch {
+          memoryPath = "~/.omi/memory.db";
+        }
         if (!app.mobile) {
           try { installedApps = await getInstalledApps(); } catch { installedApps = []; }
           try { agentStatus = await getAgentConnectorStatus(); } catch { agentStatus = null; }
@@ -331,13 +310,10 @@
         if (!app.mobile) {
           try { screenPermission = await checkScreenPermission(); } catch { screenPermission = false; }
         }
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "Failed to load");
-      } finally {
-        loaded = true;
-      }
-    })();
-  });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to load");
+    }
+  }
 
   type SettingsWithKeys = typeof app.settings & {
     providerKeys?: Record<string, { key: string; endpoint?: string; model?: string }>;
@@ -388,10 +364,72 @@
   }
 
   function openThread(id: string) {
+    threadMenu = null;
     app.activeThreadId = id;
     const t = app.threads.find((x) => x.id === id);
     app.chat = t?.messages ?? [];
     app.screen = "dashboard";
+  }
+
+  function closeThreadMenu() {
+    threadMenu = null;
+  }
+
+  function handleThreadMenuKeydown(event: KeyboardEvent) {
+    if (event.key === "Escape") closeThreadMenu();
+  }
+
+  function removeThread(id: string) {
+    app.threads = app.threads.filter((thread) => thread.id !== id);
+    if (app.activeThreadId !== id) return;
+    const next = app.threads[0];
+    app.activeThreadId = next?.id ?? "";
+    app.chat = next?.messages ?? [];
+  }
+
+  async function renameThread(thread: typeof app.threads[number]) {
+    const title = window.prompt("Rename chat", thread.title)?.trim();
+    if (!title || title === thread.title) {
+      closeThreadMenu();
+      return;
+    }
+    try {
+      await renameChatThread(thread.id, title);
+      app.threads = app.threads.map((item) => item.id === thread.id ? { ...item, title } : item);
+      showToast("Chat renamed");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not rename chat");
+    } finally {
+      closeThreadMenu();
+    }
+  }
+
+  async function archiveThread(id: string) {
+    try {
+      await archiveChatThread(id);
+      removeThread(id);
+      showToast("Chat archived");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not archive chat");
+    } finally {
+      closeThreadMenu();
+    }
+  }
+
+  async function deleteThread(id: string) {
+    if (!window.confirm("Delete this chat and its related local memory? This cannot be undone.")) {
+      closeThreadMenu();
+      return;
+    }
+    try {
+      await deleteChatThread(id);
+      removeThread(id);
+      showToast("Chat deleted");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not delete chat");
+    } finally {
+      closeThreadMenu();
+    }
   }
 
   function toggleExcluded(appName: string) {
@@ -457,10 +495,7 @@
       app.scan = snap;
       app.settings.scan = snap;
       await saveSettings(app.settings);
-      const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
-      app.nodes = nodes;
-      app.edges = edges;
-      seedHomeCardsFromMemory();
+      await refreshGraph();
       showToast(`Indexed ${snap.file_count.toLocaleString()} files · ${snap.project_names.length} projects`);
     } catch (e) {
       showToast(e instanceof Error ? e.message : "Scan failed");
@@ -473,14 +508,12 @@
       if (id === "calendar") {
         const result = await importCalendarEvents();
         await refreshGraph();
-        seedHomeCardsFromMemory();
         showToast(result.message);
         return;
       }
       if (id === "gmail") {
         const result = await importGmailAtom();
         await refreshGraph();
-        seedHomeCardsFromMemory();
         showToast(result.message);
         return;
       }
@@ -489,14 +522,12 @@
         if (!raw) return;
         const result = await importMemoryLog(id, raw);
         await refreshGraph();
-        seedHomeCardsFromMemory();
         showToast(result.message);
         return;
       }
       if (id === "appleNotes") {
         const result = await importAppleNotes();
         await refreshGraph();
-        seedHomeCardsFromMemory();
         showToast(result.message);
         return;
       }
@@ -571,6 +602,8 @@
   }
 </script>
 
+<svelte:window onclick={closeThreadMenu} onkeydown={handleThreadMenuKeydown} />
+
 <div class="workspace">
   <aside class="sidebar">
     <nav class="side-nav" aria-label="Main">
@@ -597,15 +630,36 @@
       </div>
       <div class="thread-list">
         {#each threads as t (t.id)}
-          <button
-            type="button"
-            class="thread"
-            class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
-            onclick={() => openThread(t.id)}
-          >
-            <div class="tt">{t.title}</div>
-            <div class="tp">{t.preview}</div>
-          </button>
+          <div class="thread-row" class:menu-open={threadMenu === t.id}>
+            <button
+              type="button"
+              class="thread"
+              class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
+              onclick={() => openThread(t.id)}
+              oncontextmenu={(event) => { event.preventDefault(); threadMenu = t.id; }}
+              aria-haspopup="menu"
+              aria-expanded={threadMenu === t.id}
+            >
+              <div class="tt">{t.title}</div>
+              <div class="tp">{t.preview}</div>
+            </button>
+            <button
+              type="button"
+              class="thread-archive"
+              onclick={(event) => { event.stopPropagation(); void archiveThread(t.id); }}
+              aria-label={`Archive ${t.title}`}
+              title="Archive chat"
+            >
+              <MaterialIcon name="archive" size={15} />
+            </button>
+            {#if threadMenu === t.id}
+              <div class="thread-menu" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+                <button type="button" role="menuitem" onclick={() => void renameThread(t)}>Rename</button>
+                <button type="button" role="menuitem" onclick={() => void archiveThread(t.id)}>Archive</button>
+                <button type="button" role="menuitem" class="danger" onclick={() => void deleteThread(t.id)}>Delete</button>
+              </div>
+            {/if}
+          </div>
         {:else}
           <div class="empty-side">No chats yet</div>
         {/each}
@@ -615,43 +669,9 @@
   </aside>
 
   <main class="main">
-    {#if app.screen !== "dashboard"}
-      <header class="topbar">
-        <div class="title-block">
-        <div class="eyebrow">
-          {#if app.screen === "settings"}
-            Settings
-          {:else if app.screen === "focus"}
-            Focus
-          {:else if app.screen === "insights"}
-            Insights
-          {:else if app.screen === "context"}
-            Context
-          {:else if app.screen === "rewind"}
-            Rewind
-          {:else if app.screen === "conversations"}
-            Conversations
-          {:else}
-            {app.threads.find((t) => t.id === app.activeThreadId)?.title || "Home"}
-          {/if}
-        </div>
-        <h1>
-          {#if app.screen === "settings"}
-            {app.settingsSection}
-          {:else}
-            {nav.find((n) => n.id === app.screen)?.label}
-          {/if}
-        </h1>
-        </div>
-      </header>
-    {/if}
-
     <div class="stage">
-      {#if !loaded}
-        <div class="loading">Loading…</div>
-      {:else}
-        {#key app.screen}
-          <div class="pane" in:fade={{ duration: 160 }}>
+      {#key app.screen}
+        <div class="pane" class:settings-stage={app.screen === "settings"} in:fade={{ duration: 160 }}>
             {#if app.screen === "settings"}
               <Settings />
             {:else if app.screen === "focus"}
@@ -673,35 +693,35 @@
             {:else}
               <!-- Home = chat surface -->
               <div class="home-chat">
-                {#if app.chat.length === 0}
-                  <div class="home-hero">
-                    <div class="greeting">Hi {app.settings.name || "there"}</div>
-                    <div class="question">What should Omi work on?</div>
-                  </div>
-                  <ProactiveBriefing {briefing} />
-                  <div class="cards">
-                    {#if app.proactiveEvents.length > 0}<div class="suggestion-heading">Suggested now</div>{/if}
-                    {#each cards as c (c.id)}
-                      <button type="button" class="card" onclick={() => showToast(c.title)}>
-                        <div class="card-top">
-                          <MaterialIcon name={iconFor(c.kind)} size={18} />
-                          <span class="kind">{c.kind}</span>
-                          {#if c.when}<span class="when">{c.when}</span>{/if}
-                        </div>
-                        <div class="card-title">{c.title}</div>
-                        <div class="card-body">{c.body}</div>
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
                 <div class="chat-wrap" class:empty={app.chat.length === 0}>
-                  <Chat />
+                  <Chat>
+                    <div class="empty-home-content">
+                      <div class="home-hero">
+                        <div class="greeting">Hi {app.settings.name || "there"}</div>
+                        <div class="question">What should Omi work on?</div>
+                      </div>
+                      <ProactiveBriefing {briefing} />
+                      <div class="cards">
+                        {#if app.proactiveEvents.length > 0}<div class="suggestion-heading">Suggested now</div>{/if}
+                        {#each cards as c (c.id)}
+                          <button type="button" class="card" onclick={() => showToast(c.title)}>
+                            <div class="card-top">
+                              <MaterialIcon name={iconFor(c.kind)} size={18} />
+                              <span class="kind">{c.kind}</span>
+                              {#if c.when}<span class="when">{c.when}</span>{/if}
+                            </div>
+                            <div class="card-title">{c.title}</div>
+                            <div class="card-body">{c.body}</div>
+                          </button>
+                        {/each}
+                      </div>
+                    </div>
+                  </Chat>
                 </div>
               </div>
             {/if}
-          </div>
-        {/key}
-      {/if}
+        </div>
+      {/key}
     </div>
   </main>
 </div>
@@ -805,7 +825,11 @@
     flex-direction: column;
     gap: 2px;
   }
+  .thread-row {
+    position: relative;
+  }
   .thread {
+    width: 100%;
     text-align: left;
     border: 0;
     border-radius: 4px;
@@ -821,6 +845,65 @@
   }
   .thread.active {
     background: var(--bg-active);
+  }
+  .thread-archive {
+    position: absolute;
+    top: 50%;
+    right: 5px;
+    display: grid;
+    width: 24px;
+    height: 24px;
+    place-items: center;
+    transform: translateY(-50%);
+    border: 0;
+    border-radius: 4px;
+    background: var(--bg-active);
+    color: var(--text-muted);
+    cursor: pointer;
+    opacity: 0;
+  }
+  .thread-row:hover .thread-archive,
+  .thread-row:focus-within .thread-archive,
+  .thread-row.menu-open .thread-archive {
+    opacity: 1;
+  }
+  .thread-archive:hover,
+  .thread-archive:focus-visible {
+    color: var(--text);
+    background: var(--bg-element);
+    outline: none;
+  }
+  .thread-menu {
+    position: absolute;
+    z-index: 2;
+    top: calc(100% + 2px);
+    right: 4px;
+    min-width: 128px;
+    padding: 4px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius);
+    background: var(--bg-elevated);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
+  }
+  .thread-menu button {
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+  }
+  .thread-menu button:hover,
+  .thread-menu button:focus-visible {
+    background: var(--bg-element);
+    outline: none;
+  }
+  .thread-menu .danger {
+    color: var(--danger);
   }
   .tt {
     font-size: 12px;
@@ -846,25 +929,6 @@
     display: flex;
     flex-direction: column;
   }
-  .topbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 10px 20px 4px;
-  }
-  .eyebrow {
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-  }
-  h1 {
-    margin: 4px 0 0;
-    font-size: 22px;
-    font-weight: 500;
-    text-transform: capitalize;
-  }
   .stage {
     position: relative;
     flex: 1;
@@ -877,27 +941,31 @@
     flex-direction: column;
     min-height: 0;
     overflow: auto;
-    padding: 0 16px 16px;
+    padding: var(--pane-inset);
     /* prevent out-transition layout jump: only fade in */
     will-change: opacity;
   }
-  .loading {
-    margin: auto;
-    color: var(--text-muted);
+  .pane.settings-stage {
+    padding: 0;
   }
   .home-chat {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
     height: 100%;
-    /* center content vertically when cards visible */
+  }
+  .empty-home-content {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
     justify-content: center;
+    gap: 8px;
   }
   .home-hero {
     text-align: center;
-    padding-top: 16px;
+    padding-top: 0;
     margin-bottom: 8px;
   }
   .greeting {
@@ -984,5 +1052,12 @@
   }
   .list-page {
     max-width: 720px;
+  }
+  .list-page.full {
+    flex: 1;
+    min-height: 0;
+    max-width: none;
+    display: flex;
+    flex-direction: column;
   }
 </style>

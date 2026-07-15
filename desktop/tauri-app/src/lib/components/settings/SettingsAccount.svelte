@@ -59,7 +59,6 @@
 </script>
 
 <div class="settings-section">
-  <h2>Account & Billing</h2>
 
   {#if !app.settings.authToken}
     <div class="empty-inline">

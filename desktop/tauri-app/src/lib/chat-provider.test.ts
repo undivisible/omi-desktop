@@ -16,3 +16,7 @@ test("does not send a previous provider's model after switching", () => {
   expect(selectedChatModel("gemini", "gpt-4o-mini", { key: "key", model: "gemini-2.0-flash" }, { gemini: ["gemini-2.0-flash"] })).toBe("gemini-2.0-flash");
   expect(selectedChatModel("openai", "gpt-4o-mini", { key: "key" }, { openai: ["gpt-4o-mini"] })).toBe("gpt-4o-mini");
 });
+
+test("requires the authenticated catalog for OAuth-only providers", () => {
+  expect(selectedChatModel("grok", undefined, undefined, {})).toBe("");
+});
