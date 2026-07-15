@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Input, Textarea } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -40,15 +41,15 @@
                         </div>
                         <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:8px">
                           <span>System prompt</span>
-                          <textarea class="setting-input" style="width:100%;min-height:100px" value={app.settings.systemPrompt || ""} oninput={(e) => { app.settings.systemPrompt = (e.target as HTMLTextAreaElement).value; debouncedSave(); }} placeholder="Instructions for the AI assistant…"></textarea>
+                          <Textarea class="setting-input" style="width:100%;min-height:100px" value={app.settings.systemPrompt || ""} onValueChange={(systemPrompt) => { app.settings.systemPrompt = systemPrompt; debouncedSave(); }} placeholder="Instructions for the AI assistant…" />
                           <p class="sub">Used for desktop AI chat.</p>
                         </div>
                         <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:8px">
                           <span>Mobile instructions</span>
-                          <textarea class="setting-input" style="width:100%;min-height:100px" value={app.settings.mobileSystemPrompt || ""} oninput={(e) => { app.settings.mobileSystemPrompt = (e.target as HTMLTextAreaElement).value; debouncedSave(); }} placeholder="Instructions for mobile Omi…"></textarea>
+                          <Textarea class="setting-input" style="width:100%;min-height:100px" value={app.settings.mobileSystemPrompt || ""} onValueChange={(mobileSystemPrompt) => { app.settings.mobileSystemPrompt = mobileSystemPrompt; debouncedSave(); }} placeholder="Instructions for mobile Omi…" />
                         </div>
                         <div class="setting-row"><span>Backend auth token</span>
-                          <input type="password" class="setting-input" style="width:280px" placeholder="Firebase ID token for api.omi.me" value={app.settings.authToken || ""} oninput={(e) => { app.settings.authToken = (e.target as HTMLInputElement).value; debouncedSave(); }} />
+                          <Input type="password" class="setting-input" style="width:280px" placeholder="Firebase ID token for api.omi.me" value={app.settings.authToken || ""} onValueChange={(authToken) => { app.settings.authToken = authToken; debouncedSave(); }} />
                         </div>
                         <div class="setting-row"><span>Firebase / Firestore</span>
                           <button type="button" class="ghost sm" onclick={() => { app.settings.firebaseEnabled = !(app.settings.firebaseEnabled ?? false); app.settings.firestoreEnabled = app.settings.firebaseEnabled; debouncedSave(); }}>{app.settings.firebaseEnabled ? "On" : "Off"}</button>

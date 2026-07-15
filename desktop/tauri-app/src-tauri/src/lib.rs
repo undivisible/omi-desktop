@@ -671,7 +671,7 @@ fn scan_files(
 ) -> Result<ScanSnapshot, String> {
     let roots = configured_scan_roots(&app);
     let snap = scan_workspace_with_roots(Some(&roots));
-    // Persist full graph slice (not UI-truncated) — rs_gbrain-style typed edges.
+    // Persist full graph slice (not UI-truncated) with typed edges.
     for (i, project) in snap.project_names.iter().enumerate() {
         let id = format!("proj-{i}-{slug}", slug = slugify(project));
         let _ = state
