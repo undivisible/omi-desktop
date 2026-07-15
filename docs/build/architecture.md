@@ -1,0 +1,74 @@
+# Omi Desktop architecture
+
+Omi Desktop is a Tauri application: Svelte 5 renders the product UI and Rust owns local data, native capabilities, and provider requests.
+
+## Product pipeline
+
+```mermaid
+flowchart LR
+  User --> UI["Svelte workspace"]
+  UI --> Bridge["src/lib/tauri.ts"]
+  Bridge --> Commands["Tauri commands"]
+  Commands --> Memory["gbrain + SQLite"]
+  Commands --> Native["capture, BLE, notch, scan"]
+  Commands --> Providers["rs_ai provider SDK + xAI OAuth"]
+  Memory --> UI
+  Native --> Memory
+  Providers --> Memory
+```
+
+`src/lib/tauri.ts` is the frontend-to-native boundary. Rust command registration lives in `desktop/tauri-app/src-tauri/src/lib.rs`; local memory is split under `src-tauri/src/memory/` and stored with the `gbrain` crate.
+
+## AI route
+
+```mermaid
+sequenceDiagram
+  participant UI as Chat or notch
+  participant T as tauri.ts
+  participant R as Rust command
+  participant P as rs_ai provider SDK
+  participant M as Local memory
+  UI->>T: messages and selected model
+  T->>R: Tauri invoke
+  R->>P: provider request
+  P-->>R: response or stream
+  R->>M: persist conversation data
+  R-->>T: content and model
+  T-->>UI: render response
+```
+
+Providers are selected from saved desktop settings. `rs_ai` routes OpenAI, Anthropic, Gemini, xAI, and OpenAI-compatible BYOK requests with role-preserving history; xAI OAuth uses its dedicated authenticated transport and SDK-owned model catalog. Keys remain on the local machine. The fork does not include an Omi-managed gateway, billing, provider metering, or unattended external tool execution.
+
+## Local data and context
+
+```mermaid
+flowchart TD
+  Scan["Workspace scan"] --> Store["Local gbrain store"]
+  Chat["Chat threads"] --> Store
+  Capture["Notes, transcripts, tasks, goals"] --> Store
+  Store --> Graph["Context graph"]
+  Store --> Rewind["Rewind timeline"]
+  Store --> Suggestions["Tasks, insights, briefing"]
+  Graph --> UI["Svelte surfaces"]
+  Rewind --> UI
+  Suggestions --> UI
+```
+
+The local graph is authoritative for the desktop UI. A cloud graph request is only used to enrich an initial bootstrap graph when an authenticated user has no meaningful local graph; it is not synchronization or source-of-truth replacement.
+
+## Platform boundary
+
+```mermaid
+flowchart LR
+  Shared["Svelte + Rust"] --> Desktop["Desktop: memory, chat, settings, scan"]
+  Desktop --> Mac["macOS: notch, capture, BLE"]
+  Shared --> Mobile["Generated Tauri iOS and Android targets"]
+```
+
+Platform-specific capabilities are gated in Rust. Unsupported capabilities must be hidden or fail clearly rather than being inferred from frontend user-agent checks.
+
+## Scope and verification
+
+Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, tasks, goals, insights, focus sessions, Rewind, capture controls, settings, provider configuration, native BLE workflows, and the macOS notch.
+
+Run `bun run check`, `bun run check:contracts`, `bun test`, and `bun run build` in `desktop/tauri-app`, then `cargo check` and `cargo test` in `desktop/tauri-app/src-tauri`. Those checks prove the local build and contracts; they do not prove hardware, production permissions, release signing, or provider credentials.

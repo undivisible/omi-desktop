@@ -1,45 +1,31 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Report an Omi Desktop problem
 title: ''
 labels: ''
 assignees: ''
-
 ---
 
-**Product impact** (see [PRODUCT.md](https://github.com/BasedHardware/Omi/blob/main/PRODUCT.md) and [ISSUE_TRIAGE_GUIDE.MD](https://github.com/BasedHardware/Omi/blob/main/ISSUE_TRIAGE_GUIDE.MD))
+## What happened?
 
-- Primary loop layer (pick one): Capture / Understand / Memory / Intelligence / Retrieval-Action / UX-Polish / Docs-Tooling
-- [ ] Involves data loss, failed capture, or broken sync/trust (call this out clearly below)
+Describe the problem and whether it affects memory, recording, providers, or the interface.
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+## Steps to reproduce
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+1.
+2.
+3.
 
-**Current behavior**
-A clear and concise description of what is currently happening 
+## Expected behavior
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+What should have happened instead?
 
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
+## Environment
 
-**user ID (can we access the user info to validate the bug?):**
-Can be found in settings => profile
+- Omi Desktop version or commit:
+- Operating system:
+- Provider and model, if relevant:
 
-**Smartphone + device (please complete the following information):**
- - Device: [e.g. iPhone6]
- - OS: [e.g. iOS8.1]
- - Browser [e.g. stock browser, safari]
- - App Version [e.g. 22]
- -  Device version [e.g. 22]
+## Evidence
 
-**Additional context**
-Add any other context about the problem here.
+Include a screenshot or sanitized log excerpt when useful. Do not include credentials, private conversations, or recordings.

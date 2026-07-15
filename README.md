@@ -28,10 +28,8 @@ cd src-tauri && cargo check && cargo test
 
 - [`desktop/tauri-app/`](desktop/tauri-app/) — the desktop product.
 - [`docs/architecture.md`](docs/architecture.md) — product, data, and AI pipeline map.
-- [`omi/`](omi/) and [`omiGlass/`](omiGlass/) — hardware and firmware references.
-- [`plugins/`](plugins/) and [`sdks/`](sdks/) — extension and client SDK sources.
 
-The app keeps its memory, chat history, workspace scan results, tasks, goals, insights, and Rewind data locally. Cloud providers are direct, user-configured routes; see the architecture document for the exact boundary.
+The app keeps its memory, chat history, workspace scan results, tasks, goals, insights, and Rewind data locally. Cloud providers are direct, user-configured routes; see the architecture document for the exact boundary. iOS and Android targets are generated inside `desktop/tauri-app/src-tauri/gen` and share the same Svelte and Rust application layers.
 
 ## License
 

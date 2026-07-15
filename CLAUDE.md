@@ -8,6 +8,6 @@ All agent instructions for this repository live in **[AGENTS.md](./AGENTS.md)** 
 
 - When adding, changing, or removing any rule or guideline, edit **`AGENTS.md` only** — do not add instructions to this file.
 
-(Component-specific guides still apply where present: `backend/CLAUDE.md`, `desktop/CLAUDE.md`, `app/e2e/SKILL.md`, `desktop/e2e/SKILL.md`.)
+(The Tauri application guide is [desktop/tauri-app/ARCHITECTURE.md](desktop/tauri-app/ARCHITECTURE.md).)
 
 @AGENTS.md
