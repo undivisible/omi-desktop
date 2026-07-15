@@ -27,9 +27,9 @@
   import { connectedProviders } from "$lib/provider-models";
 
   let expanded = $state(false);
-  let inputFocused = $state(false);
   let draft = $state("");
   let leaveTimer: number | undefined;
+  let ignoreLeaveUntil = 0;
   let hovering = $state(false);
   let recording = $state(false);
   let morningBriefing = $state<ProactiveBriefing | null>(null);
@@ -50,6 +50,14 @@
   const latestAssistant = $derived(
     floatingMessages.at(-1)?.sender === "assistant" ? floatingMessages.at(-1)?.text ?? "" : "",
   );
+
+  function composerHasFocus() {
+    return Boolean(composer && document.activeElement === composer);
+  }
+
+  function busyOpen() {
+    return responding || chatPhase === "launching" || chatPhase === "skeleton" || chatPhase === "streaming";
+  }
 
   onMount(() => {
     void (async () => {
@@ -89,6 +97,7 @@
       if (event.payload.done) {
         chatPhase = "idle";
         flyingText = "";
+        if (!hovering && !composerHasFocus()) scheduleCollapse(260);
       }
     }).then((stop) => stops.push(stop));
 
@@ -98,18 +107,28 @@
     }).then((stop) => stops.push(stop));
 
     void listen<boolean>("notch-mode-changed", ({ payload }) => {
-      // Panel became visible again — always start closed + interactive.
       if (payload) {
         hovering = false;
-        inputFocused = false;
         chatPhase = "idle";
         flyingText = "";
         expanded = false;
       }
     }).then((stop) => stops.push(stop));
 
+    // Floating NSPanel webviews sometimes drop mouseleave; catch true window exit.
+    const onWindowOut = (event: MouseEvent) => {
+      if (!expanded) return;
+      if (event.relatedTarget) return;
+      hovering = false;
+      scheduleCollapse(120);
+    };
+    window.addEventListener("mouseout", onWindowOut);
+    document.addEventListener("mouseleave", onWindowOut);
+
     return () => {
-      if (leaveTimer) clearTimeout(leaveTimer);
+      clearLeave();
+      window.removeEventListener("mouseout", onWindowOut);
+      document.removeEventListener("mouseleave", onWindowOut);
       for (const stop of stops) stop();
     };
   });
@@ -121,8 +140,18 @@
     }
   }
 
+  function scheduleCollapse(delay = 160) {
+    clearLeave();
+    leaveTimer = window.setTimeout(() => {
+      if (hovering || composerHasFocus() || busyOpen()) return;
+      collapse(true);
+    }, delay);
+  }
+
   function expand() {
     clearLeave();
+    // Ignore synthetic leave events fired while the native panel resizes open.
+    ignoreLeaveUntil = Date.now() + 280;
     if (expanded) return;
     expanded = true;
     void setNotchExpanded(true);
@@ -130,8 +159,8 @@
 
   function collapse(force = false) {
     clearLeave();
-    if (!force && (hovering || inputFocused || responding || inChat)) return;
-    inputFocused = false;
+    if (!force && (hovering || composerHasFocus() || busyOpen())) return;
+    if (composer && document.activeElement === composer) composer.blur();
     if (!expanded) return;
     expanded = false;
     void setNotchExpanded(false);
@@ -144,18 +173,16 @@
   }
 
   function onLeave() {
+    if (Date.now() < ignoreLeaveUntil) return;
     hovering = false;
-    // Stay open while typing or streaming; only collapse when fully idle.
-    if (inputFocused || responding || inChat) return;
-    leaveTimer = window.setTimeout(() => {
-      if (!hovering && !inputFocused && !responding && !inChat) collapse();
-    }, 220);
+    // Keep open only while the user is typing or a response is in-flight.
+    if (composerHasFocus() || busyOpen()) return;
+    scheduleCollapse(140);
   }
 
   async function openMain() {
     try {
       hovering = false;
-      inputFocused = false;
       chatPhase = "idle";
       flyingText = "";
       collapse(true);
@@ -213,7 +240,6 @@
 
     draft = "";
     composer?.blur();
-    inputFocused = false;
     flyingText = t;
     chatPhase = "launching";
     responding = true;
@@ -256,9 +282,7 @@
       showToast(error instanceof Error ? error.message : "Chat failed");
     } finally {
       responding = false;
-      if (!hovering && !inputFocused) {
-        leaveTimer = window.setTimeout(() => collapse(), 400);
-      }
+      if (!hovering && !composerHasFocus()) scheduleCollapse(320);
     }
   }
 
@@ -362,24 +386,16 @@
             onpointerdown={(e) => e.stopPropagation()}
             onmousedown={(e) => e.stopPropagation()}
             onfocus={() => {
-              inputFocused = true;
-              if (leaveTimer) {
-                clearTimeout(leaveTimer);
-                leaveTimer = undefined;
-              }
+              clearLeave();
               expand();
             }}
             onblur={() => {
-              inputFocused = false;
-              if (!hovering && !responding && !inChat) {
-                leaveTimer = window.setTimeout(() => collapse(), 220);
-              }
+              if (!hovering && !busyOpen()) scheduleCollapse(180);
             }}
             onkeydown={(e) => {
               if (e.key === "Escape") {
-                inputFocused = false;
                 (e.currentTarget as HTMLInputElement).blur();
-                if (!hovering) collapse();
+                if (!hovering) collapse(true);
               }
               if (e.key === "Enter") void sendQuick();
             }}
