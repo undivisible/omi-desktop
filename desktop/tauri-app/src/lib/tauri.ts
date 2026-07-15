@@ -857,23 +857,6 @@ export type AssistantResult = {
   duration_ms: number;
   created_at: string;
 };
-export type FocusSummary = {
-  total_focus_ms: number;
-  total_sessions: number;
-  avg_session_s: number;
-};
-export type Observation = {
-  id?: number;
-  app_bundle_id?: string;
-  app_name?: string;
-  window_title?: string;
-  ocr_text?: string;
-  screenshot_path?: string;
-  audio_segment_id?: number;
-  start_timestamp: string;
-  end_timestamp?: string;
-  duration_seconds: number;
-};
 export type TimelineSegment = {
   id: number;
   app_name?: string;
@@ -1058,10 +1041,6 @@ export async function extractKnowledge(text: string): Promise<ExtractionReport> 
   return invoke<ExtractionReport>("extract_knowledge", { text });
 }
 
-export async function extractFromConversation(conversationId: string): Promise<ExtractionReport> {
-  return invoke<ExtractionReport>("extract_from_conversation", { conversationId });
-}
-
 // --- Insight ML ---
 export async function analyzeInsights(): Promise<number> {
   return invoke("analyze_insights");
@@ -1134,16 +1113,6 @@ export async function createActiveMeetingAction(text: string): Promise<number> {
   return invoke("create_active_meeting_action", { text });
 }
 
-// --- Graph layout ---
-export async function graphLayout(nodes: MemoryNode[], edges: MemoryEdge[]): Promise<{id:string;x:number;y:number}[]> {
-  return invoke("graph_layout", { nodesJson: JSON.stringify(nodes), edgesJson: JSON.stringify(edges) });
-}
-
-// --- Gmail ---
-export async function gmailSync(accessToken: string, maxResults?: number): Promise<number> {
-  return invoke("gmail_sync", { accessToken, maxResults });
-}
-
 // --- Scan roots ---
 export async function getScanRoots(): Promise<string[]> {
   return invoke("get_scan_roots");
@@ -1156,15 +1125,6 @@ export async function setScanRoots(roots: string[]): Promise<void> {
 export async function firestoreGet(path: string, projectId?: string, authToken?: string, enabled?: boolean): Promise<any> {
   return invoke("firestore_get", { path, projectId, authToken, enabled });
 }
-export async function firestoreCreate(path: string, data: any, projectId?: string, authToken?: string, enabled?: boolean): Promise<any> {
-  return invoke("firestore_create", { path, data, projectId, authToken, enabled });
-}
-export async function firestoreUpdate(path: string, data: any, projectId?: string, authToken?: string, enabled?: boolean): Promise<any> {
-  return invoke("firestore_update", { path, data, projectId, authToken, enabled });
-}
-export async function firestoreDelete(path: string, projectId?: string, authToken?: string, enabled?: boolean): Promise<void> {
-  return invoke("firestore_delete", { path, projectId, authToken, enabled });
-}
 
 // --- Export ---
 export async function exportConversationsJson(ids?: string[], destination?: string): Promise<[string, number]> {
@@ -1172,9 +1132,6 @@ export async function exportConversationsJson(ids?: string[], destination?: stri
 }
 export async function exportConversationsMarkdown(destination?: string): Promise<[string, number]> {
   return invoke("export_conversations_markdown", { destination });
-}
-export async function exportMemoryGraphJson(destination?: string): Promise<[string, number]> {
-  return invoke("export_memory_graph_json", { destination });
 }
 export async function exportInsightsCsv(destination?: string): Promise<[string, number]> {
   return invoke("export_insights_csv", { destination });
@@ -1197,28 +1154,13 @@ export async function deleteAssistant(name: string): Promise<void> {
 export async function listAssistantResults(limit?: number): Promise<AssistantResult[]> {
   return invoke("list_assistant_results", { limit: limit ?? 50 });
 }
-export async function recordAssistantRun(result: AssistantResult): Promise<void> {
-  return invoke("record_assistant_run", { result });
-}
-export async function runProactive(assistant: string, text?: string, source?: string): Promise<string | null> {
-  return invoke("run_proactive", { assistant, text, source });
-}
-export async function getFocusSummary(): Promise<FocusSummary> {
-  return invoke("get_focus_summary");
-}
 
 // --- Rewind Core ---
-export async function insertObservation(obs: Observation): Promise<number> {
-  return invoke("insert_observation", { obs });
-}
 export async function getTimeline(limit?: number, offset?: number): Promise<TimelineSegment[]> {
   return invoke("get_timeline", { limit: limit ?? 50, offset: offset ?? 0 });
 }
 export async function searchTimeline(query: string): Promise<TimelineSegment[]> {
   return invoke("search_timeline", { query });
-}
-export async function saveTranscription(entry: TranscriptionEntry): Promise<number> {
-  return invoke("save_transcription", { entry });
 }
 export async function getTranscriptions(observationId: number): Promise<TranscriptionEntry[]> {
   return invoke("get_transcriptions", { observationId });
@@ -1270,39 +1212,11 @@ export async function bleReadCharacteristic(deviceId: string, serviceUuid: strin
 export async function bleListDevices(): Promise<BtDevice[]> {
   return invoke("ble_list_devices");
 }
-export async function bleReadStorageList(deviceId: string): Promise<number[]> {
-  return invoke("ble_read_storage_list", { deviceId });
-}
-export async function bleWriteStorageCommand(deviceId: string, fileNumber: number, command: number, offset: number): Promise<void> {
-  return invoke("ble_write_storage_command", { deviceId, fileNumber, command, offset });
-}
-export async function bleStartStorageStream(deviceId: string): Promise<void> {
-  return invoke("ble_start_storage_stream", { deviceId });
-}
-export async function bleStopStorageStream(deviceId: string): Promise<void> {
-  return invoke("ble_stop_storage_stream", { deviceId });
-}
 export async function bleSetupWifiSync(deviceId: string, ssid: string, password: string): Promise<WifiSyncSetupResult> {
   return invoke("ble_setup_wifi_sync", { deviceId, ssid, password });
 }
-export async function bleStartWifiSync(deviceId: string): Promise<void> {
-  return invoke("ble_start_wifi_sync", { deviceId });
-}
-export async function bleStopWifiSync(deviceId: string): Promise<void> {
-  return invoke("ble_stop_wifi_sync", { deviceId });
-}
-export async function bleStartWifiStatusStream(deviceId: string): Promise<void> {
-  return invoke("ble_start_wifi_status_stream", { deviceId });
-}
-export async function bleStopWifiStatusStream(deviceId: string): Promise<void> {
-  return invoke("ble_stop_wifi_status_stream", { deviceId });
-}
 
 // --- Firebase Auth ---
-export async function firebaseSignInWithCustomToken(token: string): Promise<AuthSessionStatus> {
-  return invoke("firebase_sign_in_with_custom_token", { token });
-}
-
 export async function getReleaseReadiness(): Promise<ReleaseReadiness> {
   return invoke("get_release_readiness");
 }
