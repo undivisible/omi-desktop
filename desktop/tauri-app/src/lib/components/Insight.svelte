@@ -206,9 +206,10 @@
 
   <!-- Content -->
   {#if loading}
-    <div class="flex flex-col items-center justify-center gap-2 p-5 text-center">
-      <MaterialIcon name="hourglass_empty" size={36} />
-      <p>Loading insights...</p>
+    <div class="grid gap-2.5 p-5" role="status" aria-live="polite" aria-label="Loading insights">
+      <span class="h-12 animate-pulse rounded-[10px] bg-[var(--bg-secondary)]"></span>
+      <span class="h-12 w-4/5 animate-pulse rounded-[10px] bg-[var(--bg-secondary)]"></span>
+      <span class="h-12 w-3/5 animate-pulse rounded-[10px] bg-[var(--bg-secondary)]"></span>
     </div>
   {:else if filtered.length === 0 && insights.length === 0}
     <div class="flex flex-col items-center justify-center gap-2 p-5 text-center">

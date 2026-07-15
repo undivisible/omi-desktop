@@ -99,7 +99,9 @@
 
 <TooltipProvider>
   {#if !ready}
-    <div class="shell boot">Loading Omi…</div>
+    <div class="shell boot" role="status" aria-live="polite" aria-label="Loading Omi">
+      <div class="boot-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+    </div>
   {:else if mode === "notch"}
     <Notch />
   {:else}
@@ -162,7 +164,24 @@
   .boot {
     align-items: center;
     justify-content: center;
-    color: var(--text-muted);
+  }
+  .boot-skeleton {
+    width: min(420px, 60vw);
+    display: grid;
+    gap: 12px;
+  }
+  .boot-skeleton span {
+    height: 14px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, var(--bg-secondary), var(--bg-tertiary), var(--bg-secondary));
+    background-size: 200% 100%;
+    animation: shimmer 1.2s ease-in-out infinite;
+  }
+  .boot-skeleton span:nth-child(2) { width: 76%; }
+  .boot-skeleton span:nth-child(3) { width: 44%; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .boot-skeleton span { animation: none; }
   }
   .fade-shell {
     flex: 1;

@@ -101,7 +101,9 @@
       <h2 style="margin:0;font-size:16px">{detailConv.title || "Untitled"}</h2>
     </div>
     {#if detailLoading}
-      <p class="sub" style="padding:16px">Loading transcription…</p>
+      <div class="conversation-skeleton" role="status" aria-live="polite" aria-label="Loading transcription">
+        <span></span><span></span><span></span>
+      </div>
     {:else}
       <ConversationDetail
         conversation={detailConv}
@@ -111,7 +113,9 @@
       />
     {/if}
   {:else if loading}
-    <p class="sub" style="padding:16px">Loading conversations…</p>
+    <div class="conversation-skeleton" role="status" aria-live="polite" aria-label="Loading conversations">
+      <span></span><span></span><span></span>
+    </div>
   {:else}
     <div class="filters">
       <div class="query-input">
@@ -198,6 +202,16 @@
     display: flex; align-items: center; gap: 8px; padding: 8px 12px;
     border-bottom: 1px solid var(--border);
   }
+  .conversation-skeleton { display: grid; gap: 12px; padding: 16px; }
+  .conversation-skeleton span {
+    height: 38px; border-radius: 8px;
+    background: linear-gradient(90deg, var(--bg-secondary), var(--bg-tertiary), var(--bg-secondary));
+    background-size: 200% 100%; animation: shimmer 1.2s ease-in-out infinite;
+  }
+  .conversation-skeleton span:nth-child(2) { width: 82%; }
+  .conversation-skeleton span:nth-child(3) { width: 68%; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .conversation-skeleton span { animation: none; } }
   .empty-state {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     flex: 1; gap: 12px; color: var(--text-muted); padding: 48px;
