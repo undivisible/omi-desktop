@@ -17,8 +17,13 @@
   async function load() {
     loaded = false;
     try {
-      const [nextTasks, stats] = await Promise.all([listTasks(filter), getTaskStats()]);
+      const nextTasks = await listTasks(filter);
       tasks = nextTasks;
+      const stats = await getTaskStats().catch(() => [
+        nextTasks.length,
+        nextTasks.filter((task) => task.status !== "complete").length,
+        0,
+      ]);
       total = stats[0];
       incomplete = stats[1];
     } catch {

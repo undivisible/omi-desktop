@@ -297,6 +297,10 @@ const XAI_REDIRECT_PATH: &str = "/callback";
 const XAI_TOKEN_ENDPOINT: &str = "https://auth.x.ai/oauth2/token";
 const XAI_CLI_AUTH_SCOPE: &str = "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828";
 
+fn xai_redirect_uri() -> String {
+    format!("http://{XAI_REDIRECT_HOST}:{XAI_REDIRECT_PORT}{XAI_REDIRECT_PATH}")
+}
+
 fn now_ms() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -412,11 +416,16 @@ fn start_openai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
             Err(e) => last_err = e,
         }
     }
-    let port = bound_port.ok_or_else(|| {
-        format!(
+    let port = match bound_port {
+        Some(port) => port,
+        None => {
+            let error = format!(
             "Could not bind OAuth callback on 1455 or 1457 ({last_err}). Free a port and retry."
-        )
-    })?;
+            );
+            hub.set_error(provider, error.clone());
+            return Err(error);
+        }
+    };
     let redirect = format!("http://localhost:{port}/auth/callback");
 
     hub.verifiers
@@ -437,7 +446,9 @@ fn start_openai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
         st = urlencoding_lite(&state),
     );
 
-    open_browser(&url)?;
+    open_browser(&url).inspect_err(|error| {
+        hub.set_error(provider, error.clone());
+    })?;
     Ok(url)
 }
 
@@ -449,7 +460,9 @@ fn start_xai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
     let nonce = random_state();
 
     // discovery
-    let (auth_ep, token_ep) = xai_discovery()?;
+    let (auth_ep, token_ep) = xai_discovery().inspect_err(|error| {
+        hub.set_error(provider, error.clone());
+    })?;
     let port = spawn_loopback_fixed(
         hub.clone(),
         provider.into(),
@@ -462,21 +475,11 @@ fn start_xai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
             client_id: Some(XAI_CLIENT_ID),
         },
     )
-    .or_else(|_| {
-        spawn_loopback_fixed(
-            hub.clone(),
-            provider.into(),
-            state.clone(),
-            LoopbackConfig {
-                host: XAI_REDIRECT_HOST,
-                port: 0,
-                path: XAI_REDIRECT_PATH,
-                token_url: Some(&token_ep),
-                client_id: Some(XAI_CLIENT_ID),
-            },
-        )
+    .inspect_err(|error| {
+        hub.set_error(provider, error.clone());
     })?;
-    let redirect = format!("http://{XAI_REDIRECT_HOST}:{port}{XAI_REDIRECT_PATH}");
+    debug_assert_eq!(port, XAI_REDIRECT_PORT);
+    let redirect = xai_redirect_uri();
 
     hub.verifiers
         .lock()
@@ -497,7 +500,9 @@ fn start_xai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
         st = urlencoding_lite(&state),
         nonce = urlencoding_lite(&nonce),
     );
-    open_browser(&url)?;
+    open_browser(&url).inspect_err(|error| {
+        hub.set_error(provider, error.clone());
+    })?;
     Ok(url)
 }
 
@@ -872,6 +877,9 @@ fn spawn_loopback_fixed(
                 Err(_) => break,
             }
         }
+        if hub.get(&provider) == OAuthState::Pending {
+            hub.set_error(&provider, "Sign-in timed out. Retry the provider login.");
+        }
     });
     Ok(bound_port)
 }
@@ -1057,6 +1065,11 @@ mod tests {
             expiry_seconds(Some(&serde_json::json!(1_800_000_000_000i64))),
             Some(1_800_000_000)
         );
+    }
+
+    #[test]
+    fn uses_the_registered_grok_callback() {
+        assert_eq!(xai_redirect_uri(), "http://127.0.0.1:56121/callback");
     }
 
     #[test]

@@ -5,8 +5,8 @@
 use objc2::MainThreadMarker;
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{
-    NSBackingStoreType, NSColor, NSPanel, NSWindow, NSWindowCollectionBehavior, NSWindowLevel,
-    NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSPanel, NSScreen, NSWindow, NSWindowCollectionBehavior,
+    NSWindowLevel, NSWindowStyleMask,
 };
 #[cfg(target_os = "macos")]
 use objc2_foundation::{NSPoint, NSSize};
@@ -16,7 +16,7 @@ use std::sync::{
     OnceLock,
 };
 #[cfg(target_os = "macos")]
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[cfg(target_os = "macos")]
 const NOTCH_WINDOW_LEVEL: NSWindowLevel = 27;
@@ -33,11 +33,8 @@ pub fn notch_mode_enabled() -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn closed_notch_logical(monitor: &tauri::Monitor) -> (f64, f64) {
-    let scale = monitor.scale_factor().max(1.0);
-    let mw = monitor.size().width as f64 / scale;
-    let width = (mw * 0.14).clamp(240.0, 280.0);
-    (width, 44.0)
+fn closed_notch_logical() -> (f64, f64) {
+    (185.0, 32.0)
 }
 
 #[cfg(target_os = "macos")]
@@ -129,10 +126,14 @@ fn raise_notch_above_menu_bar(notch_window: &tauri::WebviewWindow) -> Result<(),
     if let Some(raw_panel) = NOTCH_PANEL.get().copied() {
         return notch_window
             .run_on_main_thread(move || {
+                let Some(mtm) = MainThreadMarker::new() else {
+                    return;
+                };
                 let panel = unsafe { &*(raw_panel as *mut NSPanel) };
                 panel.setLevel(NOTCH_WINDOW_LEVEL);
                 panel.setMovable(false);
-                if let Some(screen) = panel.screen() {
+                panel.orderFrontRegardless();
+                if let Some(screen) = panel.screen().or_else(|| NSScreen::mainScreen(mtm)) {
                     let frame = screen.frame();
                     let panel_frame = panel.frame();
                     panel.setFrameTopLeftPoint(NSPoint::new(
@@ -140,7 +141,6 @@ fn raise_notch_above_menu_bar(notch_window: &tauri::WebviewWindow) -> Result<(),
                         frame.origin.y + frame.size.height,
                     ));
                 }
-                panel.orderFrontRegardless();
             })
             .map_err(|error| error.to_string());
     }
@@ -194,6 +194,8 @@ pub fn enable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
     }
     raise_notch_above_menu_bar(&notch)?;
     NOTCH_MODE_ENABLED.store(true, Ordering::Relaxed);
+    app.emit("notch-mode-changed", true)
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -203,10 +205,10 @@ pub fn set_notch_expanded(app: tauri::AppHandle, expanded: bool) -> Result<(), S
     let notch = app.get_webview_window("notch").ok_or("no notch window")?;
     let (w, h) = if expanded {
         open_notch_logical()
-    } else if let Some(m) = notch.current_monitor().ok().flatten() {
-        closed_notch_logical(&m)
+    } else if notch.current_monitor().ok().flatten().is_some() {
+        closed_notch_logical()
     } else {
-        (240.0, 44.0)
+        (185.0, 32.0)
     };
     if let Some(raw_panel) = NOTCH_PANEL.get().copied() {
         notch
@@ -262,10 +264,14 @@ pub fn disable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
                 .map_err(|error| error.to_string())?;
         }
     }
-    if let Some(notch) = app.get_webview_window("notch") {
-        notch.hide().ok();
+    if NOTCH_PANEL.get().is_none() {
+        if let Some(notch) = app.get_webview_window("notch") {
+            notch.hide().ok();
+        }
     }
     NOTCH_MODE_ENABLED.store(false, Ordering::Relaxed);
+    app.emit("notch-mode-changed", false)
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -312,6 +318,12 @@ mod tests {
     #[test]
     fn sizes_the_expanded_window_for_the_notch_layout() {
         assert_eq!(super::open_notch_logical(), (720.0, 250.0));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sizes_the_collapsed_window_for_the_hardware_notch() {
+        assert_eq!(super::closed_notch_logical(), (185.0, 32.0));
     }
 
     #[cfg(target_os = "macos")]

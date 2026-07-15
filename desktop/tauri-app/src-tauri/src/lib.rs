@@ -573,11 +573,15 @@ async fn list_provider_models(
     }
     .send()
     .await
-    .map_err(|_| "Could not load provider models")?;
+    .map_err(|error| {
+        format!(
+            "Could not reach {provider} for models: {error}. Check your connection, endpoint, and credentials."
+        )
+    })?;
     if !response.status().is_success() {
         return Err(format!(
-            "Could not load provider models ({})",
-            response.status()
+            "{provider} rejected the model request ({}). Check the provider key or endpoint.",
+            response.status(),
         ));
     }
     response
@@ -589,7 +593,9 @@ async fn list_provider_models(
                 provider == "gemini" || backend_bridge::is_gemini_endpoint(Some(&base)),
             )
         })
-        .map_err(|_| "Could not read provider models".into())
+        .map_err(|_| {
+            format!("Could not read {provider}'s model response. Check the provider endpoint.")
+        })
 }
 
 #[tauri::command]
@@ -720,8 +726,10 @@ fn verify_api_key(provider: String, key: String) -> bool {
 }
 
 #[tauri::command]
-fn get_permission_status() -> permissions::PermissionStatus {
-    check_permissions()
+async fn get_permission_status() -> permissions::PermissionStatus {
+    tauri::async_runtime::spawn_blocking(check_permissions)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -749,52 +757,52 @@ fn make_settings_drag_alias() -> Result<AppShortcut, String> {
     create_settings_drag_alias()
 }
 
-#[tauri::command]
-fn scan_files(
-    state: tauri::State<'_, AppState>,
-    app: tauri::AppHandle,
-) -> Result<ScanSnapshot, String> {
-    let roots = configured_scan_roots(&app);
-    let snap = scan_workspace_with_roots(Some(&roots));
+fn persist_workspace_scan(memory: &MemoryDb, snap: &ScanSnapshot) {
     // Persist full graph slice (not UI-truncated) with typed edges.
     for (i, project) in snap.project_names.iter().enumerate() {
         let id = format!("proj-{i}-{slug}", slug = slugify(project));
-        let _ = state
-            .memory
-            .ensure_linked_node(&id, project, "project", "user", "works_on");
+        let _ = memory.ensure_linked_node(&id, project, "project", "user", "works_on");
     }
     for (i, tech) in snap.technologies.iter().enumerate() {
         let id = format!("tech-{i}-{slug}", slug = slugify(tech));
-        let _ = state
-            .memory
-            .ensure_linked_node(&id, tech, "technology", "user", "uses");
+        let _ = memory.ensure_linked_node(&id, tech, "technology", "user", "uses");
     }
     for (i, app_name) in snap.applications.iter().enumerate() {
         let id = format!("app-{i}-{slug}", slug = slugify(app_name));
-        let _ = state
-            .memory
-            .ensure_linked_node(&id, app_name, "application", "user", "uses_app");
+        let _ = memory.ensure_linked_node(&id, app_name, "application", "user", "uses_app");
     }
     for (i, folder) in snap.folders.iter().enumerate() {
         let id = format!("folder-{i}-{slug}", slug = slugify(folder));
-        let _ = state
-            .memory
-            .ensure_linked_node(&id, folder, "folder", "user", "has_folder");
+        let _ = memory.ensure_linked_node(&id, folder, "folder", "user", "has_folder");
     }
     for (i, file) in snap.recent_files.iter().take(40).enumerate() {
         let id = format!("file-{i}-{slug}", slug = slugify(file));
-        let _ = state
-            .memory
-            .ensure_linked_node(&id, file, "file", "user", "recent_file");
+        let _ = memory.ensure_linked_node(&id, file, "file", "user", "recent_file");
     }
     // Scan meta node
-    let _ = state.memory.ensure_linked_node(
+    let _ = memory.ensure_linked_node(
         "scan-workspace",
         &format!("Workspace ({} files)", snap.file_count),
         "index",
         "user",
         "indexed",
     );
+}
+
+#[tauri::command]
+async fn scan_files(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<ScanSnapshot, String> {
+    let roots = configured_scan_roots(&app);
+    let memory = state.memory.clone();
+    let snap = tauri::async_runtime::spawn_blocking(move || {
+        let snap = scan_workspace_with_roots(Some(&roots));
+        persist_workspace_scan(&memory, &snap);
+        snap
+    })
+    .await
+    .map_err(|error| format!("workspace scan failed: {error}"))?;
     *state.last_scan.lock().unwrap_or_else(|e| e.into_inner()) = Some(snap.clone());
     Ok(snap)
 }
@@ -816,9 +824,14 @@ fn slugify(s: &str) -> String {
 }
 
 #[tauri::command]
-fn get_local_profile(app: tauri::AppHandle, include_scan: bool) -> LocalProfile {
+async fn get_local_profile(
+    app: tauri::AppHandle,
+    include_scan: bool,
+) -> Result<LocalProfile, String> {
     let roots = configured_scan_roots(&app);
-    gather_local_profile(include_scan, Some(&roots))
+    tauri::async_runtime::spawn_blocking(move || gather_local_profile(include_scan, Some(&roots)))
+        .await
+        .map_err(|error| format!("local profile failed: {error}"))
 }
 
 /// Scan with configurable depth (1–8). Persists results to gbrain.

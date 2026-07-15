@@ -43,6 +43,13 @@
     }
   }
 
+  function selectProvider(value: string) {
+    app.settings.provider = value;
+    modelLoadError = "";
+    if (value) void loadModels(value);
+    debouncedSave();
+  }
+
   onMount(() => {
     if (app.settings.provider) void loadModels(app.settings.provider);
     return () => {
@@ -132,7 +139,7 @@
 
                         <div class="setting-row">
                           <span>Active provider</span>
-                          <Select size="sm" value={app.settings.provider} options={[{ value: "", label: "None" }, ...providers.map((value) => ({ value, label: value }))]} onValueChange={(provider) => { app.settings.provider = String(provider); debouncedSave(); }} aria-label="Active provider" />
+                          <Select size="sm" value={app.settings.provider} options={[{ value: "", label: "None" }, ...providers.map((value) => ({ value, label: value }))]} onValueChange={(provider) => selectProvider(String(provider))} aria-label="Active provider" />
                         </div>
                         <div class="setting-row"><span>Default model</span>
                           <Select size="sm" value={activeModel} options={models.map((value) => ({ value, label: value }))} placeholder={modelsLoading ? "Loading models…" : modelLoadError || "Connect a provider"} loading={modelsLoading} disabled={!models.length} onValueChange={(chatModel) => { app.settings.chatModel = String(chatModel); debouncedSave(); }} aria-label="Default model" />

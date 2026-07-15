@@ -82,15 +82,20 @@
   let showOtherLang = $state(false);
   let otherInputEl: HTMLInputElement | undefined = $state();
   let permPoll: number | undefined;
+  let refreshingPerms = false;
   let graphNodes = $state<MemoryNode[]>([]);
   let graphEdges = $state<MemoryEdge[]>([]);
   let unlistenFloatingDemo: (() => void) | undefined;
 
   async function refreshPerms() {
+    if (refreshingPerms) return;
+    refreshingPerms = true;
     try {
       app.settings.permissions = await getPermissionStatus(app.settings.permissions);
     } catch {
       /* browser */
+    } finally {
+      refreshingPerms = false;
     }
   }
 
@@ -135,7 +140,7 @@
     })();
     permPoll = window.setInterval(() => {
       if (app.step === 0) void refreshPerms();
-    }, 1500);
+    }, 5000);
   });
 
   onDestroy(() => {

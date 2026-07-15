@@ -49,6 +49,7 @@
       setThreadMessages(threadId, messages.at(-1)?.sender === "assistant" ? [...messages.slice(0, -1), assistant] : [...messages, assistant]);
       if (event.payload.done && event.payload.interrupted) showToast("Chat response stalled; kept the partial reply.");
     }).then((stop) => { unlistenChatStream = stop; });
+    if (activeProvider) void refreshModels(activeProvider);
     return () => { unlistenTranscript?.(); unlistenError?.(); unlistenChatStream?.(); };
   });
 

@@ -39,7 +39,13 @@
   let onboardingDemo = $state(false);
   const floatingThreadId = "t-floating-bar";
 
-  $effect(() => {
+  const activity = $derived(
+    app.homeCards
+      .filter((c) => c.kind === "appointment" || c.kind === "task" || c.kind === "memory")
+      .slice(0, 4),
+  );
+
+  onMount(() => {
     void (async () => {
       try {
         app.settings = await getSettings();
@@ -57,15 +63,6 @@
         /* browser */
       }
     })();
-  });
-
-  const activity = $derived(
-    app.homeCards
-      .filter((c) => c.kind === "appointment" || c.kind === "task" || c.kind === "memory")
-      .slice(0, 4),
-  );
-
-  onMount(() => {
     let unlisten: (() => void) | undefined;
     void listen("proactive-briefing", () => {
       void getProactiveBriefing().then((briefing) => {

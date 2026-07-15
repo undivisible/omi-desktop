@@ -6,14 +6,19 @@ import { listProviderModels } from "$lib/tauri";
 const requests = new Map<string, Promise<string[]>>();
 
 export function refreshProviderModels(provider: string, credential?: ProviderCredential): Promise<string[]> {
-  const pending = requests.get(provider);
+  const endpoint = chatEndpoint(provider, credential?.endpoint);
+  const requestKey = [provider, endpoint, credential?.key || ""].join("\u0000");
+  const pending = requests.get(requestKey);
   if (pending) return pending;
-  const request = listProviderModels(provider, credential?.key, chatEndpoint(provider, credential?.endpoint))
+  const request = listProviderModels(provider, credential?.key, endpoint)
     .then((models) => {
-      app.providerModels = { ...app.providerModels, [provider]: models };
+      const current = app.providerKeys[provider];
+      if (current?.key === credential?.key && chatEndpoint(provider, current?.endpoint) === endpoint) {
+        app.providerModels = { ...app.providerModels, [provider]: models };
+      }
       return models;
     })
-    .finally(() => requests.delete(provider));
-  requests.set(provider, request);
+    .finally(() => requests.delete(requestKey));
+  requests.set(requestKey, request);
   return request;
 }
