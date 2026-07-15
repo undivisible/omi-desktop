@@ -332,7 +332,8 @@
       return;
     }
     if (app.step === 9) {
-      app.step = 10;
+      if (!app.mobile) await finish();
+      else app.step = 10;
       return;
     }
     if (app.step === 10) await finish();
