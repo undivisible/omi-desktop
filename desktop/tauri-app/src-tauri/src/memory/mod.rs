@@ -8,7 +8,6 @@ pub mod tasks;
 
 pub(crate) use briefing::proactive_briefing_in;
 pub use briefing::ProactiveBriefing;
-pub use extract::ExtractionReport;
 pub(crate) use structs::db_path;
 pub use structs::{
     ChatMessage, ChatThread, Conversation, ConversationSegment, FocusSession, Goal, LiveNote,
