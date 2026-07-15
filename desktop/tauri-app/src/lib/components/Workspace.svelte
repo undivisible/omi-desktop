@@ -510,7 +510,7 @@
   </main>
 </div>
 
-<Dialog bind:open={currentsHintOpen} style="background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border-subtle); box-shadow: 0 20px 48px rgb(0 0 0 / 0.45);">
+<Dialog bind:open={currentsHintOpen} class="!p-0" style="background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border-subtle); box-shadow: 0 20px 48px rgb(0 0 0 / 0.45);">
   <div class="currents-explainer">
     <h2>Currents</h2>
     <p class="currents-summary">Short, timely updates Omi thinks deserve your attention.</p>

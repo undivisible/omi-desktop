@@ -21,6 +21,7 @@
   import OnboardingStepVoiceShortcut from "./onboarding/OnboardingStepVoiceShortcut.svelte";
   import OnboardingStepVoiceResponse from "./onboarding/OnboardingStepVoiceResponse.svelte";
   import { canAdvanceOnboarding, canGoBackOnboarding, desktopOnboardingSteps, mobileOnboardingSteps, onboardingDisplayName } from "$lib/onboarding-flow";
+  import { chatEndpoint } from "$lib/chat-provider";
   import type { MemoryEdge, MemoryNode } from "$lib/tauri";
 
   import {
@@ -30,6 +31,7 @@
     getUsername,
     enableNotchMode,
     saveSettings,
+    indexWorkspaceEmbeddings,
     scanFiles,
   } from "$lib/tauri";
 
@@ -363,6 +365,15 @@
       app.scan = snap;
       app.settings.scan = snap;
       showToast(`${snap.file_count} files mapped`);
+      const provider = app.settings.provider;
+      const credential = app.providerKeys[provider];
+      const result = await indexWorkspaceEmbeddings(
+        provider,
+        credential?.key || app.settings.apiKey,
+        chatEndpoint(provider, credential?.endpoint || app.settings.endpoint),
+        provider === "custom" ? credential?.model : undefined,
+      );
+      showToast(result.status);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Scan failed");
     } finally {
