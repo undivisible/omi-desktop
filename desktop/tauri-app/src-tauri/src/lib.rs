@@ -16,7 +16,6 @@ mod gmail;
 mod insight_engine;
 mod keychain;
 mod listening;
-mod live_notes;
 mod meeting;
 mod meeting_detector;
 mod meeting_overlay;
@@ -1746,7 +1745,10 @@ fn insight_stats(state: tauri::State<'_, AppState>) -> (usize, usize) {
 
 #[tauri::command]
 fn list_live_notes(state: tauri::State<'_, AppState>, limit: Option<usize>) -> Vec<LiveNote> {
-    live_notes::list_notes(&state.memory, limit.unwrap_or(100))
+    state
+        .memory
+        .list_live_notes(limit.unwrap_or(100))
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -1757,7 +1759,7 @@ async fn create_live_note(
     source: Option<String>,
 ) -> Result<LiveNote, String> {
     let source = source.unwrap_or_else(|| "manual".into());
-    let note = live_notes::create_note(&state.memory, &text, &source)?;
+    let note = state.memory.create_live_note(&text, &source)?;
     let model_enabled = ai_consent_granted(&app);
     run_proactive_assistants(&state.memory, &note.text, &source, model_enabled).await;
     Ok(note)
@@ -1783,7 +1785,7 @@ async fn run_proactive(
 
 #[tauri::command]
 fn delete_live_note(state: tauri::State<'_, AppState>, id: i64) -> Result<(), String> {
-    live_notes::delete_note(&state.memory, id)
+    state.memory.delete_live_note(id)
 }
 
 #[tauri::command]
@@ -1792,7 +1794,7 @@ fn update_live_note(
     id: i64,
     text: String,
 ) -> Result<(), String> {
-    live_notes::update_note(&state.memory, id, &text)
+    state.memory.update_live_note(id, &text)
 }
 
 #[tauri::command]
@@ -1801,7 +1803,10 @@ fn search_live_notes(
     query: String,
     limit: Option<usize>,
 ) -> Vec<LiveNote> {
-    live_notes::search_notes(&state.memory, &query, limit.unwrap_or(50))
+    state
+        .memory
+        .search_live_notes(&query, limit.unwrap_or(50))
+        .unwrap_or_default()
 }
 
 #[cfg(desktop)]

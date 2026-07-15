@@ -220,7 +220,6 @@ fn mark_scan_stopped() {
         .is_scanning = false;
 }
 
-#[cfg(target_os = "macos")]
 mod platform {
     use super::*;
     use btleplug::api::{
@@ -899,56 +898,26 @@ pub fn ble_get_state() -> BleScanState {
 }
 
 #[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_start_scan(app: tauri::AppHandle) -> Result<(), String> {
     platform::scan(app).await
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_start_scan(_app: tauri::AppHandle) -> Result<(), String> {
-    Err("BLE scanning requires macOS (CoreBluetooth)".into())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_stop_scan() -> Result<(), String> {
     platform::stop_scan().await
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_stop_scan() -> Result<(), String> {
-    mark_scan_stopped();
-    Ok(())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_connect(device_id: String) -> Result<(), String> {
     platform::connect(&device_id).await
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_connect(_device_id: String) -> Result<(), String> {
-    Err("BLE connection requires macOS".into())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_disconnect(device_id: String) -> Result<(), String> {
     platform::disconnect(&device_id).await
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_disconnect(_device_id: String) -> Result<(), String> {
-    Err("BLE connection requires macOS".into())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_read_characteristic(
     device_id: String,
     service_uuid: String,
@@ -958,22 +927,6 @@ pub async fn ble_read_characteristic(
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_read_characteristic(
-    _device_id: String,
-    service_uuid: String,
-    characteristic_uuid: String,
-) -> CharacteristicRead {
-    CharacteristicRead {
-        service_uuid,
-        characteristic_uuid,
-        data: None,
-        error: Some("BLE not available on this platform".into()),
-    }
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_write_storage_command(
     device_id: String,
     file_number: u8,
@@ -984,7 +937,6 @@ pub async fn ble_write_storage_command(
 }
 
 #[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_setup_wifi_sync(
     device_id: String,
     ssid: String,
@@ -994,41 +946,16 @@ pub async fn ble_setup_wifi_sync(
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_setup_wifi_sync(
-    _device_id: String,
-    _ssid: String,
-    _password: String,
-) -> Result<WifiSyncSetupResult, String> {
-    Err("BLE WiFi sync requires macOS".into())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_start_wifi_sync(device_id: String) -> Result<(), String> {
     platform::write_wifi_command(&device_id, 0x02).await
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_start_wifi_sync(_device_id: String) -> Result<(), String> {
-    Err("BLE WiFi sync requires macOS".into())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_stop_wifi_sync(device_id: String) -> Result<(), String> {
     platform::write_wifi_command(&device_id, 0x03).await
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_stop_wifi_sync(_device_id: String) -> Result<(), String> {
-    Err("BLE WiFi sync requires macOS".into())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_start_wifi_status_stream(
     app: tauri::AppHandle,
     device_id: String,
@@ -1037,40 +964,16 @@ pub async fn ble_start_wifi_status_stream(
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_start_wifi_status_stream(
-    _app: tauri::AppHandle,
-    _device_id: String,
-) -> Result<(), String> {
-    Err("BLE WiFi sync requires macOS".into())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_stop_wifi_status_stream(device_id: String) -> Result<(), String> {
     platform::stop_wifi_status_stream(&device_id).await
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_stop_wifi_status_stream(_device_id: String) -> Result<(), String> {
-    Err("BLE WiFi sync requires macOS".into())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_read_storage_list(device_id: String) -> Result<Vec<i32>, String> {
     platform::read_storage_list(&device_id).await
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_read_storage_list(_device_id: String) -> Result<Vec<i32>, String> {
-    Err("BLE storage transfer requires macOS".into())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_start_storage_stream(
     app: tauri::AppHandle,
     device_id: String,
@@ -1079,32 +982,8 @@ pub async fn ble_start_storage_stream(
 }
 
 #[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_start_storage_stream(_app: tauri::AppHandle, _device_id: String) -> Result<(), String> {
-    Err("BLE storage transfer requires macOS".into())
-}
-
-#[tauri::command]
-#[cfg(target_os = "macos")]
 pub async fn ble_stop_storage_stream(device_id: String) -> Result<(), String> {
     platform::stop_storage_stream(&device_id).await
-}
-
-#[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_stop_storage_stream(_device_id: String) -> Result<(), String> {
-    Err("BLE storage transfer requires macOS".into())
-}
-
-#[tauri::command]
-#[cfg(not(target_os = "macos"))]
-pub fn ble_write_storage_command(
-    _device_id: String,
-    _file_number: u8,
-    _command: u8,
-    _offset: u32,
-) -> Result<(), String> {
-    Err("BLE storage transfer requires macOS".into())
 }
 
 #[tauri::command]

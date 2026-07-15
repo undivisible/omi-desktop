@@ -125,9 +125,54 @@ pub(crate) fn frontmost_app() -> Option<FrontmostApp> {
     parse_frontmost_app(&String::from_utf8(output.stdout).ok()?)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 pub(crate) fn frontmost_app() -> Option<FrontmostApp> {
-    None
+    let output = std::process::Command::new("xdotool")
+        .args(["getactivewindow", "getwindowname"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let title = text.trim();
+    if title.is_empty() {
+        return None;
+    }
+    Some(FrontmostApp {
+        name: title.split(" - ").next_back().unwrap_or(title).to_string(),
+        bundle_id: String::new(),
+        window_title: Some(title.to_string()),
+    })
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn frontmost_app() -> Option<FrontmostApp> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    extern "system" {
+        fn GetForegroundWindow() -> isize;
+        fn GetWindowTextW(hwnd: isize, lp_string: *mut u16, n_max_count: i32) -> i32;
+    }
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd == 0 {
+            return None;
+        }
+        let mut buf = [0u16; 512];
+        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if len <= 0 {
+            return None;
+        }
+        let title = OsString::from_wide(&buf[..len as usize])
+            .to_string_lossy()
+            .to_string();
+        Some(FrontmostApp {
+            name: title.split(" - ").next_back().unwrap_or(&title).to_string(),
+            bundle_id: String::new(),
+            window_title: Some(title),
+        })
+    }
 }
 
 fn is_excluded(exclusions: &[String], app: &FrontmostApp) -> bool {
