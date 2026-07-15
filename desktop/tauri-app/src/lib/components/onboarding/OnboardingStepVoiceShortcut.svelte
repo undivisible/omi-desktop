@@ -18,9 +18,16 @@
       if (["Meta", "Control", "Alt", "Shift"].includes(event.key)) return;
       document.removeEventListener("keydown", capture);
       const modifiers = [event.metaKey && "⌘", event.ctrlKey && "⌃", event.altKey && "⌥", event.shiftKey && "⇧"].filter(Boolean);
+      if (!modifiers.length) {
+        capturing = false;
+        showToast("Use a modifier key with your shortcut");
+        return;
+      }
       app.settings.recordShortcut = [...modifiers, event.key === " " ? "Space" : event.key.length === 1 ? event.key.toUpperCase() : event.key].join("");
       capturing = false;
-      void saveSettings(app.settings).then(() => showToast(`Recording shortcut set to ${app.settings.recordShortcut}`));
+      void saveSettings(app.settings)
+        .then(() => showToast(`Recording shortcut set to ${app.settings.recordShortcut}`))
+        .catch((error) => showToast(error instanceof Error ? error.message : "Could not save shortcut"));
     };
     document.addEventListener("keydown", capture);
   }
