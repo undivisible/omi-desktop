@@ -34,32 +34,16 @@
     listProactiveEvents,
     getMemoryPath,
     saveSettings,
-    scanFiles,
-    getInstalledApps,
-    checkScreenPermission,
-    requestPermissionPrompt,
-    requestScreenPermission,
-    startOAuth,
-    setLaunchAtLogin,
-    importCalendarEvents,
-    importMemoryLog,
-    importAppleNotes,
-    importGmailAtom,
-    omiApiGet,
-    firestoreGet,
     getCrispUnread,
     getTrialMetadata,
   } from "$lib/tauri";
   import { getProactiveBriefing, type ProactiveBriefing as ProactiveBriefingData } from "$lib/proactive-briefing";
   import { crispNotificationBody, newCrispMessages } from "$lib/crisp";
   import { trialNudge, trialNudgeMessage } from "$lib/trial";
-  import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { isPermissionGranted, sendNotification } from "@tauri-apps/plugin-notification";
 
   let memoryPath = $state("");
-  let customLangDraft = $state("");
-  let installedApps = $state<string[]>([]);
   let briefing = $state<ProactiveBriefingData | null>(null);
   let unlistenBriefing: (() => void) | undefined;
   let capturingShortcut = $state(false);
@@ -124,61 +108,6 @@
     debouncedSave();
     showToast(`Shortcut set to ${app.settings.recordShortcut}`);
   }
-
-  const LANG_NAMES = [
-    "English","Spanish","French","German","Portuguese","Japanese","Italian","Dutch","Chinese (Simplified)","Korean",
-    "Hindi","Arabic","Russian","Turkish","Polish","Swedish","Vietnamese","Thai","Danish","Finnish",
-    "Norwegian","Greek","Hebrew","Indonesian","Ukrainian","Malay","Bengali","Cantonese",
-  ];
-
-  const SOUL_SECTIONS = ["Identity","Goals","Work","Preferences","Routines","Beliefs","Constraints","People","Health","Context"];
-
-  const NATIVE_CONNECTORS = [
-    { id: "calendar", title: "Calendar", blurb: "Events → memory", icon: "event", group: "core", action: "Import" },
-    { id: "gmail", title: "Gmail", blurb: "Recent mail insights", icon: "mail", group: "core", action: "Import" },
-    { id: "localFiles", title: "Local files", blurb: "Workspace index", icon: "folder", group: "core", action: "Scan" },
-    { id: "appleNotes", title: "Apple Notes", blurb: "Import notes", icon: "note", group: "core", action: "Import" },
-    { id: "notion", title: "Notion", blurb: "Pages → memory", icon: "description", group: "core", action: "Connect" },
-    { id: "obsidian", title: "Obsidian", blurb: "Vault markdown", icon: "menu_book", group: "core", action: "Connect" },
-    { id: "chatgpt", title: "ChatGPT", blurb: "Import memory log", icon: "smart_toy", group: "memory", action: "Import" },
-    { id: "claude", title: "Claude", blurb: "Import memory log", icon: "auto_awesome", group: "memory", action: "Import" },
-    { id: "gemini", title: "Gemini", blurb: "Import memory log", icon: "spark", group: "memory", action: "Import" },
-    { id: "x", title: "X", blurb: "Posts + bookmarks", icon: "alternate_email", group: "memory", action: "Connect" },
-    { id: "claudeCode", title: "Claude Code", blurb: "CLI credentials", icon: "terminal", group: "agents", action: "Import" },
-  ];
-
-  const reminders = $derived.by(() => {
-    const out: { id: string; kind: string; title: string; body: string; when?: string; icon: string }[] = [];
-    for (const n of app.nodes) {
-      if (n.node_type === "project") {
-        out.push({ id: n.id, kind: "project", title: n.label, body: "Project from workspace scan", icon: "folder" });
-      } else if (n.node_type === "task" || n.node_type === "memory") {
-        out.push({ id: n.id, kind: n.node_type, title: n.label, body: n.node_type, icon: n.node_type === "task" ? "task_alt" : "psychology" });
-      }
-    }
-    if (app.settings.name) {
-      out.unshift({ id: "task-profile", kind: "task", title: "Review onboarding profile", body: `Name set to ${app.settings.name}`, when: "Today", icon: "task_alt" });
-    }
-    if (!(app.settings.languages || []).length) {
-      out.unshift({ id: "task-lang", kind: "task", title: "Set spoken languages", body: "Profile languages empty", when: "Today", icon: "translate" });
-    }
-    return out.slice(0, 50);
-  });
-
-  const taskItems = $derived(reminders.filter((r) => r.kind === "task" || r.title.toLowerCase().includes("todo") || r.title.toLowerCase().includes("review")));
-  const appItems = $derived.by(() => {
-    const apps = app.nodes.filter((n) => n.node_type === "application").map((n) => n.label);
-    return (apps.length ? apps : installedApps).slice(0, 80);
-  });
-  const insightItems = $derived.by(() => [
-    { label: "Memory nodes", value: app.nodes.length.toLocaleString() },
-    { label: "Memory edges", value: app.edges.length.toLocaleString() },
-    { label: "Files indexed", value: (app.scan?.file_count || app.settings.scan?.file_count || 0).toLocaleString() },
-    { label: "Projects", value: (app.scan?.project_names?.length || app.settings.scan?.project_names?.length || 0).toLocaleString() },
-    { label: "Languages", value: (app.settings.languages || []).join(", ") || "unset" },
-  ]);
-
-  let screenPermission = $state(false);
 
   let graphPoll: number | undefined;
 
@@ -293,13 +222,7 @@
         } catch {
           memoryPath = "~/.omi/memory.db";
         }
-        if (!app.mobile) {
-          try { installedApps = await getInstalledApps(); } catch { installedApps = []; }
-        }
         try { briefing = await getProactiveBriefing(); } catch { briefing = null; }
-        if (!app.mobile) {
-          try { screenPermission = await checkScreenPermission(); } catch { screenPermission = false; }
-        }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load");
     }
@@ -422,16 +345,6 @@
     }
   }
 
-  function toggleExcluded(appName: string) {
-    const excluded = app.settings.excludedApps ?? [];
-    if (excluded.includes(appName)) {
-      app.settings.excludedApps = excluded.filter((a) => a !== appName);
-    } else {
-      app.settings.excludedApps = [...excluded, appName];
-    }
-    debouncedSave();
-  }
-
   let saveTimer: number | undefined;
   function debouncedSave() {
     if (saveTimer) clearTimeout(saveTimer);
@@ -442,104 +355,8 @@
     }, 500);
   }
 
-  function toggleLang(lang: string) {
-    const langs = [...(app.settings.languages || [])];
-    const i = langs.indexOf(lang);
-    if (i >= 0) langs.splice(i, 1);
-    else langs.push(lang);
-    app.settings.languages = langs;
-    debouncedSave();
-  }
-
-  function addCustomLang() {
-    const v = customLangDraft.trim();
-    if (!v) return;
-    if (!(app.settings.languages || []).includes(v)) {
-      app.settings.languages = [...(app.settings.languages || []), v];
-      debouncedSave();
-    }
-    customLangDraft = "";
-  }
-
-  function toggleExcludedApp(name: string) {
-    const list = [...(app.settings.excludedApps || [])];
-    const i = list.indexOf(name);
-    if (i >= 0) list.splice(i, 1);
-    else list.push(name);
-    app.settings.excludedApps = list;
-    debouncedSave();
-  }
-
-  async function grantPerm(key: "microphone" | "screen" | "accessibility" | "files") {
-    try {
-      app.settings.permissions = await requestPermissionPrompt(key);
-      debouncedSave();
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Permission failed");
-    }
-  }
-
-  async function forceScan() {
-    try {
-      const snap = await scanFiles();
-      app.scan = snap;
-      app.settings.scan = snap;
-      await saveSettings(app.settings);
-      await refreshGraph();
-      showToast(`Indexed ${snap.file_count.toLocaleString()} files · ${snap.project_names.length} projects`);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Scan failed");
-    }
-  }
-
   function openHomeCard(target: "context" | "tasks" | undefined) {
     if (target) app.screen = target;
-  }
-
-  async function runConnector(id: string) {
-    try {
-      if (id === "localFiles") return void forceScan();
-      if (id === "calendar") {
-        const result = await importCalendarEvents();
-        await refreshGraph();
-        showToast(result.message);
-        return;
-      }
-      if (id === "gmail") {
-        const result = await importGmailAtom();
-        await refreshGraph();
-        showToast(result.message);
-        return;
-      }
-      if (id === "chatgpt" || id === "claude" || id === "gemini") {
-        const raw = window.prompt("Paste the exported memory log here");
-        if (!raw) return;
-        const result = await importMemoryLog(id, raw);
-        await refreshGraph();
-        showToast(result.message);
-        return;
-      }
-      if (id === "appleNotes") {
-        const result = await importAppleNotes();
-        await refreshGraph();
-        showToast(result.message);
-        return;
-      }
-      if (id === "claudeCode") {
-        await startOAuth("anthropic");
-        showToast("Claude credentials imported if Claude Code is logged in");
-        return;
-      }
-      if (id === "notion" || id === "obsidian") {
-        const bundle = id === "notion" ? "notion.id" : "md.obsidian";
-        try { await invoke("open_app", { bundleId: bundle }); } catch { /* optional */ }
-        showToast(`${id}: install/opened; folder import bridge next`);
-        return;
-      }
-      showToast(`${id}: remote connector requires Omi backend OAuth bridge`);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : `${id} import failed`);
-    }
   }
 
   function go(screen: AppScreen) {
@@ -550,27 +367,6 @@
   function openSettings(section: SettingsSection = "profile") {
     app.settingsSection = section;
     app.screen = "settings";
-  }
-
-
-  async function fetchNative(endpoint: string) {
-    try {
-      const data = await omiApiGet(endpoint, app.settings.authToken || undefined);
-      showToast(`Fetched ${endpoint}`);
-      console.log("Omi API", endpoint, data);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "API fetch failed");
-    }
-  }
-
-  async function testFirestore(path = "users") {
-    try {
-      const data = await firestoreGet(path, app.settings.firebaseProjectId, app.settings.authToken, Boolean(app.settings.firestoreEnabled));
-      showToast(`Firestore connected: ${path}`);
-      console.log("Firestore", path, data);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Firestore failed");
-    }
   }
 
   function iconFor(kind: string) {
