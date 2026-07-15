@@ -19,7 +19,7 @@
   import Insight from "$lib/components/Insight.svelte";
   import ProactiveBriefing from "$lib/components/ProactiveBriefing.svelte";
   import Chat from "./Chat.svelte";
-  import ContextPanel from "./ContextPanel.svelte";
+  import Notes from "./Notes.svelte";
   import Conversations from "./Conversations.svelte";
   import Memories from "./Memories.svelte";
   import Settings from "./Settings.svelte";
@@ -197,7 +197,7 @@
     { id: "rewind", label: "Rewind", icon: "history" },
     { id: "focus", label: "Focus", icon: "center_focus_strong" },
     { id: "insights", label: "Insights", icon: "lightbulb" },
-    { id: "context", label: "Context", icon: "insights" },
+    { id: "notes", label: "Notes", icon: "edit_note" },
   ];
 
   async function hydrateWorkspace() {
@@ -467,8 +467,8 @@
               <Rewind />
             {:else if app.screen === "memories"}
               <Memories />
-            {:else if app.screen === "context"}
-              <div class="list-page full context-page"><ContextPanel {memoryPath} /></div>
+            {:else if app.screen === "notes"}
+              <div class="list-page full"><Notes /></div>
             {:else if app.screen === "conversations"}
               <div class="list-page full" style="padding:0">
                 <Conversations />

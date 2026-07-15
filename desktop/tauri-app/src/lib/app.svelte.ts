@@ -23,6 +23,7 @@ export type AppScreen =
   | "focus"
   | "insights"
   | "context"
+  | "notes"
   | "settings";
 
 export type SettingsSection =
