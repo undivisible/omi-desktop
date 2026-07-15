@@ -66,7 +66,7 @@ export type ScanSnapshot = {
   status: string;
 };
 
-export type SemanticIndexResult = { indexed: number; embedded: number; fallback: boolean; status: string };
+export type SemanticIndexResult = { indexed: number; embedded: number; fallback: boolean; mode: "cloud" | "local" | "keyword"; status: string };
 
 export type AppShortcut = {
   path: string;

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
@@ -20,6 +21,7 @@ pub struct SemanticIndexResult {
     pub indexed: usize,
     pub embedded: usize,
     pub fallback: bool,
+    pub mode: String,
     pub status: String,
 }
 
@@ -39,29 +41,20 @@ pub async fn index_workspace(
     model: Option<&str>,
 ) -> Result<SemanticIndexResult, String> {
     let documents = workspace_documents(roots, DOCUMENT_LIMIT, DOCUMENT_BYTES);
-    let Some(api_key) = api_key.filter(|key| !key.trim().is_empty()) else {
-        let conn = memory.conn()?;
-        replace_documents(&conn, &documents)?;
-        return Ok(SemanticIndexResult {
-            indexed: documents.len(),
-            embedded: 0,
-            fallback: true,
-            status: format!("Indexed {} files locally", documents.len()),
-        });
+    let texts: Vec<String> = documents
+        .iter()
+        .map(|document| document.content.clone())
+        .collect();
+    let cloud = if let Some(api_key) = api_key.filter(|key| !key.trim().is_empty()) {
+        embed(provider, api_key, endpoint, model, texts.clone())
+            .await
+            .ok()
+            .filter(|vectors| vectors.len() == documents.len())
+    } else {
+        None
     };
-    match embed(
-        provider,
-        api_key,
-        endpoint,
-        model,
-        documents
-            .iter()
-            .map(|document| document.content.clone())
-            .collect(),
-    )
-    .await
-    {
-        Ok(vectors) if vectors.len() == documents.len() => {
+    match cloud {
+        Some(vectors) => {
             let conn = memory.conn()?;
             replace_documents(&conn, &documents)?;
             save_vectors(&conn, &documents, &vectors)?;
@@ -69,19 +62,35 @@ pub async fn index_workspace(
                 indexed: documents.len(),
                 embedded: vectors.len(),
                 fallback: false,
+                mode: "cloud".into(),
                 status: format!("Embedded {} files with {provider}", vectors.len()),
             })
         }
-        Ok(_) | Err(_) => {
-            let conn = memory.conn()?;
-            replace_documents(&conn, &documents)?;
-            Ok(SemanticIndexResult {
-                indexed: documents.len(),
-                embedded: 0,
-                fallback: true,
-                status: format!("Indexed {} files locally", documents.len()),
-            })
-        }
+        None => match embed_local(texts).await {
+            Ok(vectors) if vectors.len() == documents.len() => {
+                let conn = memory.conn()?;
+                replace_documents(&conn, &documents)?;
+                save_vectors(&conn, &documents, &vectors)?;
+                Ok(SemanticIndexResult {
+                    indexed: documents.len(),
+                    embedded: vectors.len(),
+                    fallback: false,
+                    mode: "local".into(),
+                    status: format!("Embedded {} files locally", vectors.len()),
+                })
+            }
+            Ok(_) | Err(_) => {
+                let conn = memory.conn()?;
+                replace_documents(&conn, &documents)?;
+                Ok(SemanticIndexResult {
+                    indexed: documents.len(),
+                    embedded: 0,
+                    fallback: true,
+                    mode: "keyword".into(),
+                    status: format!("Indexed {} files for keyword search", documents.len()),
+                })
+            }
+        },
     }
 }
 
@@ -109,8 +118,42 @@ pub async fn search_workspace(
             }
         }
     }
+    if let Ok(mut vectors) = embed_local(vec![query.into()]).await {
+        if let Some(vector) = vectors.pop() {
+            let conn = memory.conn()?;
+            let hits = vector_search(&conn, &vector)?;
+            if !hits.is_empty() {
+                return Ok(hits);
+            }
+        }
+    }
     let conn = memory.conn()?;
     lexical_search(&conn, query)
+}
+
+async fn embed_local(texts: Vec<String>) -> Result<Vec<Vec<f32>>, String> {
+    tokio::task::spawn_blocking(move || {
+        let cpu_count = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(1);
+        let options = TextInitOptions::new(local_model_for_cpus(cpu_count))
+            .with_intra_threads(cpu_count.clamp(1, 4))
+            .with_show_download_progress(false);
+        let mut model = TextEmbedding::try_new(options).map_err(|error| error.to_string())?;
+        model
+            .embed(texts, Some(32))
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn local_model_for_cpus(cpu_count: usize) -> EmbeddingModel {
+    if cpu_count <= 4 {
+        EmbeddingModel::AllMiniLML6V2Q
+    } else {
+        EmbeddingModel::AllMiniLML6V2
+    }
 }
 
 fn replace_documents(conn: &Connection, documents: &[WorkspaceDocument]) -> Result<(), String> {
@@ -368,8 +411,8 @@ pub fn document_is_indexable(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        cosine, embedding_request, embedding_vectors, lexical_search, replace_documents,
-        WorkspaceDocument,
+        cosine, embedding_request, embedding_vectors, lexical_search, local_model_for_cpus,
+        replace_documents, WorkspaceDocument,
     };
     use serde_json::json;
 
@@ -408,5 +451,17 @@ mod tests {
         .unwrap();
         let hits = lexical_search(&conn, "semantic index").unwrap();
         assert_eq!(hits[0].path, "/work/plan.md");
+    }
+
+    #[test]
+    fn uses_a_smaller_local_model_on_low_core_devices() {
+        assert_eq!(
+            local_model_for_cpus(4),
+            fastembed::EmbeddingModel::AllMiniLML6V2Q
+        );
+        assert_eq!(
+            local_model_for_cpus(8),
+            fastembed::EmbeddingModel::AllMiniLML6V2
+        );
     }
 }
