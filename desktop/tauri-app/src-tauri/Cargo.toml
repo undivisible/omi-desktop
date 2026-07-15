@@ -31,6 +31,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 getrandom = "0.2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 base64 = "0.22"
+keyring = "3"
 reqwest = { version = "0.12", features = ["json", "multipart", "stream", "rustls-tls"], default-features = false }
 firebase-reqwest = { package = "reqwest", version = "0.11", default-features = false, features = ["json", "rustls-tls"] }
 tokio-tungstenite = "0.24"
