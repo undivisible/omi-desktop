@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isFocusGuideVisible } from "./focus-guide";
+import { focusAppsLabel, isFocusGuideVisible } from "./focus-guide";
 import { openFocusSession, type FocusSession } from "./tauri";
 
 const session = (id: number, ended_at: string | null): FocusSession => ({
@@ -22,4 +22,10 @@ test("shows the focus guide only before the first inactive session", () => {
   expect(isFocusGuideVisible([], true, false)).toBe(false);
   expect(isFocusGuideVisible([], false, true)).toBe(false);
   expect(isFocusGuideVisible([session(1, "2026-01-01T01:00:00Z")], false, false)).toBe(false);
+});
+
+test("summarizes the apps recorded for a focus session", () => {
+  expect(focusAppsLabel([])).toBe(null);
+  expect(focusAppsLabel(["Cursor", "Safari"])).toBe("Cursor, Safari");
+  expect(focusAppsLabel(["Cursor", "Safari", "Slack", "Terminal"])).toBe("Cursor, Safari, Slack +1");
 });

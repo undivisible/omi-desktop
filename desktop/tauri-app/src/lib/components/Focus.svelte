@@ -1,7 +1,7 @@
 <script lang="ts">
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { Button, Input } from "kumo-svelte";
-  import { isFocusGuideVisible } from "$lib/focus-guide";
+  import { focusAppsLabel, isFocusGuideVisible } from "$lib/focus-guide";
   import { endFocusSession, getFocusStats, listFocusSessions, openFocusSession, pollFocusActivity, startFocusSession, type FocusActivity, type FocusSession } from "$lib/tauri";
   import { onMount } from "svelte";
 
@@ -110,6 +110,9 @@
         <div class="info">
           <strong>{s.name || "Focus"}</strong>
           <span class="meta">{fmtDate(s.started_at)}{#if s.duration_secs} · {Math.round(s.duration_secs / 60)}m{/if}</span>
+          {#if focusAppsLabel(s.app_tracked)}
+            <span class="meta">Apps · {focusAppsLabel(s.app_tracked)}</span>
+          {/if}
         </div>
       </div>
     {/each}
