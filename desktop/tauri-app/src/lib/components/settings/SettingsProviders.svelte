@@ -114,7 +114,7 @@
 
                         <div class="setting-row">
                           <span>Active provider</span>
-                          <Select size="sm" value={app.settings.provider} options={[{ value: "", label: "None" }, ...providers.map((value) => ({ value, label: value }))]} onValueChange={(provider) => { app.settings.provider = String(provider); debouncedSave(); }} aria-label="Active provider" />
+                          <Select size="sm" value={app.settings.provider} options={[{ value: "", label: "None" }, ...providers.map((value) => ({ value, label: value }))]} onValueChange={(provider) => { const id = String(provider); app.settings.provider = id; void loadModels(id); debouncedSave(); }} aria-label="Active provider" />
                         </div>
                         <div class="setting-row"><span>Default model</span>
                           <Select size="sm" value={activeModel} options={models.map((value) => ({ value, label: value }))} placeholder={modelsLoading ? "Loading models…" : modelLoadError || "Connect a provider"} loading={modelsLoading} disabled={!models.length} onValueChange={(chatModel) => { app.settings.chatModel = String(chatModel); debouncedSave(); }} aria-label="Default model" />
