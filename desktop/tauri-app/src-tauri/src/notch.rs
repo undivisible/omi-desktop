@@ -5,6 +5,9 @@
 use tauri::Manager;
 
 #[cfg(target_os = "macos")]
+const NOTCH_WINDOW_LEVEL: i64 = 27;
+
+#[cfg(target_os = "macos")]
 fn closed_notch_logical(monitor: &tauri::Monitor) -> (f64, f64) {
     let scale = monitor.scale_factor().max(1.0);
     let mw = monitor.size().width as f64 / scale;
@@ -39,12 +42,28 @@ fn position_notch_top_center(notch_window: &tauri::WebviewWindow, logical_w: f64
 }
 
 #[cfg(target_os = "macos")]
+fn raise_notch_above_menu_bar(notch_window: &tauri::WebviewWindow) -> Result<(), String> {
+    let raw_window = notch_window
+        .ns_window()
+        .map_err(|error| error.to_string())?;
+    if raw_window.is_null() {
+        return Err("notch window is unavailable".into());
+    }
+    // SAFETY: Tauri returns the live NSWindow pointer for this WebviewWindow, and setLevel: takes NSInteger.
+    unsafe {
+        let _: () = objc2::msg_send![raw_window.cast::<objc2::runtime::AnyObject>(), setLevel: NOTCH_WINDOW_LEVEL];
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
 #[tauri::command]
 pub fn enable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
     let main = app.get_webview_window("main");
     let notch = app.get_webview_window("notch").ok_or("no notch window")?;
     set_notch_expanded(app.clone(), false)?;
     notch.set_always_on_top(true).map_err(|e| e.to_string())?;
+    raise_notch_above_menu_bar(&notch)?;
     notch
         .set_ignore_cursor_events(false)
         .map_err(|e| e.to_string())?;
@@ -141,5 +160,11 @@ mod tests {
     #[test]
     fn sizes_the_compose_window_for_one_line_input() {
         assert_eq!(super::compose_notch_logical(), (480.0, 82.0));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keeps_the_notch_above_the_menu_bar() {
+        assert_eq!(super::NOTCH_WINDOW_LEVEL, 27);
     }
 }
