@@ -258,6 +258,31 @@ fn get_username() -> String {
         .unwrap_or_else(|_| "User".to_string())
 }
 
+#[tauri::command]
+fn read_chat_attachment(path: String) -> Result<String, String> {
+    const MAX_BYTES: u64 = 256 * 1024;
+    let path = std::path::Path::new(&path);
+    if !path.is_file() {
+        return Err("That attachment is not a readable file.".into());
+    }
+    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
+    if metadata.len() > MAX_BYTES {
+        return Err("Attachments must be 256 KB or smaller.".into());
+    }
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(text),
+        Err(error) => {
+            let lossy = String::from_utf8_lossy(error.as_bytes()).into_owned();
+            if lossy.trim().is_empty() {
+                Err("That file type can't be attached as text.".into())
+            } else {
+                Ok(lossy)
+            }
+        }
+    }
+}
+
 use reset::wipe_tauri_data;
 
 #[tauri::command]
@@ -3203,6 +3228,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_username,
+            read_chat_attachment,
             get_settings,
             save_settings,
             enable_notch_mode,

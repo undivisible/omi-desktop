@@ -244,6 +244,10 @@ export async function restoreAuthSession(): Promise<AuthSessionStatus> {
   return invoke<AuthSessionStatus>("restore_auth_session");
 }
 
+export async function readChatAttachment(path: string): Promise<string> {
+  return invoke<string>("read_chat_attachment", { path });
+}
+
 export async function saveSettings(settings: Settings): Promise<void> {
   await invoke("save_settings", { settings: JSON.stringify(settings) });
 }

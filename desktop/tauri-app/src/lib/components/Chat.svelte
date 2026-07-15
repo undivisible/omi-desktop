@@ -2,7 +2,7 @@
   import { app, setThreadMessages, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { Textarea } from "kumo-svelte";
-  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, loadChatDraft, saveChatDraft, saveSettings, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
+  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, loadChatDraft, readChatAttachment, saveChatDraft, saveSettings, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import ProviderModelPicker from "$lib/components/ProviderModelPicker.svelte";
   import { chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
@@ -10,7 +10,16 @@
   import { refreshProviderModels } from "$lib/provider-model-refresh";
   import { formatRecordingDuration } from "$lib/recording-duration";
   import { listen } from "@tauri-apps/api/event";
+  import { open } from "@tauri-apps/plugin-dialog";
   import { onMount, type Snippet } from "svelte";
+
+  type ChatAttachment = {
+    id: string;
+    name: string;
+    path: string;
+    sizeLabel: string;
+    content?: string;
+  };
 
   let { children }: { children?: Snippet } = $props();
 
@@ -30,6 +39,8 @@
   let modelPickerOpen = $state(false);
   let modelQuery = $state("");
   let highlightedModel = $state<{ provider: string; model: string } | null>(null);
+  let attachments = $state<ChatAttachment[]>([]);
+  let attaching = $state(false);
   const streamingThreads = new Set<string>();
 
   onMount(() => {
@@ -87,6 +98,70 @@
     highlightedModel = null;
     void saveSettings(app.settings);
     showToast(`${provider} · ${model}`);
+  }
+
+  function basename(path: string) {
+    const parts = path.split(/[/\\]/).filter(Boolean);
+    return parts.at(-1) || path;
+  }
+
+  function formatBytes(size: number) {
+    if (size < 1024) return `${size} B`;
+    if (size < 1024 * 1024) return `${Math.round(size / 102.4) / 10} KB`;
+    return `${Math.round(size / (1024 * 102.4)) / 10} MB`;
+  }
+
+  async function addAttachments() {
+    if (attaching || app.busy) return;
+    attaching = true;
+    try {
+      const selected = await open({
+        multiple: true,
+        title: "Attach files",
+        filters: [
+          { name: "Documents", extensions: ["txt", "md", "markdown", "json", "csv", "tsv", "log", "yml", "yaml", "toml", "rs", "ts", "tsx", "js", "jsx", "py", "go", "swift", "java", "kt", "c", "h", "cpp", "hpp", "css", "html", "xml", "sql"] },
+          { name: "All files", extensions: ["*"] },
+        ],
+      });
+      if (!selected) return;
+      const paths = Array.isArray(selected) ? selected : [selected];
+      const next: ChatAttachment[] = [];
+      for (const path of paths) {
+        if (attachments.some((item) => item.path === path) || next.some((item) => item.path === path)) continue;
+        const content = await readChatAttachment(path);
+        next.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: basename(path),
+          path,
+          sizeLabel: formatBytes(new TextEncoder().encode(content).length),
+          content,
+        });
+      }
+      if (!next.length) {
+        showToast("No new attachments selected");
+        return;
+      }
+      attachments = [...attachments, ...next].slice(0, 8);
+      showToast(next.length === 1 ? `Attached ${next[0].name}` : `Attached ${next.length} files`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not attach files");
+    } finally {
+      attaching = false;
+    }
+  }
+
+  function removeAttachment(id: string) {
+    attachments = attachments.filter((item) => item.id !== id);
+  }
+
+  function buildAttachmentPrompt(content: string, files: ChatAttachment[]) {
+    if (!files.length) return content;
+    const blocks = files.map((file) => {
+      const body = (file.content || "").trim();
+      const clipped = body.length > 12000 ? `${body.slice(0, 12000)}\n…[truncated]` : body;
+      return `Attachment: ${file.name}\n\`\`\`\n${clipped}\n\`\`\``;
+    });
+    return [content.trim(), blocks.join("\n\n")].filter(Boolean).join("\n\n");
   }
 
   function openModelPicker(query = "") {
@@ -151,21 +226,27 @@
   async function send() {
     if (modelPickerOpen) return;
     const content = draft.trim();
-    if (!content || app.busy) return;
-    if (handleSlashCommand(content)) return;
+    const pendingAttachments = attachments;
+    if ((!content && !pendingAttachments.length) || app.busy) return;
+    if (content && handleSlashCommand(content)) return;
     const threadId = app.activeThreadId || `t-${Date.now()}`;
     app.busy = true;
     draft = "";
+    attachments = [];
     try { await deleteChatDraft(threadId); } catch {}
     resize();
-    const userMessage = { sender: "user", text: content, timestamp: "" };
+    const displayText = content || pendingAttachments.map((file) => file.name).join(", ");
+    const promptText = buildAttachmentPrompt(content, pendingAttachments);
+    const userMessage = { sender: "user", text: displayText, timestamp: "" };
     if (!app.activeThreadId) {
-      const thread = { id: threadId, title: "New chat", preview: content.slice(0, 80), updatedAt: Date.now(), messages: [] };
+      const thread = { id: threadId, title: "New chat", preview: displayText.slice(0, 80), updatedAt: Date.now(), messages: [] };
       await createChatThread(thread.id, thread.title);
       app.threads = [thread, ...app.threads];
       app.activeThreadId = thread.id;
     }
-    const threadMessages = [...(app.threads.find((thread) => thread.id === threadId)?.messages || []), userMessage];
+    const existing = app.threads.find((thread) => thread.id === threadId)?.messages || [];
+    const threadMessages = [...existing, userMessage];
+    const providerMessages = [...existing, { sender: "user", text: promptText, timestamp: "" }];
     setThreadMessages(threadId, threadMessages);
     try {
       const { provider, key, endpoint, model } = getProviderConfig();
@@ -179,7 +260,7 @@
       const sysMsgs = app.settings.systemPrompt ? [{ role: "system", content: app.settings.systemPrompt }] : [];
       const result = await chatCompletion({
         threadId,
-        messages: [...sysMsgs, ...threadMessages.map((m) => ({ role: m.sender === "user" ? "user" : "assistant", content: m.text }))],
+        messages: [...sysMsgs, ...providerMessages.map((m) => ({ role: m.sender === "user" ? "user" : "assistant", content: m.text }))],
         model,
         apiKey: key,
         endpoint,
@@ -191,7 +272,7 @@
       }
       const thread = app.threads.find((thread) => thread.id === threadId);
       if (thread?.title === "New chat") {
-        const title = content.slice(0, 48);
+        const title = displayText.slice(0, 48);
         try {
           await createChatThread(threadId, title);
           app.threads = app.threads.map((current) => current.id === threadId ? { ...current, title } : current);
@@ -204,6 +285,7 @@
     } catch (err) {
       setThreadMessages(threadId, threadMessages.slice(0, -1));
       draft = content;
+      attachments = pendingAttachments;
       showToast(err instanceof Error ? err.message : "Chat failed");
     } finally {
       app.busy = false;
@@ -288,6 +370,14 @@
     else openModelPicker();
   }
 
+  async function onAddButton() {
+    if (modelPickerOpen) {
+      closeModelPicker();
+      return;
+    }
+    await addAttachments();
+  }
+
   function resize() {
     if (modelPickerOpen) return;
     const textarea = document.getElementById("chat-composer") as HTMLTextAreaElement | null;
@@ -354,6 +444,24 @@
         bind:highlighted={highlightedModel}
         onValueChange={selectModel}
       />
+    {:else if attachments.length}
+      <div class="flex flex-wrap gap-1.5 border-b border-black/20 px-2.5 pt-2.5 pb-2">
+        {#each attachments as file (file.id)}
+          <div class="inline-flex max-w-full items-center gap-1.5 rounded-[10px] bg-black/30 px-2 py-1 text-[11px] text-[var(--text)]">
+            <MaterialIcon name="attach_file" size={13} />
+            <span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap">{file.name}</span>
+            <span class="text-[var(--text-muted)]">{file.sizeLabel}</span>
+            <button
+              type="button"
+              class="m-0 inline-flex items-center border-0 bg-transparent p-0 text-[var(--text-muted)] cursor-pointer hover:text-[var(--text)]"
+              onclick={() => removeAttachment(file.id)}
+              aria-label={`Remove ${file.name}`}
+            >
+              <MaterialIcon name="close" size={13} />
+            </button>
+          </div>
+        {/each}
+      </div>
     {/if}
 
     <div class="relative min-h-[60px] overflow-hidden rounded-[10px] bg-[var(--bg-elevated)]">
@@ -371,7 +479,7 @@
         }}
         onkeydown={onKey}
         class="chat-composer !min-h-[60px] !max-h-40 !resize-none !rounded-[10px] !border-0 !bg-transparent !px-3.5 !py-5 !text-base !leading-5 !text-[var(--text)] !ring-0 focus:!ring-0 placeholder:!text-[var(--text-muted)]"
-        placeholder={modelPickerOpen ? "Search for models..." : app.busy ? "Thinking…" : "Talk to omi..."}
+        placeholder={modelPickerOpen ? "Search for models..." : app.busy ? "Thinking…" : attachments.length ? "Add a note about these files..." : "Talk to omi..."}
         disabled={app.busy && !modelPickerOpen}
         aria-label={modelPickerOpen ? "Search for models" : "Talk to omi"}
       />
@@ -382,12 +490,13 @@
         <div class="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
-            class="m-0 inline-flex shrink-0 items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer opacity-90 hover:opacity-100"
-            onclick={toggleModelPicker}
-            aria-expanded={modelPickerOpen}
-            aria-label="Open model picker"
+            class="m-0 inline-flex shrink-0 items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer opacity-90 hover:opacity-100 disabled:opacity-50"
+            onclick={() => void onAddButton()}
+            disabled={attaching || app.busy}
+            aria-label="Attach files"
+            title="Attach files"
           >
-            <MaterialIcon name="add" size={14} />
+            <MaterialIcon name={attaching ? "progress_activity" : "add"} size={14} />
           </button>
           <button
             type="button"
@@ -421,7 +530,7 @@
               if (modelPickerOpen) confirmHighlightedModel();
               else void send();
             }}
-            disabled={modelPickerOpen ? !highlightedModel : app.busy || !draft.trim()}
+            disabled={modelPickerOpen ? !highlightedModel : app.busy || (!draft.trim() && !attachments.length)}
             aria-label={modelPickerOpen ? "Select model" : "Send"}
           >
             <MaterialIcon name="arrow_upward" size={14} />
