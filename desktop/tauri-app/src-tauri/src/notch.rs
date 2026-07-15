@@ -182,7 +182,11 @@ fn install_notch_panel(notch_window: &tauri::WebviewWindow) -> Result<(), String
             );
             panel.setFloatingPanel(true);
             // Allow text fields to take keyboard focus without fully activating the app.
-            panel.setBecomesKeyOnlyIfNeeded(true);
+            // setBecomesKeyOnlyIfNeeded(true) does not reliably give WKWebView inputs
+            // keyboard focus. Setting false lets the panel become key on click so the
+            // webview input receives keystrokes while NonactivatingPanel keeps the app
+            // from stealing focus from the active app.
+            panel.setBecomesKeyOnlyIfNeeded(false);
             panel.setWorksWhenModal(true);
             panel.setMovable(false);
             panel.setHasShadow(false);

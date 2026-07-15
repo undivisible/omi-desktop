@@ -44,12 +44,38 @@
   const activity = $derived(
     app.homeCards
       .filter((c) => c.kind === "appointment" || c.kind === "task" || c.kind === "memory")
-      .slice(0, 4),
+      .slice(0, 8),
   );
   const inChat = $derived(chatPhase !== "idle");
   const latestAssistant = $derived(
     floatingMessages.at(-1)?.sender === "assistant" ? floatingMessages.at(-1)?.text ?? "" : "",
   );
+
+  let carouselIdx = $state(0);
+  let carouselTimer: number | undefined;
+
+  const carouselCount = $derived(activity.length);
+
+  $effect(() => {
+    if (carouselCount <= 1) {
+      if (carouselTimer) { clearInterval(carouselTimer); carouselTimer = undefined; }
+      return;
+    }
+    if (carouselTimer) clearInterval(carouselTimer);
+    carouselTimer = window.setInterval(() => {
+      carouselIdx = (carouselIdx + 1) % carouselCount;
+    }, 4000);
+    return () => { if (carouselTimer) { clearInterval(carouselTimer); carouselTimer = undefined; } };
+  });
+
+  function carouselPrev() {
+    if (carouselCount <= 1) return;
+    carouselIdx = (carouselIdx - 1 + carouselCount) % carouselCount;
+  }
+  function carouselNext() {
+    if (carouselCount <= 1) return;
+    carouselIdx = (carouselIdx + 1) % carouselCount;
+  }
 
   function composerHasFocus() {
     return Boolean(composer && document.activeElement === composer);
@@ -336,24 +362,52 @@
         </div>
 
         <div class="relative min-h-0 flex-1 overflow-hidden">
-          <div class="absolute inset-0 flex flex-col gap-1 overflow-auto transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {inChat ? 'pointer-events-none -translate-y-2 opacity-0' : 'translate-y-0 opacity-100'}">
+          <div class="absolute inset-0 flex flex-col gap-1 overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {inChat ? 'pointer-events-none -translate-y-2 opacity-0' : 'translate-y-0 opacity-100'}">
             {#if morningBriefing}
-              <button type="button" class="flex w-full cursor-pointer items-start gap-1.5 rounded-[10px] border-0 bg-white/[0.05] px-2 py-1.5 text-left text-[11px] text-[#eeeeec] transition hover:bg-white/10" onclick={() => void openMain()}>
+              <button type="button" class="flex w-full shrink-0 cursor-pointer items-start gap-1.5 rounded-[10px] border-0 bg-white/[0.05] px-2 py-1.5 text-left text-[11px] text-[#eeeeec] transition hover:bg-white/10" onclick={() => void openMain()}>
                 <MaterialIcon name="wb_sunny" size={13} />
                 <span class="grid gap-px text-[#b5b3ad]"><strong class="text-[#eeeeec]">Morning briefing</strong>{morningBriefing.summary}</span>
               </button>
             {/if}
-            {#each activity as item (item.id)}
-              <div class="flex items-start gap-1.5 rounded-[10px] bg-white/[0.05] px-2 py-1.5">
-                <MaterialIcon name={item.kind === "appointment" ? "event" : item.kind === "task" ? "task_alt" : "psychology"} size={13} />
-                <div class="min-w-0">
-                  <div class="text-[11px] font-semibold text-[#eeeeec]">{item.title}</div>
-                  <div class="mt-px text-[10px] text-[#6f6d66]">{item.when ? `${item.when} · ` : ""}{item.body}</div>
+            {#if carouselCount > 0}
+              <div class="relative flex min-h-0 flex-1 items-center overflow-hidden">
+                <div class="flex h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]" style={`transform: translateX(-${carouselIdx * 100}%)`}>
+                  {#each activity as item, i (item.id)}
+                    <div class="flex h-full w-full shrink-0 snap-center flex-col justify-center px-1">
+                      <div class="flex items-start gap-2 rounded-[12px] bg-white/[0.06] px-3 py-2.5">
+                        <div class="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/10">
+                          <MaterialIcon name={item.kind === "appointment" ? "event" : item.kind === "task" ? "task_alt" : "psychology"} size={15} />
+                        </div>
+                        <div class="min-w-0 flex-1">
+                          <div class="text-[12px] font-semibold leading-tight text-[#eeeeec]">{item.title}</div>
+                          {#if item.body}
+                            <div class="mt-0.5 text-[10px] leading-snug text-[#8a887f]">{item.body}</div>
+                          {/if}
+                          {#if item.when}
+                            <div class="mt-1 text-[9px] uppercase tracking-[0.04em] text-[#6f6d66]">{item.when}</div>
+                          {/if}
+                        </div>
+                      </div>
+                    </div>
+                  {/each}
                 </div>
+                {#if carouselCount > 1}
+                  <button type="button" class="absolute left-0 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-white/10 text-[#b5b3ad] transition hover:bg-white/20 hover:text-white" onclick={carouselPrev} aria-label="Previous">
+                    <MaterialIcon name="chevron_left" size={14} />
+                  </button>
+                  <button type="button" class="absolute right-0 top-1/2 grid h-5 w-5 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-white/10 text-[#b5b3ad] transition hover:bg-white/20 hover:text-white" onclick={carouselNext} aria-label="Next">
+                    <MaterialIcon name="chevron_right" size={14} />
+                  </button>
+                  <div class="absolute bottom-0 left-1/2 flex -translate-x-1/2 gap-1">
+                    {#each Array(carouselCount) as _, i}
+                      <button type="button" class="h-1 rounded-full border-0 transition-all {i === carouselIdx ? 'w-3 bg-white/60' : 'w-1 bg-white/25'}" onclick={() => { carouselIdx = i; }} aria-label={`Go to card ${i + 1}`}></button>
+                    {/each}
+                  </div>
+                {/if}
               </div>
             {:else}
               <div class="px-2 py-2 text-[11px] text-[#6f6d66]">Upcoming from memory appears here on hover.</div>
-            {/each}
+            {/if}
           </div>
 
           <div class="absolute inset-0 flex flex-col gap-2 overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {inChat ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}">
