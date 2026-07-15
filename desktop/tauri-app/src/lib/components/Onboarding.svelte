@@ -248,7 +248,6 @@
   function skipAi() {
     app.settings.provider = app.settings.provider || "skipped";
     app.step = app.mobile ? 6 : 4;
-    if (!app.mobile && !app.scan) void runScan();
     showToast("Skipped AI setup — add a provider anytime");
   }
 
@@ -262,7 +261,6 @@
       }
     }
     app.step = app.mobile ? 6 : 4;
-    if (!app.mobile && !app.scan) void runScan();
   }
 
   async function confirmName() {

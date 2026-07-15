@@ -35,7 +35,7 @@ export function selectedChatModel(
 }
 
 export function chatEndpoint(provider: string, custom?: string): string {
-  if (custom) return custom;
+  if (custom?.trim()) return custom.trim();
   return {
     openai: "https://api.openai.com/v1",
     anthropic: "https://api.anthropic.com/v1",
@@ -51,5 +51,6 @@ export function chatEndpoint(provider: string, custom?: string): string {
     cohere: "https://api.cohere.com/v2",
     cerebras: "https://api.cerebras.ai/v1",
     sambanova: "https://api.sambanova.ai/v1",
-  }[provider] || "https://api.openai.com/v1";
+    lmstudio: "http://127.0.0.1:1234/v1",
+  }[provider] || "";
 }

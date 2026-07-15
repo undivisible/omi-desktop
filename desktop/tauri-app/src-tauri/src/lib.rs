@@ -457,8 +457,10 @@ fn model_ids(value: &serde_json::Value, strip_gemini_prefix: bool) -> Vec<String
     ids
 }
 
-fn provider_endpoint(provider: &str) -> &'static str {
-    match provider {
+fn provider_endpoint(provider: &str) -> Option<&'static str> {
+    Some(match provider {
+        "openai" => "https://api.openai.com/v1",
+        "gemini" => "https://generativelanguage.googleapis.com/v1beta",
         "grok" => "https://api.x.ai/v1",
         "deepseek" => "https://api.deepseek.com/v1",
         "mistral" => "https://api.mistral.ai/v1",
@@ -470,8 +472,9 @@ fn provider_endpoint(provider: &str) -> &'static str {
         "cohere" => "https://api.cohere.com/v2",
         "cerebras" => "https://api.cerebras.ai/v1",
         "sambanova" => "https://api.sambanova.ai/v1",
-        _ => "https://api.openai.com/v1",
-    }
+        "lmstudio" => "http://127.0.0.1:1234/v1",
+        _ => return None,
+    })
 }
 
 fn uses_xai_oauth_catalog(provider: &str, oauth_state: OAuthState) -> bool {
@@ -493,9 +496,11 @@ mod provider_model_tests {
     fn uses_the_provider_model_endpoint() {
         assert_eq!(
             provider_endpoint("openrouter"),
-            "https://openrouter.ai/api/v1"
+            Some("https://openrouter.ai/api/v1")
         );
-        assert_eq!(provider_endpoint("grok"), "https://api.x.ai/v1");
+        assert_eq!(provider_endpoint("grok"), Some("https://api.x.ai/v1"));
+        assert_eq!(provider_endpoint("custom"), None);
+        assert_eq!(provider_endpoint("custom-openai"), None);
     }
 
     #[test]
@@ -559,7 +564,8 @@ async fn list_provider_models(
     };
     let base = endpoint
         .filter(|endpoint| !endpoint.trim().is_empty())
-        .unwrap_or_else(|| provider_endpoint(&provider).into());
+        .or_else(|| provider_endpoint(&provider).map(str::to_owned))
+        .ok_or_else(|| format!("{provider} needs an endpoint before models can be loaded"))?;
     if !(base.starts_with("https://") || base.starts_with("http://")) {
         return Err("Provider endpoint must start with http:// or https://".into());
     }
@@ -1670,9 +1676,65 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
                     let _ = app.emit("notch-mode-changed", enabled);
                 }
             }
-            "listening" | "capture" => {
-                // Capture/listening settings live in menubar (not main Settings).
-                // State toggled by frontend when tray events are bridged.
+            "listening" => {
+                if listening::is_active() {
+                    listening::stop();
+                    let _ = app.emit("tray-listening-changed", false);
+                } else {
+                    let settings_path = app
+                        .path()
+                        .app_config_dir()
+                        .unwrap_or_default()
+                        .join("settings.json");
+                    let raw = fs::read_to_string(settings_path).unwrap_or_default();
+                    let settings: serde_json::Value =
+                        serde_json::from_str(&raw).unwrap_or_default();
+                    let deepgram = settings
+                        .pointer("/providerKeys/deepgram/key")
+                        .and_then(|value| value.as_str())
+                        .map(str::trim)
+                        .filter(|key| !key.is_empty())
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            keychain::get(TAURI_PROVIDER_SERVICE, "deepgram")
+                                .ok()
+                                .flatten()
+                        });
+                    if let Some(api_key) = deepgram {
+                        let mode = settings
+                            .get("systemAudioCaptureMode")
+                            .cloned()
+                            .and_then(|value| serde_json::from_value(value).ok())
+                            .unwrap_or_default();
+                        let vad = settings
+                            .get("vadGate")
+                            .and_then(|value| value.as_bool())
+                            .unwrap_or(true);
+                        match listening::start(api_key, mode, vad, app.clone()) {
+                            Ok(()) => {
+                                let _ = app.emit("tray-listening-changed", true);
+                            }
+                            Err(error) => {
+                                let _ = app.emit("tray-action-error", error);
+                            }
+                        }
+                    } else {
+                        let _ = app.emit(
+                            "tray-action-error",
+                            "Add a Deepgram key in Settings → Providers.",
+                        );
+                    }
+                }
+            }
+            "capture" => {
+                if capture::is_recording() {
+                    capture::stop_capture();
+                    let _ = app.emit("tray-capture-changed", false);
+                } else if let Err(error) = capture::start_capture() {
+                    let _ = app.emit("tray-action-error", error);
+                } else {
+                    let _ = app.emit("tray-capture-changed", true);
+                }
             }
             "quit" => {
                 app.exit(0);

@@ -6,7 +6,6 @@
   import {
     connectAnthropicSetupToken,
     getOAuthError,
-    markOAuthConnected,
     pollOAuth,
     saveSettings,
     startOAuth,
@@ -115,13 +114,13 @@
       oauthPoll = window.setInterval(() => {
         void (async () => {
           try {
-            let st = await pollOAuth(id);
-            if (st !== "connected") st = await markOAuthConnected(id);
+            const st = await pollOAuth(id);
             app.settings.oauth = { ...app.settings.oauth, [id]: st };
             if (st === "connected") {
               if (oauthPoll) clearInterval(oauthPoll);
               oauthPoll = undefined;
               activeOauth = "";
+              app.settings.provider = id;
               await saveSettings(app.settings);
               showToast(`${id} connected`);
             } else if (st === "failed") {
@@ -129,6 +128,7 @@
               if (oauthPoll) clearInterval(oauthPoll);
               oauthPoll = undefined;
               activeOauth = "";
+              await saveSettings(app.settings);
             }
           } catch {
             /* keep polling */

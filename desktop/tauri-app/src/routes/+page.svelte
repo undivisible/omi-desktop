@@ -36,6 +36,7 @@
   onMount(() => {
     let unlistenShortcut: (() => void) | undefined;
     let unlistenNotch: (() => void) | undefined;
+    let unlistenTray: (() => void)[] = [];
     void (async () => {
       let windowLabel = "main";
       try {
@@ -61,6 +62,14 @@
           app.settings.notchMode = payload;
           void saveSettings(app.settings);
         }).then((unlisten) => unlistenNotch = unlisten);
+        void listen<boolean>("tray-listening-changed", ({ payload }) => {
+          app.listening = payload;
+          app.settings.listeningEnabled = payload;
+          void saveSettings(app.settings);
+        }).then((unlisten) => unlistenTray.push(unlisten));
+        void listen<string>("tray-action-error", ({ payload }) => {
+          showToast(payload || "Tray action failed");
+        }).then((unlisten) => unlistenTray.push(unlisten));
       }
 
       if (mode === "main") {
@@ -75,6 +84,7 @@
           };
           if (!settings.provider && settings.oauth.grok === "connected") settings.provider = "grok";
           app.settings = settings;
+          app.providerKeys = settings.providerKeys ?? {};
           const deepgramKey = listeningResumeKey(settings);
           if (deepgramKey) {
             try {
@@ -102,6 +112,7 @@
       document.documentElement.classList.remove("notch-window");
       unlistenShortcut?.();
       unlistenNotch?.();
+      for (const stop of unlistenTray) stop();
     };
   });
 </script>

@@ -118,3 +118,10 @@ pub fn stop() {
     }
     capture::stop_capture();
 }
+
+pub fn is_active() -> bool {
+    CONTROL
+        .lock()
+        .map(|control| control.is_some())
+        .unwrap_or(false)
+}

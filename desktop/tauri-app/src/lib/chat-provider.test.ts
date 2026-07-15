@@ -10,6 +10,8 @@ test("resolves saved and default chat provider settings", () => {
     JSON.stringify({ provider: "custom", key: "secret", endpoint: "http://localhost:11434/v1", model: "local" }),
   );
   expect(chatEndpoint("grok")).toBe("https://api.x.ai/v1");
+  expect(chatEndpoint("custom")).toBe("");
+  expect(chatEndpoint("custom-openai")).toBe("");
 });
 
 test("does not send a previous provider's model after switching", () => {
