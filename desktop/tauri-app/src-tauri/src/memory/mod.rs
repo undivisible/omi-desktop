@@ -176,4 +176,41 @@ mod tests {
         let mems: Vec<_> = nodes.iter().filter(|n| n.node_type == "memory").collect();
         assert_eq!(mems.len(), 2);
     }
+
+    #[test]
+    fn graph_bounds_nodes_and_drops_dangling_edges() {
+        let dir = TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        for index in 0..80 {
+            db.upsert_node(&MemoryNode {
+                id: format!("node-{index}"),
+                label: format!("Node {index}"),
+                node_type: "concept".into(),
+            })
+            .unwrap();
+            db.upsert_edge(&MemoryEdge {
+                source: "user".into(),
+                target: format!("node-{index}"),
+                label: "knows".into(),
+            })
+            .unwrap();
+        }
+        db.upsert_edge(&MemoryEdge {
+            source: "user".into(),
+            target: "missing-node".into(),
+            label: "knows".into(),
+        })
+        .unwrap();
+        let (nodes, edges) = db.graph().unwrap();
+        assert!(nodes.len() <= 64);
+        assert!(nodes.iter().any(|node| node.id == "user"));
+        assert!(nodes.iter().any(|node| node.id == "omi"));
+        let ids = nodes
+            .iter()
+            .map(|node| node.id.as_str())
+            .collect::<std::collections::HashSet<_>>();
+        assert!(edges
+            .iter()
+            .all(|edge| ids.contains(edge.source.as_str()) && ids.contains(edge.target.as_str())));
+    }
 }

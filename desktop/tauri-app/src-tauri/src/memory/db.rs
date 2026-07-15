@@ -234,7 +234,35 @@ impl MemoryDb {
     }
 
     pub fn graph(&self) -> Result<(Vec<MemoryNode>, Vec<MemoryEdge>), String> {
-        Ok((self.list_nodes()?, self.list_edges()?))
+        const MAX_GRAPH_NODES: usize = 64;
+        let mut nodes = self.list_nodes()?;
+        if nodes.len() > MAX_GRAPH_NODES {
+            let meaningful = nodes
+                .iter()
+                .filter(|node| node.id != "user" && node.id != "omi")
+                .take(MAX_GRAPH_NODES.saturating_sub(2))
+                .cloned()
+                .collect::<Vec<_>>();
+            let anchors = nodes
+                .into_iter()
+                .filter(|node| node.id == "user" || node.id == "omi")
+                .collect::<Vec<_>>();
+            nodes = meaningful;
+            nodes.extend(anchors);
+            nodes.truncate(MAX_GRAPH_NODES);
+        }
+        let keep = nodes
+            .iter()
+            .map(|node| node.id.as_str())
+            .collect::<std::collections::HashSet<_>>();
+        let edges = self
+            .list_edges()?
+            .into_iter()
+            .filter(|edge| {
+                keep.contains(edge.source.as_str()) && keep.contains(edge.target.as_str())
+            })
+            .collect();
+        Ok((nodes, edges))
     }
 
     // --- gbrain extras exposed to frontend ---
