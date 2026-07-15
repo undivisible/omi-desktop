@@ -104,7 +104,7 @@
   function onLeave() {
     if (openDelay) clearTimeout(openDelay);
     hoverTimer = window.setTimeout(() => {
-      composing = false;
+      stopComposing();
       expanded = false;
       void setNotchExpanded(false);
     }, 400);

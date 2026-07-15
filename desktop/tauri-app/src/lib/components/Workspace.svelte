@@ -10,6 +10,7 @@
     setThreadMessages,
   } from "$lib/app.svelte";
   import { isPlaceholderThread } from "$lib/thread-placeholders";
+  import type { HomeCard } from "$lib/home-cards";
   import { fade } from "svelte/transition";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import Rewind from "$lib/components/Rewind.svelte";
@@ -42,12 +43,14 @@
   import { trialNudge, trialNudgeMessage } from "$lib/trial";
   import { listen } from "@tauri-apps/api/event";
   import { isPermissionGranted, sendNotification } from "@tauri-apps/plugin-notification";
+  import { Button, Dialog } from "kumo-svelte";
 
   let memoryPath = $state("");
   let briefing = $state<ProactiveBriefingData | null>(null);
   let unlistenBriefing: (() => void) | undefined;
   let capturingShortcut = $state(false);
   let threadMenu = $state<string | null>(null);
+  let currentsHintOpen = $state(false);
 
   function markHelpRead() {
     app.helpUnread = 0;
@@ -355,8 +358,12 @@
     }, 500);
   }
 
-  function openHomeCard(target: "context" | "tasks" | "insights" | undefined) {
-    if (target) app.screen = target;
+  function openHomeCard(card: HomeCard) {
+    if (card.id === "currents-hint") {
+      currentsHintOpen = true;
+    } else if (card.target) {
+      app.screen = card.target;
+    }
   }
 
   function go(screen: AppScreen) {
@@ -477,20 +484,21 @@
                         <div class="greeting">Hi {app.settings.name || "there"}</div>
                         <div class="question">What should Omi work on?</div>
                       </div>
-                      <div class="cards">
-                        {#if app.proactiveEvents.length > 0}<div class="suggestion-heading">Suggested now</div>{/if}
-                        {#each cards as c (c.id)}
-                          <button type="button" class="card" disabled={!c.target} onclick={() => openHomeCard(c.target)}>
-                            <div class="card-top">
-                              <MaterialIcon name={iconFor(c.kind)} size={18} />
-                              <span class="kind">{c.kind}</span>
-                              {#if c.when}<span class="when">{c.when}</span>{/if}
-                            </div>
-                            <div class="card-title">{c.title}</div>
-                            <div class="card-body">{c.body}</div>
-                          </button>
-                        {/each}
-                      </div>
+                      {#if cards.length}
+                        <div class="cards">
+                          {#each cards as c (c.id)}
+                            <button type="button" class="card" disabled={!c.target} onclick={() => openHomeCard(c)}>
+                              <div class="card-top">
+                                <MaterialIcon name={iconFor(c.kind)} size={18} />
+                                <span class="kind">{c.kind}</span>
+                                {#if c.when}<span class="when">{c.when}</span>{/if}
+                              </div>
+                              <div class="card-title">{c.title}</div>
+                              <div class="card-body">{c.body}</div>
+                            </button>
+                          {/each}
+                        </div>
+                      {/if}
                     </div>
                   </Chat>
                 </div>
@@ -501,6 +509,16 @@
     </div>
   </main>
 </div>
+
+<Dialog bind:open={currentsHintOpen} title="Currents" description="Short, timely updates Omi thinks deserve your attention.">
+  <div class="currents-explainer">
+    <p>As Omi learns about your work, this space will surface tasks, meeting follow-ups, and other essential updates when they matter.</p>
+    <div class="currents-actions">
+      <Button type="button" size="sm" variant="secondary" onclick={() => (currentsHintOpen = false)}>Not now</Button>
+      <Button type="button" size="sm" onclick={() => { currentsHintOpen = false; app.screen = "insights"; }}>Open Insights</Button>
+    </div>
+  </div>
+</Dialog>
 
 <style>
   .workspace {
@@ -760,16 +778,11 @@
   }
   .cards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 280px));
+    justify-content: center;
     gap: 10px;
     width: min(920px, 100%);
     margin: 0 auto;
-  }
-  .suggestion-heading {
-    grid-column: 1 / -1;
-    color: var(--text-muted);
-    font-size: 12px;
-    font-weight: 600;
   }
   .card {
     text-align: left;
@@ -814,6 +827,18 @@
     font-size: 12px;
     color: var(--text-muted);
     line-height: 1.4;
+  }
+  .currents-explainer p {
+    margin: 0;
+    color: var(--text-soft);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .currents-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 18px;
   }
   .chat-wrap {
     flex: 1;

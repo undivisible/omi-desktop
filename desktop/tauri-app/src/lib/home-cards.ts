@@ -48,13 +48,15 @@ export function homeCardsFromMemory(
       body: `${scan.file_count.toLocaleString()} files · ${scan.project_names?.length ?? 0} projects`,
       target: "context",
     });
-    cards.push({
-      id: "currents-hint",
-      kind: "current",
-      title: "Currents",
-      body: "Essential notifications will appear here.",
-      target: "insights",
-    });
+    if (!proactiveEvents.length) {
+      cards.push({
+        id: "currents-hint",
+        kind: "current",
+        title: "These are Currents",
+        body: "Essential notifications will appear here.",
+        target: "insights",
+      });
+    }
   }
   return cards;
 }

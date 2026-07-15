@@ -32,8 +32,14 @@ test("routes workspace index cards to the context graph", () => {
   const cards = homeCardsFromMemory([], [], { file_count: 2, project_names: ["Omi"] } as any);
   expect(cards[0].title).toBe("Workspace index");
   expect(cards[0].target).toBe("context");
-  expect(cards[1].title).toBe("Currents");
+  expect(cards.length).toBe(2);
+  expect(cards[1].title).toBe("These are Currents");
   expect(cards[1].target).toBe("insights");
+});
+
+test("replaces the Currents hint with real proactive work", () => {
+  const cards = homeCardsFromMemory([{ id: "1", kind: "task", title: "Review", detail: "Omi needs this" }] as any, [], { file_count: 2, project_names: ["Omi"] } as any);
+  expect(cards.some((card) => card.id === "currents-hint")).toBe(false);
 });
 
 test("hides only empty seeded chat placeholders", () => {
