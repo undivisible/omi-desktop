@@ -28,8 +28,8 @@
       {
         "label": "notch",
         "title": "Omi Notch",
-        "width": 200,
-        "height": 48,
+        "width": 185,
+        "height": 32,
         "resizable": false,
         "fullscreen": false,
         "decorations": false,

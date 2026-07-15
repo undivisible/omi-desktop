@@ -19,7 +19,6 @@
     listeningStart,
     listeningStop,
     saveSettings,
-    setNotchComposing,
     setNotchExpanded,
     startCapture,
     stopCapture,
@@ -28,14 +27,18 @@
   import { connectedProviders } from "$lib/provider-models";
 
   let expanded = $state(false);
-  let composing = $state(false);
+  let inputFocused = $state(false);
   let draft = $state("");
+  let leaveTimer: number | undefined;
   let hoverTimer: number | undefined;
+  let hovering = $state(false);
   let recording = $state(false);
   let morningBriefing = $state<ProactiveBriefing | null>(null);
   let floatingMessages = $state<{ sender: string; text: string; timestamp: string }[]>([]);
   let responding = $state(false);
   let onboardingDemo = $state(false);
+  let chatPhase = $state<"idle" | "launching" | "skeleton" | "streaming">("idle");
+  let flyingText = $state("");
   const floatingThreadId = "t-floating-bar";
 
   const activity = $derived(
@@ -43,6 +46,8 @@
       .filter((c) => c.kind === "appointment" || c.kind === "task" || c.kind === "memory")
       .slice(0, 4),
   );
+  const inChat = $derived(chatPhase !== "idle");
+  const latestAssistant = $derived(floatingMessages.at(-1)?.sender === "assistant" ? floatingMessages.at(-1)?.text ?? "" : "");
 
   onMount(() => {
     void (async () => {
@@ -67,64 +72,97 @@
       void getProactiveBriefing().then((briefing) => {
         if (!shouldSurfaceBriefing(app.settings, briefing)) return;
         morningBriefing = briefing;
-        expanded = true;
-        void setNotchExpanded(true);
+        expand();
       }).catch(() => {});
     }).then((stop) => { unlisten = stop; });
     let unlistenChat: (() => void) | undefined;
     void listen<{ thread_id: string; content: string; done?: boolean }>("chat-stream", (event) => {
       if (event.payload.thread_id !== floatingThreadId) return;
+      if (chatPhase === "skeleton" || chatPhase === "streaming") chatPhase = "streaming";
       const assistant = { sender: "assistant", text: event.payload.content, timestamp: "" };
       floatingMessages = floatingMessages.at(-1)?.sender === "assistant"
         ? [...floatingMessages.slice(0, -1), assistant]
         : [...floatingMessages, assistant];
+      if (event.payload.done) {
+        chatPhase = "idle";
+        flyingText = "";
+      }
     }).then((stop) => { unlistenChat = stop; });
     let unlistenDemo: (() => void) | undefined;
     void listen("onboarding-floating-demo-start", () => {
       onboardingDemo = true;
-      expanded = true;
-      void setNotchExpanded(true);
+      expand();
     }).then((stop) => { unlistenDemo = stop; });
-    return () => { unlisten?.(); unlistenChat?.(); unlistenDemo?.(); };
+    let unlistenMode: (() => void) | undefined;
+    void listen<boolean>("notch-mode-changed", ({ payload }) => {
+      if (payload) {
+        hovering = false;
+        inputFocused = false;
+        chatPhase = "idle";
+        flyingText = "";
+        collapse(true);
+      }
+    }).then((stop) => { unlistenMode = stop; });
+    return () => {
+      if (leaveTimer) clearTimeout(leaveTimer);
+      if (hoverTimer) clearTimeout(hoverTimer);
+      unlisten?.();
+      unlistenChat?.();
+      unlistenDemo?.();
+      unlistenMode?.();
+    };
   });
 
   function expand() {
-    if (hoverTimer) clearTimeout(hoverTimer);
+    if (leaveTimer) {
+      clearTimeout(leaveTimer);
+      leaveTimer = undefined;
+    }
     if (expanded) return;
     expanded = true;
     void setNotchExpanded(true);
   }
 
+  function collapse(force = false) {
+    if (leaveTimer) {
+      clearTimeout(leaveTimer);
+      leaveTimer = undefined;
+    }
+    if (!force && (hovering || inputFocused || responding || inChat)) return;
+    inputFocused = false;
+    if (!expanded) return;
+    expanded = false;
+    void setNotchExpanded(false);
+  }
+
   function onEnter() {
-    expand();
+    hovering = true;
+    if (leaveTimer) {
+      clearTimeout(leaveTimer);
+      leaveTimer = undefined;
+    }
+    if (hoverTimer) clearTimeout(hoverTimer);
+    hoverTimer = window.setTimeout(() => {
+      if (hovering) expand();
+    }, 80);
   }
 
   function onLeave() {
-    hoverTimer = window.setTimeout(() => {
-      stopComposing();
-      expanded = false;
-      void setNotchExpanded(false);
-    }, 220);
-  }
-
-  function onClosedClick() {
-    expand();
-  }
-
-  function startComposing() {
-    if (composing) return;
-    composing = true;
-    void setNotchComposing(true);
-  }
-
-  function stopComposing() {
-    if (!composing) return;
-    composing = false;
-    void setNotchComposing(false);
+    hovering = false;
+    if (hoverTimer) {
+      clearTimeout(hoverTimer);
+      hoverTimer = undefined;
+    }
+    leaveTimer = window.setTimeout(() => collapse(), 180);
   }
 
   async function openMain() {
     try {
+      hovering = false;
+      inputFocused = false;
+      chatPhase = "idle";
+      flyingText = "";
+      collapse(true);
       await disableNotchMode();
       app.settings.notchMode = false;
       await saveSettings(app.settings);
@@ -161,6 +199,10 @@
     }
   }
 
+  function sleep(ms: number) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
   async function sendQuick() {
     const t = draft.trim();
     if (!t || responding) return;
@@ -168,11 +210,21 @@
     if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) return showToast("Connect an AI provider in Settings → Providers.");
     if (!key && provider !== "grok") return showToast("This provider needs an API key for chat.");
     if (!model) return showToast("Choose a model after connecting this provider.");
+
     draft = "";
-    stopComposing();
+    inputFocused = false;
+    flyingText = t;
+    chatPhase = "launching";
     responding = true;
+    expand();
+
     const messages = [...floatingMessages, { sender: "user", text: t, timestamp: "" }];
     floatingMessages = messages;
+
+    await sleep(260);
+    if (chatPhase === "launching") chatPhase = "skeleton";
+    await sleep(180);
+
     try {
       const system = app.settings.systemPrompt ? [{ role: "system", content: app.settings.systemPrompt }] : [];
       const result = await chatCompletion({
@@ -186,13 +238,18 @@
       if (floatingMessages.at(-1)?.sender !== "assistant") {
         floatingMessages = [...floatingMessages, { sender: "assistant", text: result.content, timestamp: "" }];
       }
+      chatPhase = "idle";
+      flyingText = "";
       await finishOnboardingDemo();
     } catch (error) {
       floatingMessages = messages.slice(0, -1);
       draft = t;
+      chatPhase = "idle";
+      flyingText = "";
       showToast(error instanceof Error ? error.message : "Chat failed");
     } finally {
       responding = false;
+      if (!hovering && !inputFocused) collapse();
     }
   }
 
@@ -205,7 +262,7 @@
 </script>
 
 <div
-  class="shell"
+  class="m-0 flex h-screen w-screen items-start justify-center overflow-hidden bg-transparent p-0 font-[system-ui,sans-serif] text-[#eeeeec] [-webkit-app-region:no-drag]"
   class:expanded
   role="presentation"
   onmouseenter={onEnter}
@@ -213,324 +270,119 @@
   onpointerenter={onEnter}
   onpointerleave={onLeave}
 >
-  <div class="notch-body">
-    {#if !expanded}
-      <button type="button" class="closed" onclick={onClosedClick} aria-label="Expand Omi notch">
+  <div
+    class="relative grid h-full w-full overflow-hidden bg-black [-webkit-app-region:no-drag] transition-[border-radius] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {expanded ? 'rounded-b-[22px]' : 'rounded-b-[14px]'}"
+  >
+    <div
+      class="col-start-1 row-start-1 min-h-0 min-w-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {expanded ? 'pointer-events-none -translate-y-1 scale-[0.98] opacity-0' : 'pointer-events-auto translate-y-0 scale-100 opacity-100'}"
+      aria-hidden={expanded}
+    >
+      <div class="flex h-full w-full items-center justify-start gap-2 px-4">
         <MaterialIcon name="auto_awesome" size={16} />
-        <span class="dot" class:on={app.listening}></span>
-        <span class="brand">Omi</span>
-        {#if app.listening}<span class="live">live</span>{/if}
-      </button>
-    {:else}
-      <div class="open" class:composing>
-        <div class="open-head">
-          <div class="open-left"><MaterialIcon name="auto_awesome" size={16} /><span class="dot" class:on={app.listening}></span><span class="brand">Omi</span></div>
-          <div class="cutout" aria-hidden="true"></div>
-          {#if !composing}
-            <div class="actions">
-              <button type="button" class="action-btn" onclick={() => void openMain()} title="Open app">
-                <MaterialIcon name="open_in_full" size={14} />
-              </button>
-              <button type="button" class="action-btn" title={recording ? "Stop capture" : "Start capture"} onclick={() => void toggleCapture()}>
-                <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
-              </button>
-              <button type="button" class="action-btn" title={app.listening ? "Stop listening" : "Start listening"} onclick={() => void toggleListening()}>
-                <MaterialIcon name="hearing" size={14} />
-              </button>
-            </div>
-          {/if}
-        </div>
-        {#if !composing}<div class="activity">
-          {#if morningBriefing}
-            <button type="button" class="briefing" onclick={() => void openMain()}>
-              <MaterialIcon name="wb_sunny" size={13} />
-              <span><strong>Morning briefing</strong>{morningBriefing.summary}</span>
+        <span class="h-1.5 w-1.5 shrink-0 rounded-full {app.listening ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.45)]' : 'bg-[#3a3a35]'}"></span>
+        <span class="text-[11px] font-semibold tracking-[0.04em] text-[#b5b3ad]">Omi</span>
+        {#if app.listening}<span class="text-[9px] uppercase tracking-[0.06em] text-white">live</span>{/if}
+      </div>
+    </div>
+
+    <div
+      class="col-start-1 row-start-1 min-h-0 min-w-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {expanded ? 'pointer-events-auto translate-y-0 scale-100 opacity-100' : 'pointer-events-none translate-y-2 scale-[0.98] opacity-0'}"
+      aria-hidden={!expanded}
+    >
+      <div class="flex h-full min-h-0 flex-col gap-2 px-3 pb-3">
+        <div class="grid min-h-[42px] grid-cols-[1fr_minmax(120px,180px)_1fr] items-center">
+          <div class="flex items-center gap-2">
+            <MaterialIcon name="auto_awesome" size={16} />
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full {app.listening ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.45)]' : 'bg-[#3a3a35]'}"></span>
+            <span class="text-[11px] font-semibold tracking-[0.04em] text-[#b5b3ad]">Omi</span>
+          </div>
+          <div class="self-stretch rounded-b-[14px] bg-black" aria-hidden="true"></div>
+          <div class="flex items-center justify-end gap-1">
+            <button type="button" class="grid h-[26px] w-[26px] place-items-center rounded-lg border-0 bg-white/10 text-[#b5b3ad] transition hover:-translate-y-px hover:bg-white/15 hover:text-[#eeeeec]" onclick={() => void openMain()} title="Open app">
+              <MaterialIcon name="open_in_full" size={14} />
             </button>
-          {/if}
-          {#each activity as item (item.id)}
-            <div class="row">
-              <MaterialIcon
-                name={item.kind === "appointment" ? "event" : item.kind === "task" ? "task_alt" : "psychology"}
-                size={13}
-              />
-              <div class="meta">
-                <div class="t">{item.title}</div>
-                <div class="b">{item.when ? `${item.when} · ` : ""}{item.body}</div>
+            <button type="button" class="grid h-[26px] w-[26px] place-items-center rounded-lg border-0 bg-white/10 text-[#b5b3ad] transition hover:-translate-y-px hover:bg-white/15 hover:text-[#eeeeec]" title={recording ? "Stop capture" : "Start capture"} onclick={() => void toggleCapture()}>
+              <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
+            </button>
+            <button type="button" class="grid h-[26px] w-[26px] place-items-center rounded-lg border-0 bg-white/10 text-[#b5b3ad] transition hover:-translate-y-px hover:bg-white/15 hover:text-[#eeeeec]" title={app.listening ? "Stop listening" : "Start listening"} onclick={() => void toggleListening()}>
+              <MaterialIcon name="hearing" size={14} />
+            </button>
+          </div>
+        </div>
+
+        <div class="relative min-h-0 flex-1 overflow-hidden">
+          <div class="flex h-full min-h-0 flex-col gap-1 overflow-auto transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {inChat ? 'pointer-events-none -translate-y-2 scale-[0.98] opacity-0' : 'translate-y-0 scale-100 opacity-100'}">
+            {#if morningBriefing}
+              <button type="button" class="flex w-full items-start gap-1.5 rounded-[10px] border-0 bg-white/[0.05] px-2 py-1.5 text-left text-[11px] text-[#eeeeec] transition hover:bg-white/10" onclick={() => void openMain()}>
+                <MaterialIcon name="wb_sunny" size={13} />
+                <span class="grid gap-px text-[#b5b3ad]"><strong class="text-[#eeeeec]">Morning briefing</strong>{morningBriefing.summary}</span>
+              </button>
+            {/if}
+            {#each activity as item (item.id)}
+              <div class="flex items-start gap-1.5 rounded-[10px] bg-white/[0.05] px-2 py-1.5">
+                <MaterialIcon name={item.kind === "appointment" ? "event" : item.kind === "task" ? "task_alt" : "psychology"} size={13} />
+                <div class="min-w-0">
+                  <div class="text-[11px] font-semibold text-[#eeeeec]">{item.title}</div>
+                  <div class="mt-px text-[10px] text-[#6f6d66]">{item.when ? `${item.when} · ` : ""}{item.body}</div>
+                </div>
               </div>
-            </div>
-          {:else}
-            <div class="empty">Upcoming from memory appears here on hover.</div>
-          {/each}
-        </div>{/if}
-        <div class="composer">
+            {:else}
+              <div class="px-2 py-2 text-[11px] text-[#6f6d66]">Upcoming from memory appears here on hover.</div>
+            {/each}
+          </div>
+
+          <div class="absolute inset-0 flex flex-col gap-2 overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {inChat ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}">
+            {#if flyingText}
+              <div class="ml-auto max-w-[82%] rounded-[12px] bg-white/10 px-2.5 py-1.5 text-[11px] leading-snug text-[#eeeeec] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {chatPhase === 'launching' ? '-translate-y-1 scale-[1.01]' : 'translate-y-0'}">
+                {flyingText}
+              </div>
+            {/if}
+
+            {#if chatPhase === "skeleton"}
+              <div class="flex max-w-[88%] flex-col gap-1.5 rounded-[12px] bg-white/[0.05] px-2.5 py-2 transition-opacity duration-300">
+                <div class="h-2 w-[72%] animate-pulse rounded bg-white/15"></div>
+                <div class="h-2 w-[54%] animate-pulse rounded bg-white/10"></div>
+                <div class="h-2 w-[40%] animate-pulse rounded bg-white/10"></div>
+              </div>
+            {:else if chatPhase === "streaming" || (chatPhase === "idle" && latestAssistant)}
+              <div class="max-h-20 max-w-[92%] overflow-auto rounded-[12px] bg-white/[0.05] px-2.5 py-2 text-[11px] leading-snug text-[#b5b3ad] whitespace-pre-wrap transition-opacity duration-300 {chatPhase === 'streaming' ? 'opacity-100' : 'opacity-100'}">
+                {latestAssistant || "…"}
+              </div>
+            {/if}
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
           <input
             bind:value={draft}
             placeholder="Ask Omi…"
             aria-label="Notch input"
-            onfocus={startComposing}
+            class="min-w-0 flex-1 rounded-[10px] border-0 bg-white/[0.07] px-3 py-2 text-xs text-[#eeeeec] outline-none transition placeholder:text-[#6f6d66] focus:bg-white/10 focus:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]"
+            onfocus={() => { inputFocused = true; expand(); }}
+            onblur={() => {
+              inputFocused = false;
+              if (!hovering) leaveTimer = window.setTimeout(() => collapse(), 180);
+            }}
             onkeydown={(e) => {
-              if (e.key === "Escape") stopComposing();
+              if (e.key === "Escape") {
+                inputFocused = false;
+                (e.currentTarget as HTMLInputElement).blur();
+                if (!hovering) collapse();
+              }
               if (e.key === "Enter") void sendQuick();
             }}
           />
-          <button type="button" class="send" onclick={() => void sendQuick()} title="Send" disabled={responding}>
+          <button
+            type="button"
+            class="grid h-7 w-7 place-items-center rounded-lg border-0 bg-white/10 text-[#b5b3ad] transition enabled:hover:-translate-y-px enabled:hover:bg-white/15 enabled:hover:text-[#eeeeec] disabled:cursor-default disabled:opacity-45"
+            onclick={() => void sendQuick()}
+            title="Send"
+            disabled={responding}
+          >
             <MaterialIcon name="arrow_upward" size={15} />
           </button>
         </div>
-        {#if !composing && (responding || floatingMessages.at(-1)?.sender === "assistant")}
-          <div class="reply">{responding ? "Thinking…" : floatingMessages.at(-1)?.text}</div>
-        {/if}
       </div>
-    {/if}
+    </div>
   </div>
 </div>
-
-<style>
-  .shell {
-    width: 100vw;
-    height: 100vh;
-    margin: 0;
-    padding: 0;
-    background: transparent;
-    color: #eeeeec;
-    font-family: var(--font, system-ui);
-    overflow: hidden;
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    -webkit-app-region: no-drag;
-  }
-  .notch-body {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    /* Fully opaque so macOS delivers hover hits across the window */
-    background: #000;
-    border-radius: 0 0 18px 18px;
-    overflow: hidden;
-    transition: border-radius 180ms cubic-bezier(0.22, 1, 0.36, 1);
-    box-shadow: none;
-    -webkit-app-region: no-drag;
-  }
-  .shell.expanded .notch-body {
-    border-radius: 0 0 24px 24px;
-  }
-  .closed {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 8px;
-    margin: 0;
-    border: 0;
-    padding: 0 16px;
-    width: 100%;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-    -webkit-app-region: no-drag;
-  }
-  .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 999px;
-    background: #3a3a35;
-    flex: 0 0 auto;
-  }
-  .dot.on {
-    background: var(--accent);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 70%, transparent);
-  }
-  .brand {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    color: #b5b3ad;
-  }
-  .live {
-    font-size: 9px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--accent);
-  }
-  .open {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 0 10px 10px;
-    -webkit-app-region: no-drag;
-  }
-  .open-head {
-    display: grid;
-    grid-template-columns: 1fr 180px 1fr;
-    align-items: center;
-    min-height: 48px;
-  }
-  .open-left {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .cutout {
-    align-self: stretch;
-    border-radius: 0 0 14px 14px;
-    background: #000;
-  }
-  .actions {
-    justify-self: end;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .action-btn {
-    width: 26px;
-    height: 26px;
-    border: 0;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.08);
-    color: #b5b3ad;
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    transition: background 120ms ease;
-  }
-  .action-btn:hover {
-    background: rgba(255, 255, 255, 0.16);
-    color: #eeeeec;
-  }
-  .activity {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .row {
-    display: flex;
-    gap: 6px;
-    align-items: flex-start;
-    padding: 4px 6px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.04);
-  }
-  .briefing {
-    display: flex;
-    gap: 6px;
-    align-items: flex-start;
-    border: 0;
-    width: 100%;
-    padding: 5px 6px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.08);
-    color: #eeeeec;
-    font: inherit;
-    font-size: 11px;
-    text-align: left;
-    cursor: pointer;
-  }
-  .briefing span { display: grid; gap: 1px; color: #b5b3ad; }
-  .briefing strong { color: #eeeeec; }
-  .t {
-    font-size: 11px;
-    font-weight: 600;
-    color: #eeeeec;
-  }
-  .b {
-    font-size: 10px;
-    color: #6f6d66;
-    margin-top: 1px;
-  }
-  .empty {
-    font-size: 11px;
-    color: #6f6d66;
-    padding: 6px;
-  }
-  .composer {
-    display: flex;
-    gap: 5px;
-    align-items: center;
-  }
-  .open.composing {
-    gap: 0;
-    padding: 0;
-  }
-  .open.composing .open-head {
-    height: 32px;
-    padding: 0 16px;
-  }
-  .open.composing .cutout,
-  .open.composing .actions {
-    display: none;
-  }
-  .open.composing .composer {
-    flex: 1;
-    gap: 8px;
-    padding: 10px 14px 14px;
-    background: #000;
-  }
-  .open.composing input {
-    background: transparent;
-    border-radius: 0;
-    padding: 7px 0;
-  }
-  input {
-    flex: 1;
-    border: 0;
-    outline: none;
-    background: rgba(255, 255, 255, 0.06);
-    color: #eeeeec;
-    border-radius: 8px;
-    padding: 7px 10px;
-    font: inherit;
-    font-size: 12px;
-  }
-  input::placeholder {
-    color: #6f6d66;
-  }
-  .send {
-    width: 28px;
-    height: 28px;
-    border: 0;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.1);
-    color: #b5b3ad;
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    margin-left: 0;
-    transition: background 120ms ease;
-  }
-  .open.composing .send {
-    width: 30px;
-    height: 30px;
-    border-radius: 999px;
-    background: #fff;
-    color: #000;
-  }
-  .open.composing .send:hover {
-    background: #e6e6e6;
-    color: #000;
-  }
-  .send:hover {
-    background: var(--accent-dim);
-    color: var(--text);
-  }
-  .send:disabled {
-    cursor: wait;
-    opacity: 0.55;
-  }
-  .reply {
-    padding: 0 8px 7px;
-    color: #b5b3ad;
-    font-size: 11px;
-    line-height: 1.3;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-</style>

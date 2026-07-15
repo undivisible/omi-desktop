@@ -469,6 +469,7 @@ export async function setNotchExpanded(expanded: boolean): Promise<void> {
 }
 
 export async function setNotchComposing(composing: boolean): Promise<void> {
+  // Compatibility command: native path keeps the open size fixed while typing.
   try {
     await invoke("set_notch_composing", { composing });
   } catch {}
