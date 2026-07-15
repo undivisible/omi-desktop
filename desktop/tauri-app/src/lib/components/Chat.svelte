@@ -2,9 +2,10 @@
   import { app, setThreadMessages, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { Button, Select, Textarea } from "kumo-svelte";
-  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, listProviderModels, loadChatDraft, saveChatDraft, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
+  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, loadChatDraft, saveChatDraft, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
-  import { chatEndpoint, chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
+  import { chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
+  import { refreshProviderModels } from "$lib/provider-model-refresh";
   import { formatRecordingDuration } from "$lib/recording-duration";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, type Snippet } from "svelte";
@@ -24,7 +25,6 @@
   let draftReady = $state(false);
   let liveTranscript = $state("");
   let modelsLoading = $state(false);
-  let modelRequest = 0;
   const streamingThreads = new Set<string>();
 
   onMount(() => {
@@ -67,15 +67,13 @@
   async function refreshModels(provider: string) {
     const credential = app.providerKeys[provider];
     if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) return;
-    const request = ++modelRequest;
     modelsLoading = true;
     try {
-      const models = await listProviderModels(provider, credential?.key, chatEndpoint(provider, credential?.endpoint));
-      if (request === modelRequest && provider === activeProvider) app.providerModels = { ...app.providerModels, [provider]: models };
+      await refreshProviderModels(provider, credential);
     } catch (error) {
-      if (request === modelRequest) showToast(error instanceof Error ? error.message : "Could not load provider models");
+      showToast(error instanceof Error ? error.message : "Could not load provider models");
     } finally {
-      if (request === modelRequest) modelsLoading = false;
+      if (provider === activeProvider) modelsLoading = false;
     }
   }
 

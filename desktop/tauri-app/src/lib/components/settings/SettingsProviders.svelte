@@ -4,9 +4,10 @@
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { disconnectOAuth, listProviderModels, pollOAuth, saveSettings, startOAuth, submitOAuthCode } from "$lib/tauri";
+  import { disconnectOAuth, pollOAuth, saveSettings, startOAuth, submitOAuthCode } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
-  import { chatEndpoint, selectedChatModel } from "$lib/chat-provider";
+  import { selectedChatModel } from "$lib/chat-provider";
+  import { refreshProviderModels } from "$lib/provider-model-refresh";
 
   function debouncedSave() {
     if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
@@ -32,7 +33,7 @@
     modelsLoading = true;
     modelLoadError = "";
     try {
-      app.providerModels = { ...app.providerModels, [id]: await listProviderModels(id, credential?.key, chatEndpoint(id, credential?.endpoint)) };
+      await refreshProviderModels(id, credential);
     } catch (error) {
       app.providerModels = { ...app.providerModels, [id]: [] };
       modelLoadError = error instanceof Error ? error.message : "Could not load provider models";
