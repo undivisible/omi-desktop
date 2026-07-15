@@ -22,6 +22,12 @@ export type MemoryNode = {
   node_type: string;
 };
 
+export type MemorySearchHit = {
+  id: string;
+  title: string;
+  score: number;
+};
+
 export type MemoryEdge = {
   source: string;
   target: string;
@@ -448,6 +454,10 @@ export async function deleteChatThread(id: string): Promise<void> {
   await invoke("delete_chat_thread", { id });
 }
 
+export async function searchMemories(query: string, limit = 24): Promise<MemorySearchHit[]> {
+  return invoke<MemorySearchHit[]>("search_memories", { query, limit });
+}
+
 export async function getMemoryGraph(authToken?: string): Promise<[MemoryNode[], MemoryEdge[]]> {
   const graph = await invoke<[MemoryNode[], MemoryEdge[]]>("get_memory_graph");
   if (!shouldFetchCloudGraph(graph[0], authToken)) return renderedKnowledgeGraph(graph[0], graph[1]);
@@ -863,7 +873,13 @@ export type ActionItem = {
   source?: string;
   created_at: string;
 };
-export type MeetingBrief = { title: string; context: string[]; people: string[] };
+export type MeetingBrief = {
+  title: string;
+  context: string[];
+  people: string[];
+  research?: string[];
+  summary?: string;
+};
 export type MeetingRecord = { id?: number; observation_id: number; kind: "note" | "decision"; text: string; created_at: string };
 export type MeetingInsight = { kind: "response" | "action" | "decision"; text: string; source_text: string };
 export type GoalRecord = {

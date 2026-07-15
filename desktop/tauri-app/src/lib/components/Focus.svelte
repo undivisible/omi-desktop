@@ -108,12 +108,12 @@
     {:else}
       <div class="flex flex-col gap-3">
         {#if active && openSession}
-          <div class="max-w-[88%] self-end rounded-[14px] bg-[var(--bg-active)] px-3.5 py-3 text-[var(--text)]">
-            <div class="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">You</div>
+          <div class="max-w-[88%] self-end rounded-[14px] bg-[#2a3b2f] px-3.5 py-3 text-[#d9f5e2]">
+            <div class="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#a8d4b6]">You</div>
             <div class="text-[14px] leading-snug">{openSession.name || focusName || "Focus"}</div>
           </div>
-          <div class="max-w-[88%] self-start rounded-[14px] bg-[var(--bg-element)] px-3.5 py-3 text-[var(--text)]">
-            <div class="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">Focus</div>
+          <div class="max-w-[88%] self-start rounded-[14px] bg-[#243029] px-3.5 py-3 text-[var(--text)]">
+            <div class="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#a8d4b6]">Focus</div>
             <div class="text-[14px] leading-snug">
               In progress · {elapsed(openSession.started_at)}m
               {#if activity}
@@ -125,12 +125,12 @@
 
         {#each sessions as session (session.id)}
           {#if !(active && session.id === focusId)}
-            <div class="max-w-[88%] self-end rounded-[14px] bg-[var(--bg-active)] px-3.5 py-3 text-[var(--text)]">
-              <div class="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">You</div>
+            <div class="max-w-[88%] self-end rounded-[14px] bg-[#2a3b2f] px-3.5 py-3 text-[#d9f5e2]">
+              <div class="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#a8d4b6]">You</div>
               <div class="text-[14px] leading-snug">{session.name || "Focus"}</div>
             </div>
-            <div class="max-w-[88%] self-start rounded-[14px] bg-[var(--bg-element)] px-3.5 py-3 text-[var(--text)]">
-              <div class="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">Focus</div>
+            <div class="max-w-[88%] self-start rounded-[14px] bg-[#243029] px-3.5 py-3 text-[var(--text)]">
+              <div class="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#a8d4b6]">Focus</div>
               <div class="text-[14px] leading-snug">
                 {fmtDate(session.started_at)}
                 {#if session.duration_secs}
@@ -148,13 +148,13 @@
   </div>
 
   <form
-    class="mt-auto shrink-0 overflow-hidden rounded-[10px] bg-[var(--bg-active)]"
+    class="mt-auto shrink-0 overflow-hidden rounded-[14px] bg-[#2a3b2f] p-2"
     onsubmit={(event) => {
       event.preventDefault();
       void toggle();
     }}
   >
-    <div class="rounded-[10px] bg-[var(--bg-elevated)] px-3.5 pt-3.5 pb-2">
+    <div class="rounded-[12px] bg-[#1b271f] px-3.5 py-3">
       <input
         id="focus-name"
         class="w-full border-0 bg-transparent text-[15px] leading-6 text-[var(--text)] outline-none placeholder:text-[var(--text-muted)] disabled:opacity-60"
@@ -164,13 +164,13 @@
         aria-label="What are you working on?"
       />
     </div>
-    <div class="flex h-[34px] items-center justify-between gap-2 px-2.5">
-      <div class="text-[11px] text-[var(--text-muted)]">
+    <div class="flex h-8 items-center justify-between gap-2 px-1 pt-1">
+      <div class="text-[11px] text-[#a8d4b6]">
         {stats[0]} sessions · {Math.round(stats[1])}m total
       </div>
       <button
         type="submit"
-        class="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[12px] text-[var(--text)] cursor-pointer disabled:opacity-40"
+        class="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[12px] text-[#d9f5e2] cursor-pointer disabled:opacity-40"
         aria-label={active ? "Stop focus" : "Start focus"}
       >
         <MaterialIcon name={active ? "stop" : "arrow_upward"} size={15} />

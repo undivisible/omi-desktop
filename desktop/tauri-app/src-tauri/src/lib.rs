@@ -130,7 +130,7 @@ use commands::conversations::{
     list_conversations, load_chat_draft, rename_chat_thread, rename_conversation_speaker,
     save_chat_draft, search_conversations, start_new_conversation, update_conversation_segment,
 };
-use memory::{FocusSession, LiveNote, MeetingBrief, MemoryDb, StoredInsight};
+use memory::{FocusSession, LiveNote, MeetingBrief, MemoryDb, MemorySearchHit, StoredInsight};
 
 pub struct AppState {
     pub memory: Arc<MemoryDb>,
@@ -1453,6 +1453,21 @@ fn meeting_capture_frame(
 #[tauri::command]
 fn meeting_brief(state: tauri::State<'_, AppState>, title: String) -> Result<MeetingBrief, String> {
     state.memory.meeting_brief(&title)
+}
+
+#[tauri::command]
+fn search_memories(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<MemorySearchHit>, String> {
+    let hits = state
+        .memory
+        .search_memories(query.trim(), limit.unwrap_or(24))?;
+    Ok(hits
+        .into_iter()
+        .map(|(id, title, score)| MemorySearchHit { id, title, score })
+        .collect())
 }
 
 #[tauri::command]
@@ -3354,6 +3369,7 @@ pub fn run() {
             meeting_stop,
             meeting_capture_frame,
             meeting_brief,
+            search_memories,
             create_active_meeting_record,
             create_active_meeting_action,
             gmail_sync,

@@ -21,6 +21,7 @@
   import Chat from "./Chat.svelte";
   import ContextPanel from "./ContextPanel.svelte";
   import Conversations from "./Conversations.svelte";
+  import Memories from "./Memories.svelte";
   import Settings from "./Settings.svelte";
   import {
     defaultSettings,
@@ -191,6 +192,7 @@
   const nav: { id: AppScreen; label: string; icon: string }[] = [
     { id: "dashboard", label: "Home", icon: "home" },
     { id: "conversations", label: "Conversations", icon: "forum" },
+    { id: "memories", label: "Memories", icon: "psychology" },
     { id: "tasks", label: "Tasks", icon: "task_alt" },
     { id: "rewind", label: "Rewind", icon: "history" },
     { id: "focus", label: "Focus", icon: "center_focus_strong" },
@@ -463,6 +465,8 @@
               <Insight />
             {:else if app.screen === "rewind"}
               <Rewind />
+            {:else if app.screen === "memories"}
+              <Memories />
             {:else if app.screen === "context"}
               <div class="list-page full context-page"><ContextPanel {memoryPath} /></div>
             {:else if app.screen === "conversations"}

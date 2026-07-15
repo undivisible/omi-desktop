@@ -320,29 +320,90 @@
       {recordingNew ? "Capturing…" : "Capture frame"}
     </button>
   </div>
-  <section class="meeting-mode">
-    <div>
-      <h3>Meeting mode</h3>
-      <p class="sub">Uses the existing microphone, transcript, and Rewind paths. Frame capture is manual.</p>
+  <section class="meeting-chat">
+    <div class="meeting-thread">
+      {#if brief || meetingActive || meetingPrompt}
+        {#if meetingTitle.trim()}
+          <div class="bubble you">
+            <div class="who">You</div>
+            <div class="text">{meetingTitle.trim()}</div>
+          </div>
+        {/if}
+        {#if brief}
+          <div class="bubble omi">
+            <div class="who">Research</div>
+            <div class="text">{brief.summary || "Local context and research links ready."}</div>
+            {#if brief.people.length}
+              <div class="chips">{#each brief.people as person (person)}<span class="chip person">{person}</span>{/each}</div>
+            {/if}
+            {#if brief.context.length}
+              <div class="chips">{#each brief.context as item (item)}<span class="chip note">{item}</span>{/each}</div>
+            {/if}
+            {#if brief.research?.length}
+              <div class="links">
+                {#each brief.research as item (item)}
+                  {@const parts = item.split(": ")}
+                  {@const href = parts.slice(1).join(": ")}
+                  <button type="button" class="link" onclick={() => { if (href) window.open(href, "_blank", "noopener,noreferrer"); }}>{parts[0]}</button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
+        {#if meetingActive}
+          <div class="bubble omi">
+            <div class="who">Meeting</div>
+            <div class="text">{meetingTranscriptText(meetingTranscript) || "Listening for speech…"}</div>
+          </div>
+        {/if}
+        {#if meetingPrompt}
+          <div class="bubble omi">
+            <div class="who">Insight</div>
+            <div class="text">{meetingPrompt}</div>
+          </div>
+        {/if}
+      {:else}
+        <div class="meeting-empty">
+          <strong>Research before you join</strong>
+          <p>Type a person or meeting, hit Research for LinkedIn/web prep, or Start to record.</p>
+        </div>
+      {/if}
     </div>
-    <input bind:value={meetingTitle} onblur={() => void refreshBrief()} placeholder="Meeting title or person" disabled={meetingActive} aria-label="Meeting title or person" />
-    {#if !meetingActive}<button type="button" class="ghost xs" onclick={() => void refreshBrief()} disabled={!meetingTitle.trim()}>Brief</button>{/if}
-    <button type="button" class:recording={meetingActive} class="ghost sm" onclick={() => void toggleMeeting()}>
-      <MaterialIcon name={meetingActive ? "stop" : "mic"} size={14} />
-      {meetingActive ? "Stop meeting" : "Start meeting"}
-    </button>
-    {#if meetingActive}
-      <button type="button" class="ghost sm" onclick={() => void sampleMeetingFrame()}><MaterialIcon name="photo_camera" size={14} />Capture frame</button>
-    {/if}
-    {#if brief?.context.length || brief?.people.length}
-      <div class="meeting-brief"><MaterialIcon name="person_search" size={14} />{#if brief.people.length}<span>People</span>{#each brief.people as person (person)}<span>{person}</span>{/each}{/if}{#if brief.context.length}<span>Local context</span>{#each brief.context as item (item)}<span>{item}</span>{/each}{/if}</div>
-    {:else if brief}<div class="meeting-brief"><MaterialIcon name="person_search" size={14} />No matching local calendar or memory context.</div>{/if}
-    {#if meetingPrompt}<div class="meeting-prompt"><MaterialIcon name="auto_awesome" size={14} />{meetingPrompt}</div>{/if}
-    {#if meetingActive}
-      <div class="meeting-transcript" aria-live="polite">
-        <MaterialIcon name="graphic_eq" size={14} />
-        {meetingTranscriptText(meetingTranscript) || "Listening for speech…"}
+
+    <form
+      class="meeting-composer"
+      onsubmit={(event) => {
+        event.preventDefault();
+        if (meetingActive) void toggleMeeting();
+        else void refreshBrief();
+      }}
+    >
+      <div class="meeting-input">
+        <input
+          bind:value={meetingTitle}
+          placeholder="Person or meeting to research…"
+          disabled={meetingActive}
+          aria-label="Person or meeting to research"
+        />
       </div>
+      <div class="meeting-toolbar">
+        <div class="meeting-hint">{meetingActive ? "Live meeting capture" : "Research first · then start"}</div>
+        <div class="meeting-actions">
+          {#if !meetingActive}
+            <button type="submit" class="text-btn" disabled={!meetingTitle.trim()}>Research</button>
+          {/if}
+          <button type="button" class="text-btn" class:recording={meetingActive} onclick={() => void toggleMeeting()}>
+            <MaterialIcon name={meetingActive ? "stop" : "mic"} size={14} />
+            {meetingActive ? "Stop" : "Start"}
+          </button>
+          {#if meetingActive}
+            <button type="button" class="text-btn" onclick={() => void sampleMeetingFrame()}><MaterialIcon name="photo_camera" size={14} /></button>
+          {/if}
+        </div>
+      </div>
+    </form>
+
+    {#if meetingActive}
       <div class="meeting-capture">
         <form class="compact-form" onsubmit={(event) => { event.preventDefault(); void addMeetingRecord("note"); }}><input bind:value={meetingNote} placeholder="Capture a note or decision…" aria-label="Meeting note" /><button type="submit" class="ghost xs">Note</button><button type="button" class="ghost xs" onclick={() => void addMeetingRecord("decision")}>Decision</button></form>
         <form class="compact-form" onsubmit={(event) => { event.preventDefault(); void addMeetingAction(); }}><input bind:value={meetingAction} placeholder="Capture an action…" aria-label="Meeting action" /><button type="submit" class="ghost xs">Action</button></form>
@@ -458,16 +519,33 @@
   .rewind-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
   .rewind-header div { display:grid; gap:3px; font-size:13px; color:var(--text); }
   .rewind-header span { color:var(--text-muted); font-size:12px; }
-  .meeting-mode { display:flex; align-items:center; gap:8px; padding:12px; border:1px solid var(--border-subtle); border-radius:8px; background:var(--bg-elevated); flex-wrap:wrap; }
-  .meeting-mode h3 { margin:0; font-size:13px; }
-  .meeting-mode .sub { margin:3px 0 0; font-size:11px; }
-  .meeting-mode input { min-width:160px; flex:1; }
-  .meeting-prompt { display:flex; align-items:center; gap:6px; width:100%; color:var(--text); font-size:12px; }
-  .meeting-transcript { display:flex; align-items:flex-start; gap:6px; width:100%; max-height:96px; overflow:auto; padding:8px; border-radius:6px; background:var(--bg-element); color:var(--text); font-size:12px; line-height:1.45; white-space:pre-wrap; }
-  .meeting-brief, .meeting-capture, .meeting-insights { display:flex; align-items:center; gap:6px; width:100%; font-size:11px; color:var(--text-muted); flex-wrap:wrap; }
-  .meeting-brief span:not(:first-of-type) { padding:2px 6px; background:var(--bg-element); border-radius:8px; }
+  .meeting-chat { display:grid; gap:10px; }
+  .meeting-thread { display:flex; min-height:140px; max-height:220px; flex-direction:column; gap:8px; overflow:auto; }
+  .meeting-empty { margin:auto; max-width:420px; text-align:center; color:var(--text-muted); }
+  .meeting-empty strong { display:block; margin-bottom:4px; color:var(--text); font-size:14px; }
+  .meeting-empty p { margin:0; font-size:12px; line-height:1.45; }
+  .bubble { max-width:88%; border-radius:14px; padding:10px 12px; font-size:13px; line-height:1.4; }
+  .bubble.you { align-self:flex-end; background:#3b2a32; color:#ffd7e3; }
+  .bubble.omi { align-self:flex-start; background:#2f3338; color:var(--text); }
+  .who { margin-bottom:4px; font-size:10px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--text-muted); }
+  .chips, .links { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { border-radius:999px; padding:3px 8px; font-size:11px; }
+  .chip.person { background:#3b2a32; color:#ffc4d4; }
+  .chip.note { background:#2a3440; color:#b7dbff; }
+  .link { border:0; background:transparent; color:#b7dbff; font:inherit; font-size:11px; text-decoration:none; cursor:pointer; padding:0; }
+  .link:hover { text-decoration:underline; }
+  .meeting-composer { overflow:hidden; border-radius:14px; background:#3b2a32; padding:8px; }
+  .meeting-input { border-radius:12px; background:#2a1f24; padding:12px 14px; }
+  .meeting-input input { width:100%; border:0; background:transparent; color:var(--text); font:inherit; font-size:15px; line-height:1.4; outline:none; }
+  .meeting-input input::placeholder { color:var(--text-muted); }
+  .meeting-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:32px; padding:4px 4px 0; }
+  .meeting-hint { color:#efb7c8; font-size:11px; }
+  .meeting-actions { display:flex; align-items:center; gap:10px; }
+  .text-btn { display:inline-flex; align-items:center; gap:4px; border:0; background:transparent; color:#ffd7e3; font:inherit; font-size:12px; cursor:pointer; }
+  .text-btn:disabled { opacity:.4; cursor:default; }
+  .meeting-capture, .meeting-insights { display:flex; align-items:center; gap:6px; width:100%; font-size:11px; color:var(--text-muted); flex-wrap:wrap; }
   .meeting-capture .compact-form { flex:1; min-width:220px; }
-  .recording { color:#ff635c; }
+  .recording { color:#ff9aa8; }
   .empty {
     display: flex;
     flex-direction: column;

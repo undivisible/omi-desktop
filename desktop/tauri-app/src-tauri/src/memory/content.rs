@@ -23,11 +23,15 @@ impl MemoryDb {
             .filter(|term| term.len() >= 3 && !matches!(term.as_str(), "meeting" | "call" | "sync"))
             .collect();
         if terms.is_empty() {
-            return Ok(MeetingBrief {
+            let mut brief = MeetingBrief {
                 title: title.to_string(),
                 context: Vec::new(),
                 people: Vec::new(),
-            });
+                research: Vec::new(),
+                summary: None,
+            };
+            enrich_meeting_brief_with_research(&mut brief);
+            return Ok(brief);
         }
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut statement = conn.prepare("SELECT title, body FROM pages WHERE tenant_id = 'default' AND deleted = 0 AND source IN ('calendar', 'local', 'capture') ORDER BY updated_at DESC LIMIT 200").map_err(|e| e.to_string())?;
@@ -36,11 +40,10 @@ impl MemoryDb {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(|e| e.to_string())?;
-        Ok(meeting_brief_from_pages(
-            title,
-            &terms,
-            rows.filter_map(Result::ok).collect(),
-        ))
+        let mut brief =
+            meeting_brief_from_pages(title, &terms, rows.filter_map(Result::ok).collect());
+        enrich_meeting_brief_with_research(&mut brief);
+        Ok(brief)
     }
 
     pub fn list_nodes(&self) -> Result<Vec<MemoryNode>, String> {
@@ -581,7 +584,70 @@ fn meeting_brief_from_pages(
         title: title.to_string(),
         context,
         people,
+        research: Vec::new(),
+        summary: None,
     }
+}
+
+fn enrich_meeting_brief_with_research(brief: &mut MeetingBrief) {
+    let query = brief
+        .people
+        .first()
+        .cloned()
+        .filter(|person| !person.trim().is_empty())
+        .unwrap_or_else(|| brief.title.clone());
+    let query = query.trim();
+    if query.is_empty() {
+        return;
+    }
+
+    let mut research = Vec::new();
+    let encoded = urlencoding_lite(query);
+    research.push(format!(
+        "LinkedIn search: https://www.linkedin.com/search/results/all/?keywords={encoded}"
+    ));
+    research.push(format!(
+        "Web research: https://duckduckgo.com/?q={}",
+        urlencoding_lite(&format!("{query} company OR role OR profile"))
+    ));
+    research.push(format!(
+        "Company mentions: https://duckduckgo.com/?q={}",
+        urlencoding_lite(&format!(
+            "\"{query}\" (CEO OR founder OR engineer OR product)"
+        ))
+    ));
+    brief.research = research;
+    brief.summary = Some(if brief.people.is_empty() && brief.context.is_empty() {
+        format!("No local memory for “{query}”. Use the research links to prep before the call.")
+    } else if !brief.people.is_empty() {
+        format!(
+            "Found {} related contact{} and {} local note{} for “{query}”.",
+            brief.people.len(),
+            if brief.people.len() == 1 { "" } else { "s" },
+            brief.context.len(),
+            if brief.context.len() == 1 { "" } else { "s" },
+        )
+    } else {
+        format!(
+            "Found {} local note{} for “{query}”.",
+            brief.context.len(),
+            if brief.context.len() == 1 { "" } else { "s" },
+        )
+    });
+}
+
+fn urlencoding_lite(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() * 3);
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            b' ' => out.push_str("%20"),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 #[cfg(test)]

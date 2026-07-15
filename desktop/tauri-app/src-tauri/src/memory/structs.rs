@@ -175,4 +175,15 @@ pub struct MeetingBrief {
     pub title: String,
     pub context: Vec<String>,
     pub people: Vec<String>,
+    #[serde(default)]
+    pub research: Vec<String>,
+    #[serde(default)]
+    pub summary: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct MemorySearchHit {
+    pub id: String,
+    pub title: String,
+    pub score: f32,
 }
