@@ -88,11 +88,15 @@
     return () => { unlisten?.(); unlistenChat?.(); unlistenDemo?.(); };
   });
 
-  function onEnter() {
+  function expand() {
     if (hoverTimer) clearTimeout(hoverTimer);
     if (expanded) return;
     expanded = true;
     void setNotchExpanded(true);
+  }
+
+  function onEnter() {
+    expand();
   }
 
   function onLeave() {
@@ -100,7 +104,11 @@
       stopComposing();
       expanded = false;
       void setNotchExpanded(false);
-    }, 180);
+    }, 220);
+  }
+
+  function onClosedClick() {
+    expand();
   }
 
   function startComposing() {
@@ -200,17 +208,19 @@
   class="shell"
   class:expanded
   role="presentation"
+  onmouseenter={onEnter}
+  onmouseleave={onLeave}
   onpointerenter={onEnter}
   onpointerleave={onLeave}
 >
   <div class="notch-body">
     {#if !expanded}
-      <div class="closed">
+      <button type="button" class="closed" onclick={onClosedClick} aria-label="Expand Omi notch">
         <MaterialIcon name="auto_awesome" size={16} />
         <span class="dot" class:on={app.listening}></span>
         <span class="brand">Omi</span>
         {#if app.listening}<span class="live">live</span>{/if}
-      </div>
+      </button>
     {:else}
       <div class="open" class:composing>
         <div class="open-head">
@@ -288,7 +298,7 @@
     display: flex;
     justify-content: center;
     align-items: flex-start;
-    -webkit-app-region: drag;
+    -webkit-app-region: no-drag;
   }
   .notch-body {
     width: 100%;
@@ -301,6 +311,7 @@
     overflow: hidden;
     transition: border-radius 180ms cubic-bezier(0.22, 1, 0.36, 1);
     box-shadow: none;
+    -webkit-app-region: no-drag;
   }
   .shell.expanded .notch-body {
     border-radius: 0 0 24px 24px;
@@ -311,7 +322,15 @@
     align-items: center;
     justify-content: flex-start;
     gap: 8px;
+    margin: 0;
+    border: 0;
     padding: 0 16px;
+    width: 100%;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    -webkit-app-region: no-drag;
   }
   .dot {
     width: 6px;

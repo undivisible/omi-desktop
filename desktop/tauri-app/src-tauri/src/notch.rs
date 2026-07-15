@@ -34,7 +34,7 @@ pub fn notch_mode_enabled() -> bool {
 
 #[cfg(target_os = "macos")]
 fn closed_notch_logical() -> (f64, f64) {
-    (185.0, 36.0)
+    (200.0, 48.0)
 }
 
 #[cfg(target_os = "macos")]
@@ -129,9 +129,12 @@ fn install_notch_panel(notch_window: &tauri::WebviewWindow) -> Result<(), String
                 false,
             );
             panel.setFloatingPanel(true);
+            panel.setBecomesKeyOnlyIfNeeded(true);
             panel.setMovable(false);
             panel.setHasShadow(false);
             panel.setOpaque(false);
+            panel.setIgnoresMouseEvents(false);
+            panel.setAcceptsMouseMovedEvents(true);
             let background = NSColor::clearColor();
             panel.setBackgroundColor(Some(&background));
             panel.setLevel(NOTCH_WINDOW_LEVEL);
@@ -144,10 +147,21 @@ fn install_notch_panel(notch_window: &tauri::WebviewWindow) -> Result<(), String
             panel.setContentView(Some(&content_view));
             window.setContentView(None);
             window.orderOut(None);
+            if let Some(screen) = panel.screen().or_else(|| NSScreen::mainScreen(mtm)) {
+                let (w, h) = closed_notch_logical();
+                panel.setFrame_display(panel_frame(screen.frame(), w, h), true);
+            }
             panel.orderFrontRegardless();
             let _ = NOTCH_PANEL.set(objc2::rc::Retained::into_raw(panel) as usize);
         })
         .map_err(|error| error.to_string())?;
+    // run_on_main_thread can schedule async; wait briefly for the panel handoff.
+    for _ in 0..20 {
+        if NOTCH_PANEL.get().is_some() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     NOTCH_PANEL
         .get()
         .map(|_| ())
@@ -165,6 +179,8 @@ fn raise_notch_above_menu_bar(notch_window: &tauri::WebviewWindow) -> Result<(),
                 let panel = unsafe { &*(raw_panel as *mut NSPanel) };
                 panel.setLevel(NOTCH_WINDOW_LEVEL);
                 panel.setMovable(false);
+                panel.setIgnoresMouseEvents(false);
+                panel.setAcceptsMouseMovedEvents(true);
                 panel.orderFrontRegardless();
                 if let Some(screen) = panel.screen().or_else(|| NSScreen::mainScreen(mtm)) {
                     let frame = screen.frame();
@@ -341,7 +357,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn sizes_the_collapsed_window_for_the_hardware_notch() {
-        assert_eq!(super::closed_notch_logical(), (185.0, 36.0));
+        assert_eq!(super::closed_notch_logical(), (200.0, 48.0));
     }
 
     #[cfg(target_os = "macos")]
@@ -352,11 +368,11 @@ mod tests {
                 objc2_foundation::NSPoint::new(0.0, 0.0),
                 objc2_foundation::NSSize::new(1512.0, 982.0),
             ),
-            185.0,
-            36.0,
+            200.0,
+            48.0,
         );
-        assert_eq!(frame.origin, objc2_foundation::NSPoint::new(663.5, 946.0));
-        assert_eq!(frame.size, objc2_foundation::NSSize::new(185.0, 36.0));
+        assert_eq!(frame.origin, objc2_foundation::NSPoint::new(656.0, 934.0));
+        assert_eq!(frame.size, objc2_foundation::NSSize::new(200.0, 48.0));
     }
 
     #[cfg(target_os = "macos")]
