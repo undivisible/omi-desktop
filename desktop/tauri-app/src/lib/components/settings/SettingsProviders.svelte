@@ -4,10 +4,9 @@
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, pollOAuth } from "$lib/tauri";
+  import { disconnectOAuth, listProviderModels, pollOAuth, saveSettings, startOAuth } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import { chatEndpoint, selectedChatModel } from "$lib/chat-provider";
-  import { listProviderModels } from "$lib/tauri";
 
   function debouncedSave() {
     if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
@@ -22,6 +21,8 @@
   const activeModel = $derived(selectedChatModel(app.settings.provider, app.settings.chatModel, app.providerKeys[app.settings.provider], app.providerModels));
   let modelsLoading = $state(false);
   let modelLoadError = $state("");
+  let disconnecting = $state("");
+  let recentlyDisconnected = $state("");
   let mounted = true;
 
   async function loadModels(id: string) {
@@ -71,6 +72,26 @@
     }
   }
 
+  async function disconnectProvider(id: string, label: string) {
+    disconnecting = id;
+    try {
+      await disconnectOAuth(id);
+      app.settings.oauth = { ...app.settings.oauth, [id]: "idle" };
+      app.providerModels = { ...app.providerModels, [id]: [] };
+      if (app.settings.provider === id) {
+        app.settings.provider = "";
+        app.settings.chatModel = "";
+      }
+      await saveSettings(app.settings);
+      recentlyDisconnected = id;
+      showToast(`${label} disconnected`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : `Could not disconnect ${label}`);
+    } finally {
+      disconnecting = "";
+    }
+  }
+
   async function saveProvider(id: string) {
     const credential = app.providerKeys[id];
     const oauthConnected = id === "grok" && app.settings.oauth?.grok === "connected";
@@ -103,7 +124,9 @@
                           <div class="setting-row">
                             <div style="display:flex;align-items:center;gap:8px"><MaterialIcon name={prov.icon} size={16} /><span>{prov.label}</span></div>
                             {#if app.settings.oauth?.[prov.id] === "connected"}
-                              <span class="perm-badge granted">Connected</span>
+                              <Button type="button" size="sm" variant="outline" class="oauth-status" disabled={disconnecting === prov.id} onclick={() => void disconnectProvider(prov.id, prov.label)}><span class="oauth-connected">{disconnecting === prov.id ? "Disconnecting…" : "Connected"}</span><span class="oauth-disconnect">Disconnect?</span></Button>
+                            {:else if recentlyDisconnected === prov.id}
+                              <Button type="button" size="sm" variant="outline" class="oauth-status oauth-disconnected" onmouseleave={() => (recentlyDisconnected = "")}>Disconnected</Button>
                             {:else}
                               <Button type="button" size="sm" variant="secondary" onclick={() => void startProviderOAuth(prov.id, prov.label)}>Login</Button>
                             {/if}
@@ -124,3 +147,10 @@
                         <div class="setting-row"><span>API key</span><Input type="password" size="sm" style="width:240px" value={app.providerKeys.custom?.key || ""} onValueChange={(key) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || {}), key } }; }} /></div>
                         <div class="setting-row"><span>Model</span><Input size="sm" style="width:240px" placeholder="Optional fallback model" value={app.providerKeys.custom?.model || ""} onValueChange={(model) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), model } }; }} /><Button type="button" size="sm" variant="secondary" onclick={() => void saveProvider("custom")}>Save</Button></div>
 </div>
+
+<style>
+  :global(.oauth-status .oauth-disconnect) { display: none; }
+  :global(.oauth-status:hover .oauth-connected) { display: none; }
+  :global(.oauth-status:hover .oauth-disconnect) { display: inline; color: var(--warn); }
+  :global(.oauth-disconnected) { color: var(--danger); }
+</style>

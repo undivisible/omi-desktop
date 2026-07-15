@@ -382,6 +382,10 @@ export async function startOAuth(provider: string): Promise<string> {
   return invoke<string>("start_oauth", { provider });
 }
 
+export async function disconnectOAuth(provider: string): Promise<void> {
+  await invoke("disconnect_oauth", { provider });
+}
+
 export async function pollOAuth(provider: string): Promise<OAuthStatus> {
   const s = await invoke<string>("poll_oauth", { provider });
   return (String(s).toLowerCase() as OAuthStatus) || "idle";

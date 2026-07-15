@@ -18,7 +18,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -55,6 +55,7 @@ pub struct OAuthHub {
     pub redirect_uris: Mutex<HashMap<String, String>>,
     pub tokens: Mutex<HashMap<String, OAuthTokens>>,
     pub last_error: Mutex<HashMap<String, String>>,
+    disconnected: Mutex<HashSet<String>>,
 }
 
 fn omi_dir() -> PathBuf {
@@ -66,6 +67,10 @@ fn omi_dir() -> PathBuf {
 
 fn token_path() -> PathBuf {
     omi_dir().join("oauth_tokens.json")
+}
+
+fn disconnected_path() -> PathBuf {
+    omi_dir().join("oauth_disconnected.json")
 }
 
 fn legacy_token_path() -> PathBuf {
@@ -92,16 +97,17 @@ impl Default for OAuthHub {
             redirect_uris: Mutex::new(HashMap::new()),
             tokens: Mutex::new(HashMap::new()),
             last_error: Mutex::new(HashMap::new()),
+            disconnected: Mutex::new(load_disconnected_providers()),
         };
         hub.load_tokens_from_disk();
-        if get_tokens(&hub, "grok").is_none() {
+        if !hub.is_disconnected("grok") && get_tokens(&hub, "grok").is_none() {
             if let Some(tokens) =
                 load_usable_grok_token(&legacy_token_path(), now_ms() as u64 / 1000)
             {
                 let _ = hub.store_tokens("grok", tokens);
             }
         }
-        if get_tokens(&hub, "grok").is_none() {
+        if !hub.is_disconnected("grok") && get_tokens(&hub, "grok").is_none() {
             if let Some(tokens) = import_grok_cli_credentials() {
                 let _ = hub.store_tokens("grok", tokens);
             }
@@ -120,10 +126,13 @@ impl OAuthHub {
             return;
         };
         let now = now_ms() as u64 / 1000;
+        let disconnected = self.disconnected.lock().unwrap_or_else(|e| e.into_inner());
         let mut token_map = self.tokens.lock().unwrap_or_else(|e| e.into_inner());
         let mut status_map = self.status.lock().unwrap_or_else(|e| e.into_inner());
         for (provider, token) in tokens {
-            if token.expires_at > now || !token.refresh_token.is_empty() {
+            if !disconnected.contains(&provider)
+                && (token.expires_at > now || !token.refresh_token.is_empty())
+            {
                 status_map.insert(provider.clone(), OAuthState::Connected);
                 token_map.insert(provider, token);
             }
@@ -138,7 +147,18 @@ impl OAuthHub {
         fs::write(token_path(), raw).map_err(|e| format!("write oauth tokens: {e}"))
     }
 
+    fn save_disconnected_providers(&self) -> Result<(), String> {
+        fs::create_dir_all(omi_dir()).map_err(|e| format!("create ~/.omi: {e}"))?;
+        let raw = serde_json::to_string_pretty(
+            &*self.disconnected.lock().unwrap_or_else(|e| e.into_inner()),
+        )
+        .map_err(|e| format!("serialize disconnected oauth providers: {e}"))?;
+        fs::write(disconnected_path(), raw)
+            .map_err(|e| format!("write disconnected oauth providers: {e}"))
+    }
+
     pub fn store_tokens(&self, provider: &str, tokens: OAuthTokens) -> Result<(), String> {
+        self.reconnect(provider)?;
         self.tokens
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -146,6 +166,65 @@ impl OAuthHub {
         self.set(provider, OAuthState::Connected);
         self.save_tokens_to_disk()
     }
+
+    pub fn disconnect(&self, provider: &str) -> Result<(), String> {
+        self.disconnected
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(provider.to_string());
+        self.save_disconnected_providers()?;
+        self.clear_provider(provider);
+        self.save_tokens_to_disk()
+    }
+
+    pub fn reconnect(&self, provider: &str) -> Result<(), String> {
+        self.disconnected
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(provider);
+        self.save_disconnected_providers()
+    }
+
+    fn clear_provider(&self, provider: &str) {
+        self.tokens
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(provider);
+        self.status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(provider);
+        self.codes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(provider);
+        self.verifiers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(provider);
+        self.redirect_uris
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(provider);
+        self.last_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(provider);
+    }
+
+    fn is_disconnected(&self, provider: &str) -> bool {
+        self.disconnected
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(provider)
+    }
+}
+
+fn load_disconnected_providers() -> HashSet<String> {
+    fs::read_to_string(disconnected_path())
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
 }
 
 impl OAuthHub {
@@ -976,6 +1055,7 @@ mod tests {
             redirect_uris: Mutex::new(HashMap::new()),
             tokens: Mutex::new(HashMap::new()),
             last_error: Mutex::new(HashMap::new()),
+            disconnected: Mutex::new(HashSet::new()),
         };
         hub.set("grok", OAuthState::Connected);
 
@@ -996,6 +1076,56 @@ mod tests {
             );
 
         assert_eq!(hub.verified_status("grok"), OAuthState::Connected);
+    }
+
+    #[test]
+    fn clear_provider_removes_every_local_oauth_state() {
+        let hub = OAuthHub {
+            status: Mutex::new(HashMap::from([("grok".to_string(), OAuthState::Connected)])),
+            codes: Mutex::new(HashMap::from([("grok".to_string(), "code".to_string())])),
+            verifiers: Mutex::new(HashMap::from([(
+                "grok".to_string(),
+                "verifier".to_string(),
+            )])),
+            redirect_uris: Mutex::new(HashMap::from([("grok".to_string(), "uri".to_string())])),
+            tokens: Mutex::new(HashMap::from([(
+                "grok".to_string(),
+                OAuthTokens {
+                    access_token: "token".to_string(),
+                    refresh_token: "refresh".to_string(),
+                    expires_at: 0,
+                    provider: "grok".to_string(),
+                    token_endpoint: String::new(),
+                },
+            )])),
+            last_error: Mutex::new(HashMap::from([("grok".to_string(), "error".to_string())])),
+            disconnected: Mutex::new(HashSet::new()),
+        };
+
+        hub.clear_provider("grok");
+
+        assert!(get_tokens(&hub, "grok").is_none());
+        assert_eq!(hub.get("grok"), OAuthState::Idle);
+        assert!(hub
+            .codes
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .is_empty());
+        assert!(hub
+            .verifiers
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .is_empty());
+        assert!(hub
+            .redirect_uris
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .is_empty());
+        assert!(hub
+            .last_error
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .is_empty());
     }
 
     #[test]

@@ -1415,7 +1415,13 @@ fn record_rewind_session(
 
 #[tauri::command]
 fn start_oauth(state: tauri::State<'_, AppState>, provider: String) -> Result<String, String> {
+    state.oauth.reconnect(&provider)?;
     start_provider_oauth(state.oauth.clone(), &provider)
+}
+
+#[tauri::command]
+fn disconnect_oauth(state: tauri::State<'_, AppState>, provider: String) -> Result<(), String> {
+    state.oauth.disconnect(&provider)
 }
 
 #[tauri::command]
@@ -3074,6 +3080,7 @@ pub fn run() {
             get_last_scan,
             get_local_profile,
             start_oauth,
+            disconnect_oauth,
             submit_oauth_code,
             connect_anthropic_setup_token,
             get_oauth_error,
