@@ -44,6 +44,7 @@
   import { listen } from "@tauri-apps/api/event";
   import RewindFilmstrip from "$lib/components/RewindFilmstrip.svelte";
   import RewindLightbox from "$lib/components/RewindLightbox.svelte";
+  import { Select } from "kumo-svelte";
 
   let sessions = $state<RewindSession[]>([]);
   let loading = $state(true);
@@ -435,7 +436,7 @@
         {:else}<span>Frame is no longer available.</span>{/if}
       </div>
       <input class="playback-slider" type="range" min="0" max={Math.max(0, frameTimeline.length - 1)} step="1" value={playbackIndex} oninput={(event) => void showPlaybackFrame(Number((event.currentTarget as HTMLInputElement).value))} aria-label="Rewind timeline" />
-      <div class="playback-controls"><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(0)} disabled={playbackIndex === 0}><MaterialIcon name="first_page" size={16} /></button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(playbackIndex - 1)} disabled={playbackIndex === 0}><MaterialIcon name="skip_previous" size={16} /></button><button type="button" class="ghost sm" onclick={togglePlayback}><MaterialIcon name={playbackRunning ? 'pause' : 'play_arrow'} size={16} />{playbackRunning ? 'Pause' : 'Play'}</button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(playbackIndex + 1)} disabled={playbackIndex >= frameTimeline.length - 1}><MaterialIcon name="skip_next" size={16} /></button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(frameTimeline.length - 1)} disabled={playbackIndex >= frameTimeline.length - 1}><MaterialIcon name="last_page" size={16} /></button><select bind:value={playbackSpeed} onchange={() => { if (playbackRunning) { stopPlayback(); togglePlayback(); } }} aria-label="Playback speed"><option value={0.5}>0.5×</option><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option></select></div>
+      <div class="playback-controls"><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(0)} disabled={playbackIndex === 0}><MaterialIcon name="first_page" size={16} /></button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(playbackIndex - 1)} disabled={playbackIndex === 0}><MaterialIcon name="skip_previous" size={16} /></button><button type="button" class="ghost sm" onclick={togglePlayback}><MaterialIcon name={playbackRunning ? 'pause' : 'play_arrow'} size={16} />{playbackRunning ? 'Pause' : 'Play'}</button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(playbackIndex + 1)} disabled={playbackIndex >= frameTimeline.length - 1}><MaterialIcon name="skip_next" size={16} /></button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(frameTimeline.length - 1)} disabled={playbackIndex >= frameTimeline.length - 1}><MaterialIcon name="last_page" size={16} /></button><Select size="sm" value={playbackSpeed} options={[0.5, 1, 2, 4].map((value) => ({ value, label: `${value}×` }))} onValueChange={(speed) => { playbackSpeed = Number(speed); if (playbackRunning) { stopPlayback(); togglePlayback(); } }} aria-label="Playback speed" /></div>
       {#if frameTimeline[playbackIndex]}<p class="playback-info">{frameTimeline[playbackIndex].app_name || 'Screen'} · {formatDate(frameTimeline[playbackIndex].start_timestamp)}</p>{/if}
     </div>
   </div>
@@ -530,7 +531,6 @@
   .playback-frame img { display:block; max-width:100%; max-height:calc(100vh - 270px); object-fit:contain; }
   .playback-slider { width:100%; }
   .playback-controls { justify-content:center; }
-  .playback-controls select { border:0; border-radius:4px; padding:5px; color:var(--text); background:var(--bg-element); }
   .playback-info { margin:0; color:var(--text-muted); font-size:12px; text-align:center; }
 
   .timeline-time {

@@ -1,7 +1,7 @@
 export type GraphNode = { id: string; label: string; node_type: string };
 export type GraphEdge = { source: string; target: string; label: string };
 
-export const MAX_RENDERED_GRAPH_NODES = 120;
+export const MAX_RENDERED_GRAPH_NODES = 64;
 
 export function renderedKnowledgeGraph(nodes: GraphNode[], edges: GraphEdge[]): [GraphNode[], GraphEdge[]] {
   const renderedNodes = [

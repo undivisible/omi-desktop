@@ -3,6 +3,7 @@
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { listTasks, createTask, toggleTask, updateTask, deleteTask, getTaskStats } from "$lib/tauri";
   import type { Task } from "$lib/tauri";
+  import { Select } from "kumo-svelte";
 
   let tasks = $state<Task[]>([]);
   let total = $state(0);
@@ -66,17 +67,8 @@
 
   <form class="tasks-add" onsubmit={(e) => { e.preventDefault(); add(); }}>
     <input type="text" bind:value={newTitle} placeholder="New task…" aria-label="New task" />
-    <select class="setting-select" bind:value={newCategory}>
-      <option value="no_deadline">No deadline</option>
-      <option value="today">Today</option>
-      <option value="tomorrow">Tomorrow</option>
-      <option value="later">Later</option>
-    </select>
-    <select class="setting-select" bind:value={newPriority}>
-      <option value="low">Low</option>
-      <option value="medium">Medium</option>
-      <option value="high">High</option>
-    </select>
+    <Select size="sm" bind:value={newCategory} options={[{ value: "no_deadline", label: "No deadline" }, { value: "today", label: "Today" }, { value: "tomorrow", label: "Tomorrow" }, { value: "later", label: "Later" }]} aria-label="Task due date" />
+    <Select size="sm" bind:value={newPriority} options={[{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }]} aria-label="Task priority" />
     <button type="submit" class="ghost sm"><MaterialIcon name="add" size={16} /></button>
   </form>
 
