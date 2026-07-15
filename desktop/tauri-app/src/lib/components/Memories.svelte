@@ -2,11 +2,16 @@
   import { app } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import MemoryGraph from "$lib/components/MemoryGraph.svelte";
-  import { searchMemories, type MemoryNode, type MemorySearchHit } from "$lib/tauri";
+  import { embeddingProviderConfig } from "$lib/embedding-provider";
+  import { searchMemories, searchWorkspaceEmbeddings, type MemoryNode, type MemorySearchHit, type SemanticSearchHit } from "$lib/tauri";
+
+  type FileHit = { kind: "file"; id: string; path: string; snippet: string; score: number };
+  type MemoryHit = MemorySearchHit | MemoryNode;
+  type AnyHit = MemoryHit | FileHit;
 
   type MemoryMessage =
     | { id: string; role: "user"; text: string }
-    | { id: string; role: "assistant"; text: string; results: Array<MemorySearchHit | MemoryNode> };
+    | { id: string; role: "assistant"; text: string; results: AnyHit[] };
 
   let query = $state("");
   let searching = $state(false);
@@ -29,16 +34,23 @@
     return "bg-[#2f3338] text-[#d7dde5]";
   }
 
-  function labelFor(item: MemorySearchHit | MemoryNode) {
-    return "label" in item ? item.label : item.title;
+  function labelFor(item: AnyHit) {
+    if (isFile(item)) return item.path.split("/").pop() ?? item.path;
+    if ("label" in item) return item.label;
+    return item.title;
   }
 
-  function typeFor(item: MemorySearchHit | MemoryNode) {
+  function typeFor(item: AnyHit) {
+    if ("kind" in item && item.kind === "file") return "file";
     return "node_type" in item ? item.node_type : "memory";
   }
 
-  function resultKey(item: MemorySearchHit | MemoryNode) {
+  function resultKey(item: AnyHit) {
     return item.id;
+  }
+
+  function isFile(item: AnyHit): item is FileHit {
+    return "kind" in item && item.kind === "file";
   }
 
   async function runSearch(force = false) {
@@ -59,18 +71,30 @@
     messages = [...messages, user];
     query = "";
     try {
-      const hits = await searchMemories(text, 24);
+      const [hits, fileHits] = await Promise.all([
+        searchMemories(text, 24),
+        searchWorkspaceEmbeddingsSafe(text),
+      ]);
       const fallback = recent.filter((node) =>
         node.label.toLowerCase().includes(text.toLowerCase()) || node.node_type.toLowerCase().includes(text.toLowerCase()),
       );
-      const results = hits.length ? hits : fallback;
+      const memoryResults: AnyHit[] = hits.length ? hits : fallback;
+      const fileResults: AnyHit[] = fileHits.map((hit) => ({
+        kind: "file" as const,
+        id: `file-${hit.path}`,
+        path: hit.path,
+        snippet: hit.snippet,
+        score: hit.score,
+      }));
+      const results = [...memoryResults, ...fileResults];
+      const fileNote = fileResults.length ? ` · ${fileResults.length} file${fileResults.length === 1 ? "" : "s"}` : "";
       messages = [
         ...messages,
         {
           id: `a-${Date.now()}`,
           role: "assistant",
           text: results.length
-            ? `Found ${results.length} memory match${results.length === 1 ? "" : "es"} for "${text}".`
+            ? `Found ${results.length} match${results.length === 1 ? "" : "es"} for "${text}"${fileNote}.`
             : `No local matches for "${text}". Try a person, project, company, or note fragment.`,
           results,
         },
@@ -89,13 +113,34 @@
       searching = false;
     }
   }
+
+  async function searchWorkspaceEmbeddingsSafe(query: string): Promise<SemanticSearchHit[]> {
+    try {
+      const config = embeddingProviderConfig(app.settings, app.providerKeys);
+      if (!config.provider) return [];
+      return await searchWorkspaceEmbeddings(query, config.provider, config.apiKey, config.endpoint, config.model);
+    } catch {
+      return [];
+    }
+  }
 </script>
 
 <div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col">
   <div class="min-h-0 flex-1 overflow-auto px-1 pb-4 pt-2">
     {#if !hasSearched}
-      <div class="h-full w-full">
-        <MemoryGraph nodes={app.nodes} edges={app.edges} bare />
+      <div class="flex h-full flex-col items-center">
+        <div class="flex flex-col items-center gap-3 pb-4 pt-2 text-center">
+          <div class="grid h-12 w-12 place-items-center rounded-[14px] bg-[#2a3440] text-[#b7dbff]">
+            <MaterialIcon name="psychology" size={22} />
+          </div>
+          <div class="text-[22px] font-semibold tracking-[-0.02em] text-[var(--text)]">Memories</div>
+          <p class="m-0 max-w-[420px] text-[14px] leading-relaxed text-[var(--text-muted)]">
+            Search people, companies, projects, and notes from your local knowledge graph.
+          </p>
+        </div>
+        <div class="min-h-0 w-full flex-1">
+          <MemoryGraph nodes={app.nodes} edges={app.edges} bare />
+        </div>
       </div>
     {:else}
       <div class="flex flex-col gap-3">
@@ -120,6 +165,9 @@
                           <span class="text-[10px] text-[var(--text-muted)]">{Math.round(item.score * 100)}%</span>
                         {/if}
                       </div>
+                      {#if isFile(item) && item.snippet}
+                        <div class="mt-1 line-clamp-2 text-[11px] leading-snug text-[var(--text-muted)]">{item.snippet}</div>
+                      {/if}
                     </div>
                   {/each}
                 </div>

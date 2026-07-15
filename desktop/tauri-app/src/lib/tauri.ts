@@ -71,6 +71,7 @@ export type ScanSnapshot = {
 };
 
 export type SemanticIndexResult = { indexed: number; embedded: number; fallback: boolean; mode: "cloud" | "local" | "keyword"; status: string };
+export type SemanticSearchHit = { path: string; snippet: string; score: number };
 
 export type AppShortcut = {
   path: string;
@@ -344,6 +345,10 @@ export async function scanFiles(): Promise<ScanSnapshot> {
 
 export async function indexWorkspaceEmbeddings(provider: string, apiKey?: string, endpoint?: string, model?: string): Promise<SemanticIndexResult> {
   return invoke<SemanticIndexResult>("index_workspace_embeddings", { provider, apiKey, endpoint, model });
+}
+
+export async function searchWorkspaceEmbeddings(query: string, provider: string, apiKey?: string, endpoint?: string, model?: string): Promise<SemanticSearchHit[]> {
+  return invoke<SemanticSearchHit[]>("search_workspace_embeddings", { query, provider, apiKey, endpoint, model });
 }
 
 export async function getLastScan(): Promise<ScanSnapshot | null> {

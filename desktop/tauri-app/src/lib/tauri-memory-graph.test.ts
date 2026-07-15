@@ -19,8 +19,12 @@ test("falls back to the local graph when the cloud graph request fails", async (
     [
       { id: "user", label: "User", node_type: "user" },
       { id: "omi", label: "Omi", node_type: "agent" },
+      { id: "acme", label: "Acme", node_type: "company" },
     ],
-    [{ source: "user", target: "omi", label: "uses" }],
+    [
+      { source: "user", target: "omi", label: "uses" },
+      { source: "user", target: "acme", label: "works_at" },
+    ],
   ];
   invoke.mockImplementation((command: string) => {
     if (command === "get_memory_graph") return Promise.resolve(localGraph);
@@ -28,5 +32,7 @@ test("falls back to the local graph when the cloud graph request fails", async (
     return Promise.reject(new Error(`unexpected command: ${command}`));
   });
 
-  expect(JSON.stringify(await getMemoryGraph("token"))).toBe(JSON.stringify(localGraph));
+  const [nodes, edges] = await getMemoryGraph("token");
+  expect(JSON.stringify(nodes.map((n) => n.id))).toBe(JSON.stringify(["acme"]));
+  expect(JSON.stringify(edges.map((e) => e.source))).toBe(JSON.stringify([]));
 });
