@@ -11,6 +11,7 @@
     clearAllInsights,
     getInsightStats,
     analyzeInsights,
+    analyzeInsightsAi,
     exportInsightsCsv,
     type Insight,
   } from "$lib/tauri";
@@ -25,13 +26,15 @@
   let totalCount = $state(0);
   let unreadCount = $state(0);
   let showJson = $state(false);
+  let aiAnalyzing = $state(false);
 
-  const CATEGORIES = ["Productivity", "Health", "Communication", "Learning", "Other"];
+  const CATEGORIES = ["Productivity", "Health", "Communication", "Learning", "Work patterns", "Other"];
   const CATEGORY_ICONS: Record<string, string> = {
     productivity: "trending_up",
     health: "favorite",
     communication: "forum",
     learning: "menu_book",
+    "work patterns": "work",
     other: "lightbulb",
   };
 
@@ -49,6 +52,20 @@
     listInsights().then((i) => { insights = i; });
     getInsightStats().then((s) => { totalCount = s[0]; unreadCount = s[1]; });
   }
+
+  // Listen for AI insight completion events
+  $effect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        unlisten = await listen("insights-updated", () => reloadInsights());
+        if (cancelled) unlisten?.();
+      } catch { /* non-tauri env */ }
+    })();
+    return () => { cancelled = true; unlisten?.(); };
+  });
 
   const filtered = $derived.by(() => {
     let result = insights.filter((i) => showDismissed || !i.is_dismissed);
@@ -129,6 +146,7 @@
       health: "#f87171",
       communication: "#60a5fa",
       learning: "#fbbf24",
+      "work patterns": "#a78bfa",
       other: "#b5b3ad",
     };
     return map[cat] || "#b5b3ad";
@@ -148,9 +166,13 @@
       </div>
     </div>
     <div class="flex items-center gap-1.5">
-        <button type="button" class="inline-flex items-center gap-1 rounded border-0 bg-transparent px-2 py-[5px] text-xs text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]" onclick={async () => { try { const n = await analyzeInsights(); reloadInsights(); showToast(`Generated ${n} insights`); } catch(e) { showToast(e instanceof Error ? e.message : 'Analysis failed'); } }} title="Analyze data">
-          <MaterialIcon name="auto_awesome" size={14} />
-          <span>Analyze</span>
+        <button type="button" class="inline-flex items-center gap-1 rounded border-0 bg-transparent px-2 py-[5px] text-xs text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]" onclick={async () => { try { const n = await analyzeInsights(); reloadInsights(); showToast(`Generated ${n} insights`); } catch(e) { showToast(e instanceof Error ? e.message : 'Analysis failed'); } }} title="Statistical analysis">
+          <MaterialIcon name="analytics" size={14} />
+          <span>Stats</span>
+        </button>
+        <button type="button" class="inline-flex items-center gap-1 rounded border-0 bg-transparent px-2 py-[5px] text-xs text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)] disabled:opacity-40" onclick={async () => { aiAnalyzing = true; try { const n = await analyzeInsightsAi(); reloadInsights(); showToast(n > 0 ? `AI generated ${n} insights` : 'No new insights from AI'); } catch(e) { showToast(e instanceof Error ? e.message : 'AI analysis failed'); } finally { aiAnalyzing = false; } }} disabled={aiAnalyzing} title="AI-powered analysis using your configured LLM">
+          <MaterialIcon name={aiAnalyzing ? "progress_activity" : "auto_awesome"} size={14} />
+          <span>{aiAnalyzing ? "Analyzing…" : "AI Analyze"}</span>
         </button>
       {#if unreadCount > 0}
         <button type="button" class="inline-flex items-center gap-1 rounded border-0 bg-transparent px-2 py-[5px] text-xs text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]" onclick={handleMarkAllRead}>
@@ -213,10 +235,9 @@
     </div>
   {:else if filtered.length === 0 && insights.length === 0}
     <div class="flex flex-col items-center justify-center gap-2 p-5 text-center">
-      <MaterialIcon name="lightbulb" size={48} />
+      <MaterialIcon name="auto_awesome" size={48} />
       <h3 class="m-0 text-lg">No Insights Yet</h3>
-      <p class="m-0 max-w-[420px] text-[13px] text-[var(--text-muted)]">Proactive insights from your AI assistant will appear here.</p>
-      <p class="m-0 max-w-[420px] text-[13px] text-[var(--text-muted)]">Enable the Insight Assistant in Settings → Proactive Assistants.</p>
+      <p class="m-0 max-w-[420px] text-[13px] text-[var(--text-muted)]">Click <strong>AI Analyze</strong> above to generate contextual insights from your workspace, conversations, tasks, and knowledge graph.</p>
     </div>
   {:else if filtered.length === 0}
     <div class="flex flex-col items-center justify-center gap-2 p-5 text-center">
@@ -254,6 +275,9 @@
             </div>
             <div class="flex items-center gap-2.5 text-[10px] text-[var(--text-muted)]">
               <span class="flex items-center gap-0.5"><MaterialIcon name="circle" size={8} /> {ins.source_app}</span>
+              {#if ins.source_app === "ai_analysis"}
+                <span class="flex items-center gap-0.5 text-[var(--accent)]"><MaterialIcon name="auto_awesome" size={10} /> AI</span>
+              {/if}
               <span class="flex items-center gap-0.5"><MaterialIcon name="signal_cellular_alt" size={10} /> {Math.round(ins.confidence * 100)}%</span>
               <span>{formatDate(ins.created_at)}</span>
             </div>
