@@ -11,7 +11,7 @@
 </script>
 <div class="mx-auto flex h-full w-full flex-1 flex-col items-center justify-center gap-2.5 p-8 text-center">
   <div class="text-[clamp(32px,3.2vw,40px)]">Hi! I'm Omi!</div>
-  <input class="mt-2 w-[min(720px,88vw)] border-0 bg-transparent p-0 text-center text-[clamp(40px,5.2vw,72px)] font-normal leading-snug text-[var(--text)] caret-[var(--text)] outline-none shadow-none placeholder:text-[var(--text-soft)] placeholder:opacity-55" bind:value={nameInput} placeholder="What's your name?" />
+  <input class="mt-2 w-[min(720px,88vw)] border-0 bg-transparent p-0 text-center text-[clamp(40px,5.2vw,72px)] font-normal leading-snug text-[var(--text)] caret-[var(--text)] outline-none shadow-none placeholder:text-[var(--text-soft)] placeholder:opacity-55" value={nameInput} oninput={(event) => setNameInput(event.currentTarget.value)} onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); next(); } }} placeholder="What's your name?" aria-label="Your name" />
   {#if nameSuggestions.length > 0}
     <div class="flex flex-wrap justify-center gap-2.5">
       {#each nameSuggestions as name (name)}

@@ -510,8 +510,10 @@
   </main>
 </div>
 
-<Dialog bind:open={currentsHintOpen} title="Currents" description="Short, timely updates Omi thinks deserve your attention.">
+<Dialog bind:open={currentsHintOpen} style="background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border-subtle); box-shadow: 0 20px 48px rgb(0 0 0 / 0.45);">
   <div class="currents-explainer">
+    <h2>Currents</h2>
+    <p class="currents-summary">Short, timely updates Omi thinks deserve your attention.</p>
     <p>As Omi learns about your work, this space will surface tasks, meeting follow-ups, and other essential updates when they matter.</p>
     <div class="currents-actions">
       <Button type="button" size="sm" variant="secondary" onclick={() => (currentsHintOpen = false)}>Not now</Button>
@@ -833,6 +835,15 @@
     color: var(--text-soft);
     font-size: 13px;
     line-height: 1.5;
+  }
+  .currents-explainer h2 {
+    margin: 0 0 6px;
+    color: var(--text);
+    font-size: 20px;
+  }
+  .currents-explainer .currents-summary {
+    margin-bottom: 14px;
+    color: var(--text-muted);
   }
   .currents-actions {
     display: flex;

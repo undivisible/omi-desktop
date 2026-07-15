@@ -91,9 +91,9 @@
   }
 </script>
 
-<div class="flex flex-col justify-center gap-4 px-10 pb-24">
-  <div class="text-[clamp(32px,3.2vw,40px)] font-normal max-w-[min(980px,88vw)] leading-snug">Before we start, I need a few permissions for the best experience.</div>
-  <div class="flex flex-col gap-3 items-start">
+<div class="flex flex-col items-center justify-center gap-4 px-10 pb-24">
+  <div class="max-w-[min(980px,88vw)] text-center text-[clamp(32px,3.2vw,40px)] font-normal leading-snug">Before we start, I need a few permissions for the best experience.</div>
+  <div class="flex flex-col items-center gap-3">
     {#each activePermLines as line (line.key)}
       {@const done = (app.settings.permissions as Record<string, boolean>)[line.key]}
       <button type="button"
