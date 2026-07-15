@@ -430,7 +430,7 @@
     {/if}
   </div>
 
-  <div class="mt-auto shrink-0 overflow-hidden rounded-[14px] bg-[#2a3440] p-2 font-[system-ui,sans-serif] antialiased [font-synthesis:none]">
+  <div class="mt-auto shrink-0 overflow-hidden rounded-[10px] bg-[var(--bg-active)] font-[system-ui,sans-serif] antialiased [font-synthesis:none]">
     {#if modelPickerOpen}
       <ProviderModelPicker
         providers={chatProviders}
@@ -445,15 +445,15 @@
         onValueChange={selectModel}
       />
     {:else if attachments.length}
-      <div class="mb-2 flex flex-wrap gap-1.5 px-1">
+      <div class="flex flex-wrap gap-1.5 border-b border-[var(--border-subtle)] px-2.5 pt-2.5 pb-2">
         {#each attachments as file (file.id)}
-          <div class="inline-flex max-w-full items-center gap-1.5 rounded-[10px] bg-[#1b2430] px-2 py-1 text-[11px] text-[#dcecff]">
+          <div class="inline-flex max-w-full items-center gap-1.5 rounded-[10px] bg-black/30 px-2 py-1 text-[11px] text-[var(--text)]">
             <MaterialIcon name="attach_file" size={13} />
             <span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap">{file.name}</span>
-            <span class="text-[#9db4cf]">{file.sizeLabel}</span>
+            <span class="text-[var(--text-muted)]">{file.sizeLabel}</span>
             <button
               type="button"
-              class="m-0 inline-flex items-center border-0 bg-transparent p-0 text-[#9db4cf] cursor-pointer hover:text-[#dcecff]"
+              class="m-0 inline-flex items-center border-0 bg-transparent p-0 text-[var(--text-muted)] cursor-pointer hover:text-[var(--text)]"
               onclick={() => removeAttachment(file.id)}
               aria-label={`Remove ${file.name}`}
             >
@@ -464,7 +464,7 @@
       </div>
     {/if}
 
-    <div class="relative min-h-[56px] overflow-hidden rounded-[12px] bg-[#1a2430]">
+    <div class="relative min-h-[60px] overflow-hidden rounded-[10px] bg-[var(--bg-elevated)]">
       <Textarea
         id="chat-composer"
         value={modelPickerOpen ? modelQuery : draft}
@@ -478,14 +478,14 @@
           resize();
         }}
         onkeydown={onKey}
-        class="chat-composer !min-h-[56px] !max-h-40 !resize-none !rounded-[12px] !border-0 !bg-transparent !px-3.5 !py-3.5 !text-base !leading-6 !text-[var(--text)] !ring-0 focus:!ring-0 placeholder:!text-[var(--text-muted)]"
+        class="chat-composer !min-h-[60px] !max-h-40 !resize-none !rounded-[10px] !border-0 !bg-transparent !px-3.5 !py-3.5 !text-base !leading-6 !text-[var(--text)] !ring-0 focus:!ring-0 placeholder:!text-[var(--text-muted)]"
         placeholder={modelPickerOpen ? "Search for models..." : app.busy ? "Thinking…" : attachments.length ? "Add a note about these files..." : "Talk to omi..."}
         disabled={app.busy && !modelPickerOpen}
         aria-label={modelPickerOpen ? "Search for models" : "Talk to omi"}
       />
     </div>
 
-    <div class="flex h-8 items-center gap-2.5 px-1 pt-1">
+    <div class="flex h-[30px] items-center gap-2.5 px-2.5">
       <div class="flex min-w-0 flex-1 items-center justify-between gap-2.5">
         <div class="flex min-w-0 items-center gap-2.5">
           <button
@@ -566,12 +566,10 @@
   }
   .bubble.user {
     align-self: flex-end;
-    background: #2a3440;
-    color: #dcecff;
+    background: var(--bg-active);
   }
   .bubble.agent {
     align-self: flex-start;
-    background: #2f3338;
   }
   .who {
     font-size: 10px;
