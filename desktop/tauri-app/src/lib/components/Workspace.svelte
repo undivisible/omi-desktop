@@ -10,6 +10,7 @@
     setThreadMessages,
   } from "$lib/app.svelte";
   import { isPlaceholderThread } from "$lib/thread-placeholders";
+  import { desktopNav, mobileNav } from "$lib/mobile-nav";
   import type { HomeCard } from "$lib/home-cards";
   import { fade } from "svelte/transition";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
@@ -189,16 +190,7 @@
     unlistenBriefing?.();
   });
 
-  const nav: { id: AppScreen; label: string; icon: string }[] = [
-    { id: "dashboard", label: "Home", icon: "home" },
-    { id: "conversations", label: "Conversations", icon: "forum" },
-    { id: "memories", label: "Memories", icon: "psychology" },
-    { id: "tasks", label: "Tasks", icon: "task_alt" },
-    { id: "rewind", label: "Rewind", icon: "history" },
-    { id: "focus", label: "Focus", icon: "center_focus_strong" },
-    { id: "insights", label: "Insights", icon: "lightbulb" },
-    { id: "notes", label: "Notes", icon: "edit_note" },
-  ];
+  const nav = desktopNav;
 
   async function hydrateWorkspace() {
     try {
@@ -389,71 +381,73 @@
 
 <svelte:window onclick={closeThreadMenu} onkeydown={handleThreadMenuKeydown} />
 
-<div class="workspace">
-  <aside class="sidebar">
-    <nav class="side-nav" aria-label="Main">
-      {#each nav as item (item.id)}
-        <button
-          type="button"
-          class="nav-item"
-          class:on={app.screen === item.id || (item.id === "dashboard" && app.screen === "dashboard")}
-          onclick={() => go(item.id)}
-        >
-          <MaterialIcon name={item.icon} size={18} />
-          <span>{item.label}</span>
-          {#if item.id === "memories"}
-            <span class="count">{app.nodes.length}</span>
-          {/if}
-        </button>
-      {/each}
-    </nav>
-
-    <div class="thread-block">
-      <div class="search">
-        <MaterialIcon name="search" size={15} />
-        <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" />
-      </div>
-      <div class="thread-list">
-        {#each threads as t (t.id)}
-          <div class="thread-row" class:menu-open={threadMenu === t.id}>
-            <button
-              type="button"
-              class="thread"
-              class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
-              onclick={() => openThread(t.id)}
-              oncontextmenu={(event) => { event.preventDefault(); threadMenu = t.id; }}
-              aria-haspopup="menu"
-              aria-expanded={threadMenu === t.id}
-            >
-              <div class="tt">{t.title}</div>
-              <div class="tp">{t.preview}</div>
-            </button>
-            <button
-              type="button"
-              class="thread-archive"
-              onclick={(event) => { event.stopPropagation(); void archiveThread(t.id); }}
-              aria-label={`Archive ${t.title}`}
-              title="Archive chat"
-            >
-              <MaterialIcon name="archive" size={15} />
-            </button>
-            {#if threadMenu === t.id}
-              <div class="thread-menu" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
-                <button type="button" role="menuitem" onclick={() => void renameThread(t)}>Rename</button>
-                <button type="button" role="menuitem" onclick={() => void archiveThread(t.id)}>Archive</button>
-                <button type="button" role="menuitem" class="danger" onclick={() => void deleteThread(t.id)}>Delete</button>
-              </div>
+<div class="workspace" class:mobile={app.mobile}>
+  {#if !app.mobile}
+    <aside class="sidebar">
+      <nav class="side-nav" aria-label="Main">
+        {#each nav as item (item.id)}
+          <button
+            type="button"
+            class="nav-item"
+            class:on={app.screen === item.id || (item.id === "dashboard" && app.screen === "dashboard")}
+            onclick={() => go(item.id)}
+          >
+            <MaterialIcon name={item.icon} size={18} />
+            <span>{item.label}</span>
+            {#if item.id === "memories"}
+              <span class="count">{app.nodes.length}</span>
             {/if}
-          </div>
-        {:else}
-          <div class="empty-side">No chats yet</div>
+          </button>
         {/each}
+      </nav>
+
+      <div class="thread-block">
+        <div class="search">
+          <MaterialIcon name="search" size={15} />
+          <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" />
+        </div>
+        <div class="thread-list">
+          {#each threads as t (t.id)}
+            <div class="thread-row" class:menu-open={threadMenu === t.id}>
+              <button
+                type="button"
+                class="thread"
+                class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
+                onclick={() => openThread(t.id)}
+                oncontextmenu={(event) => { event.preventDefault(); threadMenu = t.id; }}
+                aria-haspopup="menu"
+                aria-expanded={threadMenu === t.id}
+              >
+                <div class="tt">{t.title}</div>
+                <div class="tp">{t.preview}</div>
+              </button>
+              <button
+                type="button"
+                class="thread-archive"
+                onclick={(event) => { event.stopPropagation(); void archiveThread(t.id); }}
+                aria-label={`Archive ${t.title}`}
+                title="Archive chat"
+              >
+                <MaterialIcon name="archive" size={15} />
+              </button>
+              {#if threadMenu === t.id}
+                <div class="thread-menu" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+                  <button type="button" role="menuitem" onclick={() => void renameThread(t)}>Rename</button>
+                  <button type="button" role="menuitem" onclick={() => void archiveThread(t.id)}>Archive</button>
+                  <button type="button" role="menuitem" class="danger" onclick={() => void deleteThread(t.id)}>Delete</button>
+                </div>
+              {/if}
+            </div>
+          {:else}
+            <div class="empty-side">No chats yet</div>
+          {/each}
+        </div>
       </div>
-    </div>
 
-  </aside>
+    </aside>
+  {/if}
 
-  <main class="main">
+  <main class="main" class:mobile={app.mobile}>
     <div class="stage">
       {#key app.screen}
         <div class="pane" class:settings-stage={app.screen === "settings"} in:fade={{ duration: 160 }}>
@@ -512,6 +506,23 @@
       {/key}
     </div>
   </main>
+
+  {#if app.mobile}
+    <nav class="mobile-tab-bar" aria-label="Mobile navigation">
+      {#each mobileNav as item (item.id)}
+        <button
+          type="button"
+          class="mobile-tab"
+          class:on={app.screen === item.id || (item.id === "dashboard" && app.screen === "dashboard")}
+          onclick={() => item.id === "settings" ? openSettings() : go(item.id)}
+          aria-label={item.label}
+          aria-current={app.screen === item.id ? "page" : undefined}
+        >
+          <MaterialIcon name={item.icon} size={22} />
+        </button>
+      {/each}
+    </nav>
+  {/if}
 </div>
 
 <Dialog bind:open={currentsHintOpen} class="!p-0" style="padding: 0; background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border-subtle); box-shadow: 0 20px 48px rgb(0 0 0 / 0.45);">
@@ -878,5 +889,49 @@
     max-width: none;
     display: flex;
     flex-direction: column;
+  }
+  .workspace.mobile {
+    flex-direction: column;
+  }
+  .main.mobile {
+    flex: 1;
+    min-height: 0;
+    padding-bottom: 56px;
+  }
+  .main.mobile .pane {
+    padding: 8px;
+  }
+  .main.mobile .pane.settings-stage {
+    padding: 0;
+  }
+  .mobile-tab-bar {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 56px;
+    flex: 0 0 56px;
+    display: flex;
+    align-items: stretch;
+    justify-content: space-around;
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    z-index: 50;
+    padding-bottom: env(safe-area-inset-bottom, 0);
+  }
+  .mobile-tab {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    min-height: 44px;
+    transition: color var(--dur-fast) var(--ease-soft);
+  }
+  .mobile-tab.on {
+    color: var(--text);
   }
 </style>
