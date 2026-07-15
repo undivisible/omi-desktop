@@ -836,6 +836,9 @@
     font-size: 13px;
     line-height: 1.5;
   }
+  .currents-explainer {
+    padding: 24px;
+  }
   .currents-explainer h2 {
     margin: 0 0 6px;
     color: var(--text);

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::memory::MemoryDb;
@@ -55,9 +55,13 @@ pub async fn index_workspace(
     };
     match cloud {
         Some(vectors) => {
-            let conn = memory.conn()?;
-            replace_documents(&conn, &documents)?;
-            save_vectors(&conn, &documents, &vectors)?;
+            let mut conn = memory.conn()?;
+            write_index(
+                &mut conn,
+                &documents,
+                Some(&vectors),
+                Some(&cloud_profile(provider, endpoint, model)),
+            )?;
             Ok(SemanticIndexResult {
                 indexed: documents.len(),
                 embedded: vectors.len(),
@@ -68,9 +72,13 @@ pub async fn index_workspace(
         }
         None => match embed_local(texts).await {
             Ok(vectors) if vectors.len() == documents.len() => {
-                let conn = memory.conn()?;
-                replace_documents(&conn, &documents)?;
-                save_vectors(&conn, &documents, &vectors)?;
+                let mut conn = memory.conn()?;
+                write_index(
+                    &mut conn,
+                    &documents,
+                    Some(&vectors),
+                    Some(&local_profile()),
+                )?;
                 Ok(SemanticIndexResult {
                     indexed: documents.len(),
                     embedded: vectors.len(),
@@ -80,8 +88,8 @@ pub async fn index_workspace(
                 })
             }
             Ok(_) | Err(_) => {
-                let conn = memory.conn()?;
-                replace_documents(&conn, &documents)?;
+                let mut conn = memory.conn()?;
+                write_index(&mut conn, &documents, None, None)?;
                 Ok(SemanticIndexResult {
                     indexed: documents.len(),
                     embedded: 0,
@@ -111,7 +119,8 @@ pub async fn search_workspace(
         {
             if let Some(vector) = vectors.pop() {
                 let conn = memory.conn()?;
-                let hits = vector_search(&conn, &vector)?;
+                let hits =
+                    vector_search(&conn, &vector, &cloud_profile(provider, endpoint, model))?;
                 if !hits.is_empty() {
                     return Ok(hits);
                 }
@@ -121,7 +130,7 @@ pub async fn search_workspace(
     if let Ok(mut vectors) = embed_local(vec![query.into()]).await {
         if let Some(vector) = vectors.pop() {
             let conn = memory.conn()?;
-            let hits = vector_search(&conn, &vector)?;
+            let hits = vector_search(&conn, &vector, &local_profile())?;
             if !hits.is_empty() {
                 return Ok(hits);
             }
@@ -156,8 +165,14 @@ fn local_model_for_cpus(cpu_count: usize) -> EmbeddingModel {
     }
 }
 
-fn replace_documents(conn: &Connection, documents: &[WorkspaceDocument]) -> Result<(), String> {
-    conn.execute_batch(
+fn write_index(
+    conn: &mut Connection,
+    documents: &[WorkspaceDocument],
+    vectors: Option<&[Vec<f32>]>,
+    profile: Option<&str>,
+) -> Result<(), String> {
+    let transaction = conn.transaction().map_err(|error| error.to_string())?;
+    transaction.execute_batch(
         "CREATE TABLE IF NOT EXISTS workspace_files (
             path TEXT PRIMARY KEY,
             content TEXT NOT NULL,
@@ -165,43 +180,49 @@ fn replace_documents(conn: &Connection, documents: &[WorkspaceDocument]) -> Resu
             updated_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         CREATE VIRTUAL TABLE IF NOT EXISTS workspace_files_fts USING fts5(path, content, tokenize='porter unicode61');
+        CREATE TABLE IF NOT EXISTS workspace_index_profile (id INTEGER PRIMARY KEY CHECK(id = 1), profile TEXT NOT NULL, dimension INTEGER NOT NULL);
         DELETE FROM workspace_files;
-        DELETE FROM workspace_files_fts;",
+        DELETE FROM workspace_files_fts;
+        DELETE FROM workspace_index_profile;",
     )
     .map_err(|error| error.to_string())?;
-    let mut insert = conn
-        .prepare("INSERT INTO workspace_files (path, content) VALUES (?1, ?2)")
-        .map_err(|error| error.to_string())?;
-    let mut fts = conn
-        .prepare("INSERT INTO workspace_files_fts (path, content) VALUES (?1, ?2)")
-        .map_err(|error| error.to_string())?;
-    for document in documents {
-        insert
-            .execute(params![document.path, document.content])
+    {
+        let mut insert = transaction
+            .prepare("INSERT INTO workspace_files (path, content) VALUES (?1, ?2)")
             .map_err(|error| error.to_string())?;
-        fts.execute(params![document.path, document.content])
+        let mut fts = transaction
+            .prepare("INSERT INTO workspace_files_fts (path, content) VALUES (?1, ?2)")
+            .map_err(|error| error.to_string())?;
+        for document in documents {
+            insert
+                .execute(params![document.path, document.content])
+                .map_err(|error| error.to_string())?;
+            fts.execute(params![document.path, document.content])
+                .map_err(|error| error.to_string())?;
+        }
+    }
+    if let (Some(vectors), Some(profile)) = (vectors, profile) {
+        {
+            let mut update = transaction
+                .prepare("UPDATE workspace_files SET embedding = ?1, updated_at = datetime('now') WHERE path = ?2")
+                .map_err(|error| error.to_string())?;
+            for (document, vector) in documents.iter().zip(vectors) {
+                update
+                    .execute(params![
+                        serde_json::to_string(vector).unwrap_or_default(),
+                        document.path
+                    ])
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        transaction
+            .execute(
+                "INSERT INTO workspace_index_profile (id, profile, dimension) VALUES (1, ?1, ?2)",
+                params![profile, vectors.first().map_or(0, Vec::len)],
+            )
             .map_err(|error| error.to_string())?;
     }
-    Ok(())
-}
-
-fn save_vectors(
-    conn: &Connection,
-    documents: &[WorkspaceDocument],
-    vectors: &[Vec<f32>],
-) -> Result<(), String> {
-    let mut update = conn
-        .prepare("UPDATE workspace_files SET embedding = ?1, updated_at = datetime('now') WHERE path = ?2")
-        .map_err(|error| error.to_string())?;
-    for (document, vector) in documents.iter().zip(vectors) {
-        update
-            .execute(params![
-                serde_json::to_string(vector).unwrap_or_default(),
-                document.path
-            ])
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(())
+    transaction.commit().map_err(|error| error.to_string())
 }
 
 fn lexical_search(conn: &Connection, query: &str) -> Result<Vec<SemanticSearchHit>, String> {
@@ -231,7 +252,22 @@ fn lexical_search(conn: &Connection, query: &str) -> Result<Vec<SemanticSearchHi
     Ok(rows)
 }
 
-fn vector_search(conn: &Connection, query: &[f32]) -> Result<Vec<SemanticSearchHit>, String> {
+fn vector_search(
+    conn: &Connection,
+    query: &[f32],
+    profile: &str,
+) -> Result<Vec<SemanticSearchHit>, String> {
+    let stored_profile = conn
+        .query_row(
+            "SELECT profile FROM workspace_index_profile WHERE id = 1",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    if stored_profile.as_deref() != Some(profile) {
+        return Ok(Vec::new());
+    }
     let mut statement = conn
         .prepare("SELECT path, content, embedding FROM workspace_files WHERE embedding IS NOT NULL")
         .map_err(|error| error.to_string())?;
@@ -259,6 +295,25 @@ fn vector_search(conn: &Connection, query: &[f32]) -> Result<Vec<SemanticSearchH
     hits.sort_by(|left, right| right.score.total_cmp(&left.score));
     hits.truncate(8);
     Ok(hits)
+}
+
+fn cloud_profile(provider: &str, endpoint: Option<&str>, model: Option<&str>) -> String {
+    format!(
+        "cloud:{provider}:{}:{}",
+        endpoint.unwrap_or_default(),
+        model.unwrap_or_default()
+    )
+}
+
+fn local_profile() -> String {
+    format!(
+        "local:{:?}",
+        local_model_for_cpus(
+            std::thread::available_parallelism()
+                .map(|count| count.get())
+                .unwrap_or(1)
+        )
+    )
 }
 
 fn cosine(left: &[f32], right: &[f32]) -> Option<f32> {
@@ -412,7 +467,7 @@ pub fn document_is_indexable(path: &Path) -> bool {
 mod tests {
     use super::{
         cosine, embedding_request, embedding_vectors, lexical_search, local_model_for_cpus,
-        replace_documents, WorkspaceDocument,
+        vector_search, write_index, WorkspaceDocument,
     };
     use serde_json::json;
 
@@ -440,17 +495,37 @@ mod tests {
 
     #[test]
     fn indexes_and_searches_files_locally_without_vectors() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        replace_documents(
-            &conn,
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        write_index(
+            &mut conn,
             &[WorkspaceDocument {
                 path: "/work/plan.md".into(),
                 content: "Ship the workspace semantic index".into(),
             }],
+            None,
+            None,
         )
         .unwrap();
         let hits = lexical_search(&conn, "semantic index").unwrap();
         assert_eq!(hits[0].path, "/work/plan.md");
+    }
+
+    #[test]
+    fn ignores_vectors_from_a_different_embedding_profile() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        write_index(
+            &mut conn,
+            &[WorkspaceDocument {
+                path: "/work/plan.md".into(),
+                content: "Ship the workspace semantic index".into(),
+            }],
+            Some(&[vec![1.0, 0.0]]),
+            Some("local:test"),
+        )
+        .unwrap();
+        assert!(vector_search(&conn, &[1.0, 0.0], "cloud:test")
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
