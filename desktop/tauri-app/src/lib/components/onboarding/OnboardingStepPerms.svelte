@@ -74,26 +74,27 @@
     }
   }
 
-  async function dragIntoSettings() {
+  async function openRecovery() {
     try {
-      const sc = await makeSettingsDragAlias();
-      dragHint = sc.path;
-      showToast(`Finder ready — drag “${sc.name}” into the list`);
-    } catch (err) {
-      try {
+      const [settingsAlias, privacy] = await Promise.allSettled([
+        makeSettingsDragAlias(),
+        openPermissionPane("files"),
+      ]);
+      if (settingsAlias.status === "fulfilled") {
+        dragHint = settingsAlias.value.path;
+      } else if (privacy.status === "rejected") {
         const sc = await revealAppInFinder();
         dragHint = sc.path;
-        showToast("App revealed in Finder — drag into Privacy settings");
-      } catch {
-        showToast(err instanceof Error ? err.message : "Could not prepare drag shortcut");
       }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not open Privacy settings");
     }
   }
 </script>
 
-<div class="flex flex-col items-center justify-center gap-4 px-10 pb-24">
-  <div class="max-w-[min(980px,88vw)] text-center text-[clamp(32px,3.2vw,40px)] font-normal leading-snug">Before we start, I need a few permissions for the best experience.</div>
-  <div class="flex flex-col items-center gap-3">
+<div class="flex flex-col items-start justify-center gap-4 px-10 pb-24 text-left">
+  <div class="max-w-[min(980px,88vw)] text-[clamp(32px,3.2vw,40px)] font-normal leading-snug">Before we start, I need a few permissions for the best experience.</div>
+  <div class="flex flex-col items-start gap-3">
     {#each activePermLines as line (line.key)}
       {@const done = (app.settings.permissions as Record<string, boolean>)[line.key]}
       <button type="button"
@@ -107,7 +108,7 @@
           <span class="text-[var(--success)] inline-flex"><MaterialIcon name="check" size={16} /></span>
         {:else}
           <span><span class="text-[var(--text-muted)]">{line.softBefore}</span><span class="text-[var(--text)]">{line.hard}</span><span class="text-[var(--text-muted)]">{line.softAfter}</span></span>
-          {#if requesting === line.key}<span class="text-[var(--warn)] text-sm">waiting...</span>{/if}
+          {#if requesting === line.key}<span class="h-3 w-12 animate-pulse rounded bg-[var(--bg-element)]" aria-busy="true" aria-label="Requesting permission"></span>{/if}
         {/if}
       </button>
     {/each}
@@ -116,8 +117,7 @@
     <div class="inline-flex items-center gap-2 font-semibold text-sm"><MaterialIcon name="drive_file_move" size={16} /><span>Permission stuck? Drag the app into System Settings</span></div>
     <p class="m-0 text-[var(--text-muted)] text-sm leading-relaxed mt-1.5">macOS Full Disk Access needs the app in the allow list.</p>
     <div class="flex flex-wrap gap-2 mt-2.5">
-      <button class="border border-[var(--border-subtle)] cursor-pointer text-[var(--text)] bg-[var(--bg-element)] inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm" onclick={() => void dragIntoSettings()}><MaterialIcon name="folder" size={15} />Reveal app</button>
-      <button class="border border-[var(--border-subtle)] cursor-pointer text-[var(--text)] bg-[var(--bg-element)] inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm" onclick={() => void openPermissionPane("files")}><MaterialIcon name="link" size={15} />Open Privacy</button>
+      <button class="border border-[var(--border-subtle)] cursor-pointer text-[var(--text)] bg-[var(--bg-element)] inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm" onclick={() => void openRecovery()}><MaterialIcon name="link" size={15} />Open Privacy & app</button>
     </div>
     {#if dragHint}<div class="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] mt-2"><MaterialIcon name="content_copy" size={13} />{dragHint}</div>{/if}
   </div>{/if}
