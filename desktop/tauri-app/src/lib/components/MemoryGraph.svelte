@@ -311,7 +311,7 @@
 
   // Reinit when nodes change
   $effect(() => {
-    if (canvas && hasMeaningfulMemoryGraph(nodes)) {
+    if (canvas && renderedNodes.length) {
       initSim();
       start();
     }
@@ -341,6 +341,20 @@
   {#if !hasMeaningfulMemoryGraph(nodes)}
     {#if !bare}
       <div class="rounded-[var(--radius)] border border-dashed border-[var(--border-subtle)] p-6 text-center text-[13px] text-[var(--text-muted)]">Your graph will appear after Omi has saved memories from chats, scans, or imports.</div>
+    {:else}
+      <div class="relative flex min-h-[180px] flex-1 items-center justify-center overflow-hidden">
+        <canvas
+          bind:this={canvas}
+          aria-label="Force-directed memory graph"
+          class="block touch-none"
+          onpointerdown={onPointerDown}
+          onpointermove={onPointerMove}
+          onpointerup={onPointerUp}
+          onpointercancel={(event) => releaseDrag(event.pointerId)}
+          onlostpointercapture={() => releaseDrag()}
+          onwheel={onWheel}
+        ></canvas>
+      </div>
     {/if}
   {:else}
     <div class={`relative min-h-[180px] flex-1 overflow-hidden ${bare ? "" : "rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--bg)]"}`}>
