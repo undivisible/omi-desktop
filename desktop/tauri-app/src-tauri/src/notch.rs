@@ -18,6 +18,11 @@ fn open_notch_logical() -> (f64, f64) {
 }
 
 #[cfg(target_os = "macos")]
+fn compose_notch_logical() -> (f64, f64) {
+    (480.0, 82.0)
+}
+
+#[cfg(target_os = "macos")]
 fn top_center_x(monitor_x: i32, monitor_width: u32, scale: f64, logical_w: f64) -> i32 {
     monitor_x + ((monitor_width as f64 - logical_w * scale) / 2.0) as i32
 }
@@ -73,6 +78,22 @@ pub fn set_notch_expanded(app: tauri::AppHandle, expanded: bool) -> Result<(), S
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
+pub fn set_notch_composing(app: tauri::AppHandle, composing: bool) -> Result<(), String> {
+    let notch = app.get_webview_window("notch").ok_or("no notch window")?;
+    let (w, h) = if composing {
+        compose_notch_logical()
+    } else {
+        open_notch_logical()
+    };
+    notch
+        .set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)))
+        .map_err(|e| e.to_string())?;
+    position_notch_top_center(&notch, w, h);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
 pub fn disable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(notch) = app.get_webview_window("notch") {
         notch.hide().ok();
@@ -97,6 +118,12 @@ pub fn set_notch_expanded(_: tauri::AppHandle, _: bool) -> Result<(), String> {
 
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
+pub fn set_notch_composing(_: tauri::AppHandle, _: bool) -> Result<(), String> {
+    Err("Notch mode is only available on macOS.".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
 pub fn disable_notch_mode(_: tauri::AppHandle) -> Result<(), String> {
     Err("Notch mode is only available on macOS.".into())
 }
@@ -108,5 +135,11 @@ mod tests {
     fn centers_notch_on_monitor_in_physical_pixels() {
         assert_eq!(super::top_center_x(0, 3024, 2.0, 640.0), 872);
         assert_eq!(super::top_center_x(-1920, 1920, 1.0, 200.0), -1060);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sizes_the_compose_window_for_one_line_input() {
+        assert_eq!(super::compose_notch_logical(), (480.0, 82.0));
     }
 }

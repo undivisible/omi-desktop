@@ -19,6 +19,7 @@
     listeningStart,
     listeningStop,
     saveSettings,
+    setNotchComposing,
     setNotchExpanded,
     startCapture,
     stopCapture,
@@ -27,6 +28,7 @@
   import { connectedProviders } from "$lib/provider-models";
 
   let expanded = $state(false);
+  let composing = $state(false);
   let draft = $state("");
   let hoverTimer: number | undefined;
   let openDelay: number | undefined;
@@ -102,9 +104,22 @@
   function onLeave() {
     if (openDelay) clearTimeout(openDelay);
     hoverTimer = window.setTimeout(() => {
+      composing = false;
       expanded = false;
       void setNotchExpanded(false);
     }, 400);
+  }
+
+  function startComposing() {
+    if (composing) return;
+    composing = true;
+    void setNotchComposing(true);
+  }
+
+  function stopComposing() {
+    if (!composing) return;
+    composing = false;
+    void setNotchComposing(false);
   }
 
   async function openMain() {
@@ -153,6 +168,7 @@
     if (!key && provider !== "grok") return showToast("This provider needs an API key for chat.");
     if (!model) return showToast("Choose a model after connecting this provider.");
     draft = "";
+    stopComposing();
     responding = true;
     const messages = [...floatingMessages, { sender: "user", text: t, timestamp: "" }];
     floatingMessages = messages;
@@ -202,24 +218,25 @@
         {#if app.listening}<span class="live">live</span>{/if}
       </div>
     {:else}
-      <div class="open">
+      <div class="open" class:composing>
         <div class="open-head">
           <span class="dot" class:on={app.listening}></span>
           <span class="brand">Omi</span>
-          <span class="name">{app.settings.name || "ready"}</span>
-          <div class="actions">
-            <button type="button" class="action-btn" onclick={() => void openMain()} title="Open app">
-              <MaterialIcon name="open_in_full" size={14} />
-            </button>
-            <button type="button" class="action-btn" title={recording ? "Stop capture" : "Start capture"} onclick={() => void toggleCapture()}>
-              <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
-            </button>
-            <button type="button" class="action-btn" title={app.listening ? "Stop listening" : "Start listening"} onclick={() => void toggleListening()}>
-              <MaterialIcon name="hearing" size={14} />
-            </button>
-          </div>
+          {#if !composing}
+            <div class="actions">
+              <button type="button" class="action-btn" onclick={() => void openMain()} title="Open app">
+                <MaterialIcon name="open_in_full" size={14} />
+              </button>
+              <button type="button" class="action-btn" title={recording ? "Stop capture" : "Start capture"} onclick={() => void toggleCapture()}>
+                <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
+              </button>
+              <button type="button" class="action-btn" title={app.listening ? "Stop listening" : "Start listening"} onclick={() => void toggleListening()}>
+                <MaterialIcon name="hearing" size={14} />
+              </button>
+            </div>
+          {/if}
         </div>
-        <div class="activity">
+        {#if !composing}<div class="activity">
           {#if morningBriefing}
             <button type="button" class="briefing" onclick={() => void openMain()}>
               <MaterialIcon name="wb_sunny" size={13} />
@@ -240,19 +257,23 @@
           {:else}
             <div class="empty">Upcoming from memory appears here on hover.</div>
           {/each}
-        </div>
+        </div>{/if}
         <div class="composer">
           <input
             bind:value={draft}
             placeholder="Ask Omi…"
             aria-label="Notch input"
-            onkeydown={(e) => e.key === "Enter" && void sendQuick()}
+            onfocus={startComposing}
+            onkeydown={(e) => {
+              if (e.key === "Escape") stopComposing();
+              if (e.key === "Enter") void sendQuick();
+            }}
           />
           <button type="button" class="send" onclick={() => void sendQuick()} title="Send" disabled={responding}>
             <MaterialIcon name="arrow_upward" size={15} />
           </button>
         </div>
-        {#if responding || floatingMessages.at(-1)?.sender === "assistant"}
+        {#if !composing && (responding || floatingMessages.at(-1)?.sender === "assistant")}
           <div class="reply">{responding ? "Thinking…" : floatingMessages.at(-1)?.text}</div>
         {/if}
       </div>
@@ -337,10 +358,6 @@
     align-items: center;
     gap: 8px;
   }
-  .name {
-    font-size: 11px;
-    color: #7c7b74;
-  }
   .actions {
     margin-left: auto;
     display: flex;
@@ -416,6 +433,25 @@
     gap: 5px;
     align-items: center;
   }
+  .open.composing {
+    gap: 0;
+    padding: 0;
+  }
+  .open.composing .open-head {
+    height: 32px;
+    padding: 0 16px;
+  }
+  .open.composing .composer {
+    flex: 1;
+    gap: 8px;
+    padding: 10px 14px 14px;
+    background: #000;
+  }
+  .open.composing input {
+    background: transparent;
+    border-radius: 0;
+    padding: 7px 0;
+  }
   input {
     flex: 1;
     border: 0;
@@ -442,6 +478,17 @@
     cursor: pointer;
     margin-left: 0;
     transition: background 120ms ease;
+  }
+  .open.composing .send {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    background: #fff;
+    color: #000;
+  }
+  .open.composing .send:hover {
+    background: #e6e6e6;
+    color: #000;
   }
   .send:hover {
     background: var(--accent-dim);

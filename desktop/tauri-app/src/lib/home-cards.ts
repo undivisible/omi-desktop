@@ -2,11 +2,11 @@ import type { MemoryNode, ProactiveEvent, ScanSnapshot } from "./tauri";
 
 export type HomeCard = {
   id: string;
-  kind: "task" | "memory" | "screenshot" | "appointment";
+  kind: "task" | "memory" | "screenshot" | "appointment" | "current";
   title: string;
   body: string;
   when?: string;
-  target?: "context" | "tasks";
+  target?: "context" | "tasks" | "insights";
 };
 
 export function homeCardsFromMemory(
@@ -47,6 +47,13 @@ export function homeCardsFromMemory(
       title: "Workspace index",
       body: `${scan.file_count.toLocaleString()} files · ${scan.project_names?.length ?? 0} projects`,
       target: "context",
+    });
+    cards.push({
+      id: "currents-hint",
+      kind: "current",
+      title: "Currents",
+      body: "Essential notifications will appear here.",
+      target: "insights",
     });
   }
   return cards;

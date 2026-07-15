@@ -355,7 +355,7 @@
     }, 500);
   }
 
-  function openHomeCard(target: "context" | "tasks" | undefined) {
+  function openHomeCard(target: "context" | "tasks" | "insights" | undefined) {
     if (target) app.screen = target;
   }
 
@@ -373,6 +373,7 @@
     if (kind === "task") return "task_alt";
     if (kind === "screenshot") return "photo_camera";
     if (kind === "appointment") return "event";
+    if (kind === "current") return "notifications";
     return "psychology";
   }
 </script>

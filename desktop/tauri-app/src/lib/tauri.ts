@@ -460,6 +460,12 @@ export async function setNotchExpanded(expanded: boolean): Promise<void> {
   }
 }
 
+export async function setNotchComposing(composing: boolean): Promise<void> {
+  try {
+    await invoke("set_notch_composing", { composing });
+  } catch {}
+}
+
 
 export async function getMemoryPath(): Promise<string> {
   return invoke<string>("get_memory_path");

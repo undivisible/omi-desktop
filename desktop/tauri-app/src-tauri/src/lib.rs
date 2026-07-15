@@ -3015,6 +3015,7 @@ pub fn run() {
             enable_notch_mode,
             disable_notch_mode,
             set_notch_expanded,
+            set_notch_composing,
             get_permission_status,
             open_permission_pane,
             verify_api_key,

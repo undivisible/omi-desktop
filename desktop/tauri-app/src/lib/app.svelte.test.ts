@@ -29,9 +29,11 @@ test("does not manufacture onboarding or disconnected-calendar cards", () => {
 });
 
 test("routes workspace index cards to the context graph", () => {
-  const [card] = homeCardsFromMemory([], [], { file_count: 2, project_names: ["Omi"] } as any);
-  expect(card.title).toBe("Workspace index");
-  expect(card.target).toBe("context");
+  const cards = homeCardsFromMemory([], [], { file_count: 2, project_names: ["Omi"] } as any);
+  expect(cards[0].title).toBe("Workspace index");
+  expect(cards[0].target).toBe("context");
+  expect(cards[1].title).toBe("Currents");
+  expect(cards[1].target).toBe("insights");
 });
 
 test("hides only empty seeded chat placeholders", () => {
