@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::insight_engine;
 use crate::memory::{db_path, proactive_briefing_in, MemoryDb};
+use crate::scan;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssistantConfig {
@@ -162,6 +163,36 @@ fn execute_morning_briefing(app: &AppHandle) -> Result<String, String> {
     Ok(output)
 }
 
+fn execute_dream_cycle(app: &AppHandle) -> Result<String, String> {
+    let memory = MemoryDb::open().map_err(|e| format!("dream: memory open: {e}"))?;
+    let brain = memory.brain();
+    let embedder = gbrain::HashEmbedder;
+    let report = gbrain::run_nightly_cycle(brain, &embedder)
+        .map_err(|e| format!("dream cycle failed: {e}"))?;
+    let output = serde_json::json!({
+        "hypothesis_pages": report.hypothesis_pages,
+        "links_added": report.links_added,
+        "chunks_indexed": report.chunks_indexed,
+        "loops_closed": report.loops_closed,
+    });
+    let _ = app.emit("graph-updated", serde_json::json!({"source": "dream"}));
+    Ok(output.to_string())
+}
+
+fn execute_scan_assistant(app: &AppHandle) -> Result<String, String> {
+    let roots = crate::configured_scan_roots(app);
+    let snap = scan::scan_workspace_with_roots(Some(&roots));
+    let memory = MemoryDb::open().map_err(|e| format!("scan: memory open: {e}"))?;
+    scan::persist_scan(&memory, &snap)?;
+    let output = serde_json::json!({
+        "file_count": snap.file_count,
+        "project_count": snap.project_names.len(),
+        "technology_count": snap.technologies.len(),
+    });
+    let _ = app.emit("scan-completed", &snap);
+    Ok(output.to_string())
+}
+
 fn execute_local_assistant(
     name: &str,
     missed: bool,
@@ -170,6 +201,8 @@ fn execute_local_assistant(
     match name {
         "focus" => Some(execute_focus_assistant(missed)),
         "morning_briefing" => Some(execute_morning_briefing(app)),
+        "dream" => Some(execute_dream_cycle(app)),
+        "scan" => Some(execute_scan_assistant(app)),
         _ => None,
     }
 }
@@ -481,7 +514,9 @@ fn db() -> &'static Mutex<Connection> {
                 ('memory', 1, NULL),
                 ('goal', 1, NULL),
                 ('insight', 1, NULL),
-                ('morning_briefing', 1, 86400);
+                ('morning_briefing', 1, 86400),
+                ('dream', 1, 14400),
+                ('scan', 1, 1800);
             UPDATE assistants SET schedule_seconds = 86400 WHERE name = 'morning_briefing' AND schedule_seconds IS NULL;",
         )
         .expect("assistants schema");

@@ -24,14 +24,17 @@
   let simEdges: { source: number; target: number }[] = [];
   let hoveredId: string | null = $state(null);
   let draggedIdx = $state(-1);
-  let dragX = $state(0);
-  let dragY = $state(0);
+  let isPanning = $state(false);
+  let panStartX = $state(0);
+  let panStartY = $state(0);
   let offsetX = $state(0);
   let offsetY = $state(0);
   let scale = $state(1);
   let animId = $state(0);
   let running = false;
   let settleTimer: number | undefined;
+  let canvasW = 800;
+  let canvasH = 600;
 
   const renderedGraph = $derived(renderedKnowledgeGraph(nodes, edges));
   const renderedNodes = $derived(renderedGraph[0]);
@@ -68,14 +71,16 @@
 
   function initSim() {
     const nodeMap = new Map<string, number>();
+    const cx = canvasW / 2;
+    const cy = canvasH / 2;
     simNodes = renderedNodes.map((n, i) => {
       nodeMap.set(n.id, i);
       const angle = (2 * Math.PI * i) / renderedNodes.length;
-      const radius = Math.min(200, 30 + renderedNodes.length * 8);
+      const radius = Math.min(Math.min(canvasW, canvasH) * 0.35, 30 + renderedNodes.length * 8);
       return {
         id: n.id, label: n.label, type: n.node_type,
-        x: 400 + radius * Math.cos(angle),
-        y: 300 + radius * Math.sin(angle),
+        x: cx + radius * Math.cos(angle),
+        y: cy + radius * Math.sin(angle),
         vx: 0, vy: 0, fx: 0, fy: 0, pinned: false,
       };
     });
@@ -87,23 +92,25 @@
   function simulate() {
     if (!simNodes.length) return;
     const n = simNodes.length;
+    const cx = canvasW / 2;
+    const cy = canvasH / 2;
 
     // Reset forces
-    // Repulsion (Barnes-Hut simplified - O(n²) for <500 nodes)
     for (let i = 0; i < n; i++) {
       simNodes[i].fx = 0;
       simNodes[i].fy = 0;
     }
 
     // Centering
-    let cx = 0, cy = 0;
-    for (let i = 0; i < n; i++) { cx += simNodes[i].x; cy += simNodes[i].y; }
-    cx /= n; cy /= n;
+    let gcx = 0, gcy = 0;
+    for (let i = 0; i < n; i++) { gcx += simNodes[i].x; gcy += simNodes[i].y; }
+    gcx /= n; gcy /= n;
     for (let i = 0; i < n; i++) {
-      simNodes[i].fx += (400 - cx) * CENTER;
-      simNodes[i].fy += (300 - cy) * CENTER;
+      simNodes[i].fx += (cx - gcx) * CENTER;
+      simNodes[i].fy += (cy - gcy) * CENTER;
     }
 
+    // Repulsion (O(n²) for <500 nodes)
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         let dx = simNodes[j].x - simNodes[i].x;
@@ -212,7 +219,8 @@
     if (running) return;
     running = true;
     loop();
-    settleTimer = window.setTimeout(stop, 3000);
+    if (settleTimer) clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(stop, 4000);
   }
 
   function stop() {
@@ -242,9 +250,13 @@
     const idx = hitTest(mx, my);
     if (idx >= 0) {
       draggedIdx = idx;
-      dragX = simNodes[idx].x;
-      dragY = simNodes[idx].y;
       simNodes[idx].pinned = true;
+      canvas.style.cursor = "grabbing";
+      canvas.setPointerCapture(e.pointerId);
+    } else {
+      isPanning = true;
+      panStartX = mx - offsetX;
+      panStartY = my - offsetY;
       canvas.style.cursor = "grabbing";
       canvas.setPointerCapture(e.pointerId);
     }
@@ -259,9 +271,18 @@
     if (draggedIdx >= 0) {
       const x = (mx - offsetX) / scale;
       const y = (my - offsetY) / scale;
-      // Move target toward pointer
-      simNodes[draggedIdx].vx += (x - simNodes[draggedIdx].x) * 0.3;
-      simNodes[draggedIdx].vy += (y - simNodes[draggedIdx].y) * 0.3;
+      simNodes[draggedIdx].x = x;
+      simNodes[draggedIdx].y = y;
+      simNodes[draggedIdx].vx = 0;
+      simNodes[draggedIdx].vy = 0;
+      if (!running) draw();
+      return;
+    }
+
+    if (isPanning) {
+      offsetX = mx - panStartX;
+      offsetY = my - panStartY;
+      if (!running) draw();
       return;
     }
 
@@ -276,9 +297,11 @@
   }
 
   function releaseDrag(pointerId?: number) {
-    if (draggedIdx < 0) return;
-    simNodes[draggedIdx].pinned = false;
-    draggedIdx = -1;
+    if (draggedIdx >= 0) {
+      simNodes[draggedIdx].pinned = false;
+      draggedIdx = -1;
+    }
+    isPanning = false;
     if (canvas) canvas.style.cursor = "";
     if (pointerId !== undefined && canvas?.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId);
   }
@@ -286,7 +309,20 @@
   function onWheel(e: WheelEvent) {
     e.preventDefault();
     const delta = e.deltaY > 0 ? 0.9 : 1.1;
-    scale = Math.max(0.2, Math.min(5, scale * delta));
+    const newScale = Math.max(0.2, Math.min(5, scale * delta));
+    // Zoom toward cursor
+    if (canvas) {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const wx = (mx - offsetX) / scale;
+      const wy = (my - offsetY) / scale;
+      scale = newScale;
+      offsetX = mx - wx * scale;
+      offsetY = my - wy * scale;
+    } else {
+      scale = newScale;
+    }
     if (!running) draw();
   }
 
@@ -301,6 +337,8 @@
       canvas.height = height;
       canvas.style.width = `${parent.clientWidth}px`;
       canvas.style.height = `${parent.clientHeight}px`;
+      canvasW = parent.clientWidth;
+      canvasH = parent.clientHeight;
       ctx = canvas.getContext("2d");
       if (ctx) {
         ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
@@ -342,7 +380,7 @@
     {#if !bare}
       <div class="rounded-[var(--radius)] border border-dashed border-[var(--border-subtle)] p-6 text-center text-[13px] text-[var(--text-muted)]">Your graph will appear after Omi has saved memories from chats, scans, or imports.</div>
     {:else}
-      <div class="relative flex min-h-[180px] flex-1 items-center justify-center overflow-hidden">
+      <div class="relative flex min-h-[240px] flex-1 items-center justify-center overflow-hidden">
         <canvas
           bind:this={canvas}
           aria-label="Force-directed memory graph"
@@ -357,7 +395,7 @@
       </div>
     {/if}
   {:else}
-    <div class={`relative min-h-[180px] flex-1 overflow-hidden ${bare ? "" : "rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--bg)]"}`}>
+    <div class={`relative min-h-[240px] flex-1 overflow-hidden ${bare ? "" : "rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--bg)]"}`}>
       <canvas
         bind:this={canvas}
         aria-label="Force-directed memory graph"

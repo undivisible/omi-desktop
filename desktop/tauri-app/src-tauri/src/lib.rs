@@ -3,6 +3,7 @@ pub mod auth_session;
 mod auth_storage_canary;
 mod backend_bridge;
 mod ble;
+mod browser_extension;
 mod capture;
 mod capture_policy;
 mod cloud_sync;
@@ -1064,8 +1065,7 @@ fn get_last_scan(state: tauri::State<'_, AppState>) -> Option<ScanSnapshot> {
         .clone()
 }
 
-#[tauri::command]
-fn configured_scan_roots(app: &tauri::AppHandle) -> Vec<String> {
+pub(crate) fn configured_scan_roots(app: &tauri::AppHandle) -> Vec<String> {
     let settings_path = app
         .path()
         .app_config_dir()
@@ -1292,6 +1292,21 @@ fn run_dream_cycle(state: tauri::State<'_, AppState>) -> Result<String, String> 
         "Dream cycle complete: {} hypotheses, {} links added, {} chunks indexed, {} loops closed",
         report.hypothesis_pages, report.links_added, report.chunks_indexed, report.loops_closed
     ))
+}
+
+#[tauri::command]
+fn start_browser_extension_relay() -> Result<(), String> {
+    browser_extension::start_relay()
+}
+
+#[tauri::command]
+fn stop_browser_extension_relay() -> Result<(), String> {
+    browser_extension::stop_relay()
+}
+
+#[tauri::command]
+fn browser_extension_relay_status() -> bool {
+    browser_extension::relay_alive()
 }
 
 #[tauri::command]
@@ -3515,6 +3530,9 @@ pub fn run() {
             get_scan_roots,
             set_scan_roots,
             run_dream_cycle,
+            start_browser_extension_relay,
+            stop_browser_extension_relay,
+            browser_extension_relay_status,
             extract_knowledge,
             extract_from_conversation,
             list_rewind_sessions,

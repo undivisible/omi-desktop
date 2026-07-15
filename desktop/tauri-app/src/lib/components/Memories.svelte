@@ -180,43 +180,41 @@
 <div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col">
   <div class="min-h-0 flex-1 overflow-auto px-1 pb-4 pt-2">
     {#if !hasSearched}
-      <div class="flex h-full flex-col items-center">
-        <div class="flex flex-col items-center gap-3 pb-4 pt-2 text-center">
-          <div class="grid h-12 w-12 place-items-center rounded-[14px] bg-[#2a3440] text-[#b7dbff]">
-            <MaterialIcon name="psychology" size={22} />
-          </div>
-          <div class="text-[22px] font-semibold tracking-[-0.02em] text-[var(--text)]">Memories</div>
-          <p class="m-0 max-w-[420px] text-[14px] leading-relaxed text-[var(--text-muted)]">
-            Search people, companies, projects, and notes from your local knowledge graph.
-          </p>
-          <div class="flex items-center gap-2 pt-1">
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-element)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-soft)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text)] disabled:opacity-40"
-              onclick={() => void runDream()}
-              disabled={dreaming}
-              aria-label="Run dream cycle"
-              title="Consolidate open loops, link orphans, refresh vectors"
-            >
-              <MaterialIcon name={dreaming ? "progress_activity" : "auto_awesome"} size={13} />
-              {dreaming ? "Dreaming…" : "Dream"}
-            </button>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-element)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-soft)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text)] disabled:opacity-40"
-              onclick={() => void extractFromText()}
-              disabled={extracting || !query.trim()}
-              aria-label="Extract entities from text"
-              title="Extract knowledge graph entities from the search box"
-            >
-              <MaterialIcon name={extracting ? "progress_activity" : "hub"} size={13} />
-              {extracting ? "Extracting…" : "Extract"}
-            </button>
-          </div>
+      <div class="mx-auto flex max-w-[480px] flex-col items-center gap-3 pb-4 pt-6 text-center">
+        <div class="grid h-12 w-12 place-items-center rounded-[14px] bg-[var(--bg-element)] text-[var(--text)]">
+          <MaterialIcon name="psychology" size={22} />
         </div>
-        <div class="min-h-0 w-full flex-1">
-          <MemoryGraph nodes={app.nodes} edges={app.edges} bare />
+        <div class="text-[22px] font-semibold tracking-[-0.02em] text-[var(--text)]">Memories</div>
+        <p class="m-0 text-[14px] leading-relaxed text-[var(--text-muted)]">
+          Search people, companies, projects, and notes from your local knowledge graph.
+        </p>
+        <div class="flex items-center gap-2 pt-1">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-element)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-soft)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text)] disabled:opacity-40"
+            onclick={() => void runDream()}
+            disabled={dreaming}
+            aria-label="Run dream cycle"
+            title="Consolidate open loops, link orphans, refresh vectors"
+          >
+            <MaterialIcon name={dreaming ? "progress_activity" : "auto_awesome"} size={13} />
+            {dreaming ? "Dreaming…" : "Dream"}
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-element)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-soft)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text)] disabled:opacity-40"
+            onclick={() => void extractFromText()}
+            disabled={extracting || !query.trim()}
+            aria-label="Extract entities from text"
+            title="Extract knowledge graph entities from the search box"
+          >
+            <MaterialIcon name={extracting ? "progress_activity" : "hub"} size={13} />
+            {extracting ? "Extracting…" : "Extract"}
+          </button>
         </div>
+      </div>
+      <div class="min-h-[340px] flex-1">
+        <MemoryGraph nodes={app.nodes} edges={app.edges} bare />
       </div>
     {:else}
       <div class="flex flex-col gap-3">

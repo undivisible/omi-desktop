@@ -1032,6 +1032,18 @@ export async function runDreamCycle(): Promise<string> {
   return invoke("run_dream_cycle");
 }
 
+export async function startBrowserExtensionRelay(): Promise<void> {
+  return invoke("start_browser_extension_relay");
+}
+
+export async function stopBrowserExtensionRelay(): Promise<void> {
+  return invoke("stop_browser_extension_relay");
+}
+
+export async function browserExtensionRelayStatus(): Promise<boolean> {
+  return invoke("browser_extension_relay_status");
+}
+
 export type ExtractionReport = { entities_added: number; relationships_added: number; skipped: number };
 
 export async function extractKnowledge(text: string): Promise<ExtractionReport> {
