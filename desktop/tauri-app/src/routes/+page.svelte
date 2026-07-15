@@ -79,10 +79,11 @@
           }
           app.onboarded = Boolean(settings.onboarded || (settings.name && settings.languages?.length)) && (!app.mobile || settings.aiConsentGiven === true);
           if (settings.scan) app.scan = settings.scan;
-          const session = await restoreAuthSession();
-          if (session.phase === "recovery_required" && settings.firebaseEnabled) {
-            showToast("Your cloud session expired. Reconnect it in Settings when needed.");
-          }
+          void restoreAuthSession().then((session) => {
+            if (session.phase === "recovery_required" && settings.firebaseEnabled) {
+              showToast("Your cloud session expired. Reconnect it in Settings when needed.");
+            }
+          }).catch(() => {});
         } catch (err) {
           showToast(err instanceof Error ? err.message : "Could not load settings");
         }

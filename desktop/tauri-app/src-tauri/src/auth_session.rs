@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager};
 
 const ACCOUNT: &str = "firebase-token";
 const REFRESH_WINDOW_SECONDS: i64 = 300;
+const REFRESH_TIMEOUT_SECONDS: u64 = 10;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -226,31 +227,37 @@ pub async fn restore(app: AppHandle) -> AuthSessionStatus {
     let Ok(config) = config else {
         return current;
     };
-    match firebase_rs_sdk::auth::refresh_id_token(
-        &firebase_reqwest::Client::new(),
-        &config.api_key,
-        refresh_token,
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(REFRESH_TIMEOUT_SECONDS),
+        firebase_rs_sdk::auth::refresh_id_token(
+            &firebase_reqwest::Client::new(),
+            &config.api_key,
+            refresh_token,
+        ),
     )
     .await
     {
-        Ok(response) => match refreshed_session(&session, response, now)
-            .and_then(|fresh| persist(&fresh).map(|()| fresh))
-        {
-            Ok(fresh) => status(&fresh, now),
-            Err(_) => current,
-        },
-        Err(error) => {
-            if definitive_refresh_failure(&error.to_string()) {
-                let _ = keychain::delete(TAURI_AUTH_SERVICE, ACCOUNT);
-                return AuthSessionStatus {
-                    phase: AuthSessionPhase::RecoveryRequired,
-                    uid: None,
-                    email: None,
-                    display_name: None,
-                };
+        Err(_) => current,
+        Ok(response) => match response {
+            Ok(response) => match refreshed_session(&session, response, now)
+                .and_then(|fresh| persist(&fresh).map(|()| fresh))
+            {
+                Ok(fresh) => status(&fresh, now),
+                Err(_) => current,
+            },
+            Err(error) => {
+                if definitive_refresh_failure(&error.to_string()) {
+                    let _ = keychain::delete(TAURI_AUTH_SERVICE, ACCOUNT);
+                    return AuthSessionStatus {
+                        phase: AuthSessionPhase::RecoveryRequired,
+                        uid: None,
+                        email: None,
+                        display_name: None,
+                    };
+                }
+                current
             }
-            current
-        }
+        },
     }
 }
 

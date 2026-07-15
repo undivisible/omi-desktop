@@ -34,7 +34,6 @@ fn position_notch_top_center(notch_window: &tauri::WebviewWindow, logical_w: f64
 }
 
 #[cfg(target_os = "macos")]
-#[cfg(target_os = "macos")]
 #[tauri::command]
 pub fn enable_notch_mode(app: tauri::AppHandle) -> Result<(), String> {
     let main = app.get_webview_window("main");

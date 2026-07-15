@@ -11,7 +11,7 @@ flowchart LR
   Bridge --> Commands["Tauri commands"]
   Commands --> Memory["gbrain + SQLite"]
   Commands --> Native["capture, BLE, notch, scan"]
-  Commands --> Providers["direct provider adapters"]
+  Commands --> Providers["rs_ai provider SDK + xAI OAuth"]
   Memory --> UI
   Native --> Memory
   Providers --> Memory
@@ -26,7 +26,7 @@ sequenceDiagram
   participant UI as Chat or notch
   participant T as tauri.ts
   participant R as Rust command
-  participant P as Provider adapter
+  participant P as rs_ai provider SDK
   participant M as Local memory
   UI->>T: messages and selected model
   T->>R: Tauri invoke
@@ -37,7 +37,7 @@ sequenceDiagram
   T-->>UI: render response
 ```
 
-Providers are selected from saved desktop settings. OpenAI-compatible, Anthropic, and Gemini protocols have dedicated routing; keys remain on the local machine. The fork does not include an Omi-managed gateway, billing, provider metering, or unattended external tool execution.
+Providers are selected from saved desktop settings. `rs_ai` routes OpenAI, Anthropic, Gemini, xAI, and OpenAI-compatible BYOK requests with role-preserving history; xAI OAuth uses its dedicated authenticated transport and SDK-owned model catalog. Keys remain on the local machine. The fork does not include an Omi-managed gateway, billing, provider metering, or unattended external tool execution.
 
 ## Local data and context
 

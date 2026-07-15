@@ -40,12 +40,7 @@
 <div class="settings-section">
 
                         <p class="sub">Keyboard shortcuts let you control Omi without opening the window.</p>
-                        <div class="recording-shortcut">
-                          <div>
-                            <strong>Record with this shortcut</strong>
-                          </div>
-                          <button type="button" class="keycap record-keycap" class:capturing={capturingShortcut} onclick={startCaptureShortcut} disabled={capturingShortcut} aria-label="Set recording shortcut">{capturingShortcut ? "Press keys…" : app.settings.recordShortcut || "⌘⇧R"}</button>
-                        </div>
+                        <div class="setting-row"><span>Record with this shortcut</span><button type="button" class="keycap" class:capturing={capturingShortcut} onclick={startCaptureShortcut} disabled={capturingShortcut} aria-label="Set recording shortcut">{capturingShortcut ? "Press keys…" : app.settings.recordShortcut || "⌘⇧R"}</button></div>
                         <div class="setting-row"><span>Open Omi</span><kbd class="keycap">⌘K</kbd></div>
                         <div class="setting-row"><span>Toggle notch</span><kbd class="keycap">⌘⇧N</kbd></div>
                         <div class="setting-row"><span>Ask AI</span><kbd class="keycap">⌘⇧I</kbd></div>
@@ -53,8 +48,7 @@
 </div>
 
 <style>
-  .recording-shortcut { align-items: center; background: var(--bg-element); border: 1px solid var(--border-subtle); border-radius: 4px; display: flex; gap: 12px; justify-content: space-between; margin: 16px 0; padding: 10px 12px; }
-  .record-keycap { border: 1px solid var(--border-subtle); border-radius: 4px; color: var(--text-soft); background: var(--bg); font-size: 14px; min-width: 96px; padding: 7px 12px; }
-  .record-keycap:not(:disabled):hover { background: var(--bg-active); color: var(--text); }
-  .record-keycap.capturing { border-color: var(--border-focus); color: var(--text); }
+  .keycap { align-items: center; background: var(--bg); border: 1px solid var(--border-subtle); border-radius: 4px; color: var(--text-soft); display: inline-flex; font: inherit; justify-content: center; min-width: 52px; padding: 5px 8px; }
+  button.keycap:not(:disabled):hover { background: var(--bg-active); color: var(--text); cursor: pointer; }
+  button.keycap.capturing { border-color: var(--border-focus); color: var(--text); }
 </style>

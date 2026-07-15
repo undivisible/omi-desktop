@@ -28,18 +28,18 @@ sequenceDiagram
   participant UI as Svelte chat/notch
   participant T as tauri.ts
   participant R as Rust chat_completion
-  participant A as provider adapter
+  participant A as rs_ai provider SDK
   participant M as local memory
   UI->>T: model, endpoint, key, messages
   T->>R: Tauri invoke
-  R->>A: OpenAI-compatible, Anthropic, or Gemini request
+  R->>A: role-preserving BYOK request
   A-->>R: response or stream events
   R->>M: append user and assistant messages
   R-->>T: content and selected model
   T-->>UI: render response
 ```
 
-Current providers are direct user-configured routes. Gemini has its own `generateContent` adapter; OpenAI-compatible and Anthropic routes use their respective protocol handling. The selector merges a small local provider catalog with each connected provider's `/models` response, so OAuth-backed Grok remains usable when discovery is unavailable. Keys are supplied from the desktop configuration/key storage path. The app does not include a managed gateway, service authorization, metering, or unattended external tool execution.
+Current providers use `rs_ai` for role-preserving BYOK routing. The selector combines each provider's `/models` response with the SDK-owned xAI OAuth catalog, so authenticated Grok remains usable without treating an OAuth token as an API key. Keys are supplied from the desktop configuration/key storage path. The app does not include a managed gateway, service authorization, metering, or unattended external tool execution.
 
 ## Memory and context
 

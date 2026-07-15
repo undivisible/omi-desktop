@@ -430,9 +430,13 @@ fn provider_endpoint(provider: &str) -> &'static str {
     }
 }
 
+fn uses_xai_oauth_catalog(provider: &str, api_key: Option<&str>) -> bool {
+    provider == "grok" && api_key.is_none_or(|key| key.trim().is_empty())
+}
+
 #[cfg(test)]
 mod provider_model_tests {
-    use super::{model_ids, provider_endpoint};
+    use super::{model_ids, provider_endpoint, uses_xai_oauth_catalog};
     use serde_json::json;
 
     #[test]
@@ -460,6 +464,14 @@ mod provider_model_tests {
         let response = json!({ "data": [{ "id": "grok-4.5" }] });
         assert_eq!(model_ids(&response, false), ["grok-4.5"]);
     }
+
+    #[test]
+    fn uses_the_sdk_catalog_for_grok_oauth() {
+        assert!(uses_xai_oauth_catalog("grok", None));
+        assert!(!uses_xai_oauth_catalog("grok", Some("xai-key")));
+        assert!(rs_ai::XAI_OAUTH_MODEL_IDS.contains(&"grok-4.5"));
+        assert!(rs_ai::XAI_OAUTH_MODEL_IDS.contains(&"grok-build"));
+    }
 }
 
 #[tauri::command]
@@ -472,10 +484,15 @@ async fn list_provider_models(
     if provider == "anthropic" {
         return Ok(Vec::new());
     }
+    if uses_xai_oauth_catalog(&provider, api_key.as_deref()) {
+        fresh_xai_access_token(&state.oauth).await?;
+        return Ok(rs_ai::XAI_OAUTH_MODEL_IDS
+            .iter()
+            .map(|model| (*model).to_owned())
+            .collect());
+    }
     let token = if let Some(api_key) = api_key.filter(|key| !key.trim().is_empty()) {
         api_key
-    } else if provider == "grok" {
-        fresh_xai_access_token(&state.oauth).await?
     } else {
         return Err("Connect this provider before loading models".into());
     };
@@ -1520,19 +1537,13 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
                 }
             }
             "notch" => {
-                if let (Some(main_w), Some(notch_w)) = (
-                    app.get_webview_window("main"),
-                    app.get_webview_window("notch"),
-                ) {
-                    if notch_w.is_visible().unwrap_or(false) {
-                        notch_w.hide().ok();
-                        main_w.show().ok();
-                    } else {
-                        let _ = set_notch_expanded(app.clone(), false);
-                        main_w.hide().ok();
-                        notch_w.show().ok();
-                        let _ = notch_w.set_always_on_top(true);
-                    }
+                if app
+                    .get_webview_window("notch")
+                    .is_some_and(|window| window.is_visible().unwrap_or(false))
+                {
+                    let _ = disable_notch_mode(app.clone());
+                } else {
+                    let _ = enable_notch_mode(app.clone());
                 }
             }
             "listening" | "capture" => {
@@ -1837,6 +1848,15 @@ async fn chat_completion_stream_rs_ai(
     use futures_util::StreamExt;
     use tauri::Emitter;
 
+    let req = backend_bridge::ChatRequest {
+        messages,
+        model: model.clone(),
+        api_key,
+        endpoint,
+        xai_oauth: false,
+        xai_session: thread_id.clone(),
+    };
+    let mut stream = backend_bridge::chat_completion_stream(&req).await?;
     if let Some(text) = latest_user_message {
         let _ = state.memory.append_chat(
             &thread_id,
@@ -1847,16 +1867,6 @@ async fn chat_completion_stream_rs_ai(
             },
         );
     }
-
-    let req = backend_bridge::ChatRequest {
-        messages,
-        model: model.clone(),
-        api_key,
-        endpoint,
-        xai_oauth: false,
-        xai_session: thread_id.clone(),
-    };
-    let mut stream = backend_bridge::chat_completion_stream(&req).await?;
     let mut full_content = String::new();
     let mut stalled = false;
 

@@ -143,8 +143,6 @@
 
   function draw() {
     if (!ctx || !canvas) return;
-    const w = canvas.width / scale;
-    const h = canvas.height / scale;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
@@ -203,7 +201,7 @@
 
   function loop() {
     if (!running) return;
-    for (let i = 0; i < 4; i++) simulate();
+    simulate();
     draw();
     animId = requestAnimationFrame(loop);
   }
@@ -294,12 +292,15 @@
     if (!canvas) return;
     const parent = canvas.parentElement;
     if (parent) {
-      canvas.width = parent.clientWidth * devicePixelRatio;
-      canvas.height = parent.clientHeight * devicePixelRatio;
-      canvas.style.width = parent.clientWidth + "px";
-      canvas.style.height = parent.clientHeight + "px";
+      const width = Math.floor(parent.clientWidth * devicePixelRatio);
+      const height = Math.floor(parent.clientHeight * devicePixelRatio);
+      if (canvas.width === width && canvas.height === height) return;
+      canvas.width = width;
+      canvas.height = height;
+      canvas.style.width = `${parent.clientWidth}px`;
+      canvas.style.height = `${parent.clientHeight}px`;
       ctx = canvas.getContext("2d");
-      if (ctx) ctx.scale(devicePixelRatio, devicePixelRatio);
+      if (ctx) ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     }
   }
 
