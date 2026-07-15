@@ -124,8 +124,8 @@ use proactive::ProactiveEvent;
 use profile::{gather_local_profile, LocalProfile};
 use rewind::RewindSession;
 use scan::{
-    cached_scan, default_scan_roots, persist_scan, scan_workspace_depth, scan_workspace_with_roots,
-    ScanSnapshot,
+    cached_scan, default_scan_roots, index_file_contents, persist_scan, scan_workspace_depth,
+    scan_workspace_with_roots, ScanSnapshot,
 };
 
 use capture_policy::SystemAudioCaptureMode;
@@ -842,6 +842,18 @@ async fn scan_files(
     .map_err(|error| format!("workspace scan failed: {error}"))?;
     *state.last_scan.lock().unwrap_or_else(|e| e.into_inner()) = Some(snap.clone());
     Ok(snap)
+}
+
+#[tauri::command]
+async fn index_files(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<usize, String> {
+    let roots = configured_scan_roots(&app);
+    let memory = state.memory.clone();
+    tauri::async_runtime::spawn_blocking(move || index_file_contents(&memory, &roots))
+        .await
+        .map_err(|error| format!("index files failed: {error}"))?
 }
 
 fn slugify(s: &str) -> String {
@@ -1775,6 +1787,15 @@ fn delete_live_note(state: tauri::State<'_, AppState>, id: i64) -> Result<(), St
 }
 
 #[tauri::command]
+fn update_live_note(
+    state: tauri::State<'_, AppState>,
+    id: i64,
+    text: String,
+) -> Result<(), String> {
+    live_notes::update_note(&state.memory, id, &text)
+}
+
+#[tauri::command]
 fn search_live_notes(
     state: tauri::State<'_, AppState>,
     query: String,
@@ -2456,6 +2477,26 @@ fn generate_insight(
 #[tauri::command]
 fn analyze_insights(state: tauri::State<'_, AppState>) -> Result<usize, String> {
     insight_engine::generate_and_store(&state.memory)
+}
+
+#[tauri::command]
+async fn analyze_insights_ai(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<usize, String> {
+    let (provider, api_key, endpoint, model) = current_llm_config(&app);
+    if provider.is_empty() || api_key.is_empty() {
+        return Err("No LLM provider configured. Set an API key in settings.".into());
+    }
+    let count = insight_engine::generate_and_store_with_llm(
+        &state.memory,
+        &api_key,
+        endpoint.as_deref(),
+        &model,
+    )
+    .await?;
+    let _ = app.emit("insights-updated", ());
+    Ok(count)
 }
 
 #[tauri::command]
@@ -3440,6 +3481,7 @@ pub fn run() {
             reveal_app_in_finder,
             make_settings_drag_alias,
             scan_files,
+            index_files,
             get_scan_depth,
             get_cached_scan,
             get_last_scan,
@@ -3476,6 +3518,7 @@ pub fn run() {
             list_live_notes,
             create_live_note,
             delete_live_note,
+            update_live_note,
             search_live_notes,
             list_conversations,
             search_conversations,
@@ -3541,6 +3584,7 @@ pub fn run() {
             get_release_readiness,
             restore_auth_session,
             analyze_insights,
+            analyze_insights_ai,
             stt_start,
             stt_push_audio,
             stt_transcript,

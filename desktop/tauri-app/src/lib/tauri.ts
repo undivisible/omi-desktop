@@ -343,6 +343,10 @@ export async function scanFiles(): Promise<ScanSnapshot> {
   return invoke<ScanSnapshot>("scan_files");
 }
 
+export async function indexFiles(): Promise<number> {
+  return invoke<number>("index_files");
+}
+
 export async function indexWorkspaceEmbeddings(provider: string, apiKey?: string, endpoint?: string, model?: string): Promise<SemanticIndexResult> {
   return invoke<SemanticIndexResult>("index_workspace_embeddings", { provider, apiKey, endpoint, model });
 }
@@ -830,6 +834,10 @@ export async function createLiveNote(text: string, source?: string): Promise<Liv
 export async function deleteLiveNote(id: number): Promise<void> {
   return invoke("delete_live_note", { id });
 }
+
+export async function updateLiveNote(id: number, text: string): Promise<void> {
+  return invoke("update_live_note", { id, text });
+}
 export async function searchLiveNotes(query: string, limit?: number): Promise<LiveNote[]> {
   return invoke<LiveNote[]>("search_live_notes", { query, limit });
 }
@@ -1057,6 +1065,10 @@ export async function extractFromConversation(conversationId: string): Promise<E
 // --- Insight ML ---
 export async function analyzeInsights(): Promise<number> {
   return invoke("analyze_insights");
+}
+
+export async function analyzeInsightsAi(): Promise<number> {
+  return invoke("analyze_insights_ai");
 }
 
 // --- STT ---
