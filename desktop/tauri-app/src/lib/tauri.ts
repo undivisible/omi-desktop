@@ -266,6 +266,22 @@ export async function disableNotchMode(): Promise<void> {
   await invoke("disable_notch_mode");
 }
 
+export async function showMeetingOverlay(): Promise<void> {
+  await invoke("show_meeting_overlay");
+}
+
+export async function hideMeetingOverlay(): Promise<void> {
+  await invoke("hide_meeting_overlay");
+}
+
+export async function toggleMeetingOverlayClickThrough(clickThrough: boolean): Promise<void> {
+  await invoke("toggle_meeting_overlay_click_through", { clickThrough });
+}
+
+export async function moveMeetingOverlay(dx: number, dy: number): Promise<void> {
+  await invoke("move_meeting_overlay", { dx, dy });
+}
+
 export async function getPermissionStatus(fallback?: PermissionStatus): Promise<PermissionStatus> {
   if (isMobileUserAgent()) {
     const microphone = await microphonePermissionGranted();
@@ -954,6 +970,7 @@ export type Task = {
   tags: string[];
   created_at: string;
   updated_at: string;
+  source?: string;
 };
 
 export async function listTasks(filter?: "incomplete" | "complete"): Promise<Task[]> {

@@ -69,6 +69,10 @@
   let meetingAction = $state("");
   let meetingRecords = $state<MeetingRecord[]>([]);
   let meetingTranscript = $state<MeetingTranscript>(emptyMeetingTranscript());
+  let meetingPhase = $state<"idle" | "researching" | "live" | "wrapping-up">("idle");
+  let meetingStartedAt = $state<number | null>(null);
+  let meetingElapsed = $state(0);
+  let wrapUpTimer: ReturnType<typeof setTimeout> | null = null;
   let playbackOpen = $state(false);
   let playbackIndex = $state(0);
   let playbackFrame = $state<string | null>(null);
@@ -97,12 +101,29 @@
     let unlistenStopped: (() => void) | undefined;
     let unlistenTranscript: (() => void) | undefined;
     void listen<MeetingInsight>("meeting-insight", (event) => { meetingPrompt = event.payload.text; meetingInsights = [event.payload, ...meetingInsights].slice(0, 3); }).then((stop) => { unlistenPrompt = stop; });
-    void listen("meeting-stopped", () => { meetingActive = false; meetingPrompt = ""; meetingTranscript = emptyMeetingTranscript(); }).then((stop) => { unlistenStopped = stop; });
+    void listen("meeting-stopped", () => { meetingActive = false; meetingPrompt = ""; meetingTranscript = emptyMeetingTranscript(); if (meetingPhase === "live") beginWrapUp(); }).then((stop) => { unlistenStopped = stop; });
     void listen<TranscriptChunk>("stt-transcript", (event) => {
       if (meetingActive) meetingTranscript = applyMeetingTranscript(meetingTranscript, event.payload);
     }).then((stop) => { unlistenTranscript = stop; });
     void load().catch(() => { sessions = []; }).finally(() => { loading = false; });
     return () => { unlistenPrompt?.(); unlistenStopped?.(); unlistenTranscript?.(); stopPlayback(); };
+  });
+
+  function beginWrapUp() {
+    meetingPhase = "wrapping-up";
+    meetingStartedAt = null;
+    meetingElapsed = 0;
+    if (wrapUpTimer) clearTimeout(wrapUpTimer);
+    wrapUpTimer = setTimeout(() => { meetingPhase = "idle"; wrapUpTimer = null; }, 3000);
+  }
+
+  $effect(() => {
+    if (meetingPhase !== "live") return;
+    const started = meetingStartedAt ?? Date.now();
+    const timer = setInterval(() => {
+      meetingElapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
   });
 
   async function toggleMeeting() {
@@ -111,6 +132,7 @@
       meetingActive = false;
       meetingPrompt = "";
       meetingTranscript = emptyMeetingTranscript();
+      beginWrapUp();
       await load();
       return;
     }
@@ -122,6 +144,9 @@
     try {
       await meetingStart(apiKey, meetingTitle.trim(), app.settings.systemAudioCaptureMode, app.settings.vadGate);
       meetingActive = true;
+      meetingPhase = "live";
+      meetingStartedAt = Date.now();
+      meetingElapsed = 0;
       meetingInsights = [];
       meetingTranscript = emptyMeetingTranscript();
       showToast("Meeting mode started");
@@ -133,7 +158,12 @@
 
   async function refreshBrief() {
     const title = meetingTitle.trim();
-    brief = title ? await meetingBrief(title) : null;
+    meetingPhase = "researching";
+    try {
+      brief = title ? await meetingBrief(title) : null;
+    } finally {
+      meetingPhase = meetingActive ? "live" : "idle";
+    }
   }
 
   async function addMeetingRecord(kind: "note" | "decision", text = meetingNote) {
@@ -321,7 +351,29 @@
     </button>
   </div>
   <section class="meeting-chat">
+    <div class="meeting-lifecycle" data-phase={meetingPhase}>
+      {#if meetingPhase === "live"}
+        <MaterialIcon name="fiber_manual_record" size={12} class="lc-icon live" />
+        <span class="lc-label">Live</span>
+        <span class="lc-timer">{formatDuration(meetingElapsed)}</span>
+      {:else if meetingPhase === "researching"}
+        <MaterialIcon name="fiber_manual_record" size={12} class="lc-icon researching" />
+        <span class="lc-label">Researching</span>
+      {:else if meetingPhase === "wrapping-up"}
+        <MaterialIcon name="fiber_manual_record" size={12} class="lc-icon wrapping" />
+        <span class="lc-label">Wrapping up…</span>
+      {:else}
+        <MaterialIcon name="fiber_manual_record" size={12} class="lc-icon idle" />
+        <span class="lc-label">Ready</span>
+      {/if}
+    </div>
     <div class="meeting-thread">
+      {#if meetingPhase === "wrapping-up"}
+        <div class="bubble omi">
+          <div class="who">Saved</div>
+          <div class="text">Meeting saved. Notes, decisions, and actions are in your history.</div>
+        </div>
+      {/if}
       {#if brief || meetingActive || meetingPrompt}
         {#if meetingTitle.trim()}
           <div class="bubble you">
@@ -520,6 +572,15 @@
   .rewind-header div { display:grid; gap:3px; font-size:13px; color:var(--text); }
   .rewind-header span { color:var(--text-muted); font-size:12px; }
   .meeting-chat { display:grid; gap:10px; }
+  .meeting-lifecycle { display:flex; align-items:center; gap:6px; height:28px; padding:0 12px; border-radius:999px; background:#3b2a32; color:#ffd7e3; font-size:11px; width:fit-content; }
+  :global(.lc-icon) { display:inline-flex; flex:0 0 auto; }
+  :global(.lc-icon.idle) { color:#8a8a8a; }
+  :global(.lc-icon.researching) { color:#7db4ff; animation:lc-pulse 1.2s ease-in-out infinite alternate; }
+  :global(.lc-icon.live) { color:#ff5a5a; animation:lc-pulse 1s ease-in-out infinite alternate; }
+  :global(.lc-icon.wrapping) { color:#f5a623; }
+  .lc-label { font-weight:600; letter-spacing:.02em; }
+  .lc-timer { margin-left:2px; color:#efb7c8; font-variant-numeric:tabular-nums; }
+  @keyframes lc-pulse { from { opacity:.45; transform:scale(.8); } to { opacity:1; transform:scale(1); } }
   .meeting-thread { display:flex; min-height:140px; max-height:220px; flex-direction:column; gap:8px; overflow:auto; }
   .meeting-empty { margin:auto; max-width:420px; text-align:center; color:var(--text-muted); }
   .meeting-empty strong { display:block; margin-bottom:4px; color:var(--text); font-size:14px; }

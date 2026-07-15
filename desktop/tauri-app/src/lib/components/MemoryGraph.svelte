@@ -6,11 +6,13 @@
     nodes,
     edges,
     compact = false,
+    bare = false,
     path = "",
   }: {
     nodes: MemoryNode[];
     edges: MemoryEdge[];
     compact?: boolean;
+    bare?: boolean;
     path?: string;
   } = $props();
 
@@ -327,17 +329,21 @@
 </script>
 
 <div class={`flex min-h-0 flex-col ${compact ? "max-h-full" : "h-full"}`}>
-  <div class="mb-1.5 flex shrink-0 items-baseline justify-between">
-    <h3 class="m-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-soft)]">Memory graph</h3>
-    <span class="text-[11px] text-[var(--text-muted)]">{renderedNodes.length}{nodes.length > renderedNodes.length ? ` of ${nodes.length}` : ""} nodes · {renderedEdges.length} edges</span>
-  </div>
-  {#if path && !compact}
-    <div class="mb-1.5 shrink-0 overflow-hidden text-ellipsis whitespace-nowrap font-[var(--mono)] text-[10px] text-[var(--text-muted)]" title={path}>{path}</div>
+  {#if !bare}
+    <div class="mb-1.5 flex shrink-0 items-baseline justify-between">
+      <h3 class="m-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-soft)]">Memory graph</h3>
+      <span class="text-[11px] text-[var(--text-muted)]">{renderedNodes.length}{nodes.length > renderedNodes.length ? ` of ${nodes.length}` : ""} nodes · {renderedEdges.length} edges</span>
+    </div>
+    {#if path && !compact}
+      <div class="mb-1.5 shrink-0 overflow-hidden text-ellipsis whitespace-nowrap font-[var(--mono)] text-[10px] text-[var(--text-muted)]" title={path}>{path}</div>
+    {/if}
   {/if}
   {#if !hasMeaningfulMemoryGraph(nodes)}
-    <div class="rounded-[var(--radius)] border border-dashed border-[var(--border-subtle)] p-6 text-center text-[13px] text-[var(--text-muted)]">Your graph will appear after Omi has saved memories from chats, scans, or imports.</div>
+    {#if !bare}
+      <div class="rounded-[var(--radius)] border border-dashed border-[var(--border-subtle)] p-6 text-center text-[13px] text-[var(--text-muted)]">Your graph will appear after Omi has saved memories from chats, scans, or imports.</div>
+    {/if}
   {:else}
-    <div class="relative min-h-[180px] flex-1 overflow-hidden rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--bg)]">
+    <div class={`relative min-h-[180px] flex-1 overflow-hidden ${bare ? "" : "rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--bg)]"}`}>
       <canvas
         bind:this={canvas}
         aria-label="Force-directed memory graph"

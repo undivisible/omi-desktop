@@ -7,6 +7,7 @@
   import Onboarding from "$lib/components/Onboarding.svelte";
   import Workspace from "$lib/components/Workspace.svelte";
   import Notch from "$lib/components/Notch.svelte";
+  import MeetingOverlay from "$lib/components/MeetingOverlay.svelte";
   import TrafficLights from "$lib/components/TrafficLights.svelte";
   import { listeningResumeKey } from "$lib/listening-resume";
   import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
@@ -14,7 +15,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { TooltipProvider } from "kumo-svelte";
 
-  let mode = $state<"main" | "notch">("main");
+  let mode = $state<"main" | "notch" | "meeting-overlay">("main");
   let ready = $state(false);
   let togglingRecordShortcut = $state(false);
 
@@ -42,7 +43,7 @@
       try {
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         windowLabel = getCurrentWindow().label;
-        mode = windowLabel === "notch" ? "notch" : "main";
+        mode = windowLabel === "notch" ? "notch" : windowLabel === "meeting-overlay" ? "meeting-overlay" : "main";
         if (mode === "notch") document.documentElement.classList.add("notch-window");
       } catch {
         mode = "main";
@@ -124,6 +125,8 @@
     </div>
   {:else if mode === "notch"}
     <Notch />
+  {:else if mode === "meeting-overlay"}
+    <MeetingOverlay />
   {:else}
     <div class="shell">
       {#if !app.mobile}<TrafficLights />{/if}
@@ -161,7 +164,9 @@
   }
 
   :global(html.notch-window),
-  :global(html.notch-window body) {
+  :global(html.notch-window body),
+  :global(html.meeting-overlay-window),
+  :global(html.meeting-overlay-window body) {
     background: transparent;
   }
 

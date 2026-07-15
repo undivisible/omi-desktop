@@ -11,6 +11,7 @@
   let query = $state("");
   let searching = $state(false);
   let messages = $state<MemoryMessage[]>([]);
+  let hasSearched = $state(false);
 
   const recent = $derived(
     app.nodes
@@ -43,6 +44,7 @@
   async function runSearch(force = false) {
     const text = query.trim();
     if (!text && !force) return;
+    hasSearched = true;
     if (!text) {
       messages = [{
         id: `a-${Date.now()}`,
@@ -68,8 +70,8 @@
           id: `a-${Date.now()}`,
           role: "assistant",
           text: results.length
-            ? `Found ${results.length} memory match${results.length === 1 ? "" : "es"} for “${text}”.`
-            : `No local matches for “${text}”. Try a person, project, company, or note fragment.`,
+            ? `Found ${results.length} memory match${results.length === 1 ? "" : "es"} for "${text}".`
+            : `No local matches for "${text}". Try a person, project, company, or note fragment.`,
           results,
         },
       ];
@@ -87,24 +89,13 @@
       searching = false;
     }
   }
-
-  $effect(() => {
-    if (!messages.length && recent.length) {
-      messages = [{
-        id: "seed",
-        role: "assistant",
-        text: "Search memories, people, companies…",
-        results: recent,
-      }];
-    }
-  });
 </script>
 
 <div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col">
   <div class="min-h-0 flex-1 overflow-auto px-1 pb-4 pt-2">
-    {#if !messages.length}
+    {#if !hasSearched}
       <div class="h-full w-full">
-        <MemoryGraph nodes={app.nodes} edges={app.edges} />
+        <MemoryGraph nodes={app.nodes} edges={app.edges} bare />
       </div>
     {:else}
       <div class="flex flex-col gap-3">

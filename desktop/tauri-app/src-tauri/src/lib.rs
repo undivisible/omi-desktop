@@ -18,6 +18,7 @@ mod listening;
 mod live_notes;
 mod meeting;
 mod meeting_detector;
+mod meeting_overlay;
 mod memory;
 mod notch;
 mod oauth;
@@ -47,6 +48,10 @@ use ble::{
     ble_read_storage_list, ble_setup_wifi_sync, ble_start_scan, ble_start_storage_stream,
     ble_start_wifi_status_stream, ble_start_wifi_sync, ble_stop_scan, ble_stop_storage_stream,
     ble_stop_wifi_status_stream, ble_stop_wifi_sync, ble_write_storage_command,
+};
+use meeting_overlay::{
+    hide_meeting_overlay, move_meeting_overlay, show_meeting_overlay,
+    toggle_meeting_overlay_click_through,
 };
 use notch::*;
 use rewind_capture::{capture_rewind_frame, RewindCaptureResult};
@@ -3250,6 +3255,10 @@ pub fn run() {
             disable_notch_mode,
             set_notch_expanded,
             set_notch_composing,
+            show_meeting_overlay,
+            hide_meeting_overlay,
+            toggle_meeting_overlay_click_through,
+            move_meeting_overlay,
             get_permission_status,
             open_permission_pane,
             verify_api_key,
