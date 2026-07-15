@@ -9,7 +9,7 @@ use objc2_app_kit::{
     NSWindowLevel, NSWindowStyleMask,
 };
 #[cfg(target_os = "macos")]
-use objc2_foundation::{NSPoint, NSSize};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
 #[cfg(target_os = "macos")]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -66,6 +66,38 @@ fn position_notch_top_center(notch_window: &tauri::WebviewWindow, logical_w: f64
         let _ = notch_window.set_position(tauri::PhysicalPosition::new(0, 0));
     }
     let _ = raise_notch_above_menu_bar(notch_window);
+}
+
+#[cfg(target_os = "macos")]
+fn panel_frame(screen_frame: NSRect, width: f64, height: f64) -> NSRect {
+    NSRect::new(
+        NSPoint::new(
+            screen_frame.origin.x + (screen_frame.size.width - width) / 2.0,
+            screen_frame.origin.y + screen_frame.size.height - height,
+        ),
+        NSSize::new(width, height),
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn resize_notch_panel(
+    notch_window: &tauri::WebviewWindow,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let raw_panel = NOTCH_PANEL.get().copied().ok_or("no notch panel")?;
+    notch_window
+        .run_on_main_thread(move || {
+            let Some(mtm) = MainThreadMarker::new() else {
+                return;
+            };
+            let panel = unsafe { &*(raw_panel as *mut NSPanel) };
+            if let Some(screen) = panel.screen().or_else(|| NSScreen::mainScreen(mtm)) {
+                panel.setFrame_display(panel_frame(screen.frame(), width, height), true);
+            }
+            panel.orderFrontRegardless();
+        })
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(target_os = "macos")]
@@ -210,19 +242,14 @@ pub fn set_notch_expanded(app: tauri::AppHandle, expanded: bool) -> Result<(), S
     } else {
         (185.0, 32.0)
     };
-    if let Some(raw_panel) = NOTCH_PANEL.get().copied() {
-        notch
-            .run_on_main_thread(move || {
-                let panel = unsafe { &*(raw_panel as *mut NSPanel) };
-                panel.setContentSize(NSSize::new(w, h));
-            })
-            .map_err(|error| error.to_string())?;
+    if NOTCH_PANEL.get().is_some() {
+        resize_notch_panel(&notch, w, h)?;
     } else {
         notch
             .set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)))
             .map_err(|e| e.to_string())?;
+        position_notch_top_center(&notch, w, h);
     }
-    position_notch_top_center(&notch, w, h);
     Ok(())
 }
 
@@ -235,19 +262,14 @@ pub fn set_notch_composing(app: tauri::AppHandle, composing: bool) -> Result<(),
     } else {
         open_notch_logical()
     };
-    if let Some(raw_panel) = NOTCH_PANEL.get().copied() {
-        notch
-            .run_on_main_thread(move || {
-                let panel = unsafe { &*(raw_panel as *mut NSPanel) };
-                panel.setContentSize(NSSize::new(w, h));
-            })
-            .map_err(|error| error.to_string())?;
+    if NOTCH_PANEL.get().is_some() {
+        resize_notch_panel(&notch, w, h)?;
     } else {
         notch
             .set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)))
             .map_err(|e| e.to_string())?;
+        position_notch_top_center(&notch, w, h);
     }
-    position_notch_top_center(&notch, w, h);
     Ok(())
 }
 
@@ -324,6 +346,21 @@ mod tests {
     #[test]
     fn sizes_the_collapsed_window_for_the_hardware_notch() {
         assert_eq!(super::closed_notch_logical(), (185.0, 32.0));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn resizes_the_native_panel_frame_when_collapsing() {
+        let frame = super::panel_frame(
+            objc2_foundation::NSRect::new(
+                objc2_foundation::NSPoint::new(0.0, 0.0),
+                objc2_foundation::NSSize::new(1512.0, 982.0),
+            ),
+            185.0,
+            32.0,
+        );
+        assert_eq!(frame.origin, objc2_foundation::NSPoint::new(663.5, 950.0));
+        assert_eq!(frame.size, objc2_foundation::NSSize::new(185.0, 32.0));
     }
 
     #[cfg(target_os = "macos")]

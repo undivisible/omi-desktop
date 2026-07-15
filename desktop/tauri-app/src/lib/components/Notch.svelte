@@ -31,7 +31,6 @@
   let composing = $state(false);
   let draft = $state("");
   let hoverTimer: number | undefined;
-  let openDelay: number | undefined;
   let recording = $state(false);
   let morningBriefing = $state<ProactiveBriefing | null>(null);
   let floatingMessages = $state<{ sender: string; text: string; timestamp: string }[]>([]);
@@ -91,15 +90,12 @@
 
   function onEnter() {
     if (hoverTimer) clearTimeout(hoverTimer);
-    if (openDelay) clearTimeout(openDelay);
-    openDelay = window.setTimeout(() => {
-      expanded = true;
-      void setNotchExpanded(true);
-    }, 300);
+    if (expanded) return;
+    expanded = true;
+    void setNotchExpanded(true);
   }
 
   function onLeave() {
-    if (openDelay) clearTimeout(openDelay);
     hoverTimer = window.setTimeout(() => {
       stopComposing();
       expanded = false;
@@ -204,8 +200,8 @@
   class="shell"
   class:expanded
   role="presentation"
-  onmouseenter={onEnter}
-  onmouseleave={onLeave}
+  onpointerenter={onEnter}
+  onpointerleave={onLeave}
 >
   <div class="notch-body">
     {#if !expanded}
