@@ -75,11 +75,12 @@ Upstream's agent control plane spec (June 2026) defines a multi-adapter architec
 | Dimension | Upstream omi | This fork |
 |---|---|---|
 | Meeting detection | No native meeting detection; relies on manual recording or wearable capture | `meeting_detector.rs` detects Zoom, Teams, Meet, Webex, GoTo via mic-owner check + window-title scan with 8s off-grace |
-| Live overlay | Not available | `meeting_overlay.rs`: macOS stealth `NSPanel`, always-on-top, click-through, content protection, Dock hiding, all-Spaces |
+| Live overlay | Not available | `meeting_overlay.rs`: macOS stealth `NSPanel`, invisible/minimal/full styles, opacity control, position presets, always-on-top, click-through, content protection, Dock hiding, all-Spaces |
 | Meeting profiles | Not available | Six profiles (interview, sales, meeting, presentation, negotiation, exam) with tailored system prompts |
 | Screen capture | Omi Glass camera captures photos for cloud processing | `screen_capture.rs`: native display/window capture, vision model analysis, periodic capture loop (default 10s) |
-| Audio capture | Wearable streams audio to cloud Deepgram | `audio_capture.rs`: CoreAudio system tap, 16kHz PCM, Whisper transcription, batched loop feeding live insights |
+| Audio capture | Wearable streams audio to cloud Deepgram | `audio_capture.rs`: CoreAudio system tap, 16kHz PCM, configurable provider (Deepgram streaming default, OpenAI Whisper, opt-in local Whisper), batched loop feeding live insights |
 | Live suggestions | Post-hoc: cloud LLM processes completed conversations | Real-time: heuristic + on-device inference classifies utterances as decision/action/response and emits `meeting-insight` events |
+| Live Q&A | Not available | In-overlay streaming chat using the configured chat provider and the current meeting transcript as context |
 | Emergency erase | Not applicable (cloud storage) | `emergency_erase`: hides overlay, clears transcript/audio, optionally quits |
 
 ## 4. Proactive assistants

@@ -9,6 +9,7 @@
   import SettingsConnect from "./settings/SettingsConnect.svelte";
   import SettingsRewind from "./settings/SettingsRewind.svelte";
   import SettingsTranscription from "./settings/SettingsTranscription.svelte";
+  import SettingsOverlay from "./settings/SettingsOverlay.svelte";
   import SettingsNotifications from "./settings/SettingsNotifications.svelte";
   import SettingsPrivacy from "./settings/SettingsPrivacy.svelte";
   import SettingsFloatingBar from "./settings/SettingsFloatingBar.svelte";
@@ -33,6 +34,7 @@
     ["devices", "Devices", "bluetooth"],
     ["rewind", "Rewind", "history"],
     ["transcription", "Transcription", "mic"],
+    ["overlay", "Overlay", "picture_in_picture"],
     ["notifications", "Notifications", "notifications"],
     ["privacy", "Privacy", "shield"],
     ["floatingBar", "Floating Bar", "picture_in_picture_alt"],
@@ -73,6 +75,7 @@
               {:else if id === "devices"}<OnboardingStepDevice />
               {:else if id === "rewind"}<SettingsRewind />
               {:else if id === "transcription"}<SettingsTranscription />
+              {:else if id === "overlay"}<SettingsOverlay />
               {:else if id === "notifications"}<SettingsNotifications />
               {:else if id === "privacy"}<SettingsPrivacy />
               {:else if id === "floatingBar"}<SettingsFloatingBar />
@@ -109,6 +112,7 @@
           {:else if app.settingsSection === "devices"}<OnboardingStepDevice />
           {:else if app.settingsSection === "rewind"}<SettingsRewind />
           {:else if app.settingsSection === "transcription"}<SettingsTranscription />
+          {:else if app.settingsSection === "overlay"}<SettingsOverlay />
           {:else if app.settingsSection === "notifications"}<SettingsNotifications />
           {:else if app.settingsSection === "privacy"}<SettingsPrivacy />
           {:else if app.settingsSection === "floatingBar"}<SettingsFloatingBar />

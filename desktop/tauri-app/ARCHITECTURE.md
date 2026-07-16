@@ -119,7 +119,7 @@ flowchart LR
 |---|---|
 | `meeting_detector.rs` | Detects active meeting apps (Zoom, Teams, Meet, Webex, GoTo) via mic-owner check and window-title scan; 8s off-grace `MeetingGate` |
 | `meeting_profiles.rs` | Six meeting profiles (interview, sales, meeting, presentation, negotiation, exam) with tailored system prompts; process-global current profile |
-| `meeting_overlay.rs` | macOS stealth `NSPanel` overlay: always-on-top, click-through, content protection (`NSWindowSharingType::None`), Dock hiding, all-Spaces, emergency erase |
+| `meeting_overlay.rs` | macOS stealth `NSPanel` overlay: always-on-top, click-through, content protection (`NSWindowSharingType::None`), Dock hiding, all-Spaces, emergency erase, position presets, invisible/minimal/full style modes |
 | `screen_capture.rs` | Display/window capture via `rs_peekaboo` + `screencapture` CLI; base64 JPEG; vision analysis (Gemini → OpenAI → Ollama); periodic capture loop |
 | `audio_capture.rs` | System audio tap via `corti_coreaudio` (macOS); 16 kHz mono PCM resampling; configurable transcription provider (Deepgram WebSocket streaming by default, OpenAI Whisper, or opt-in local Whisper through CoreML/ANE via `whispercpp`); feeds `meeting::next_insight_with_local_inference` |
 | `meeting.rs` | Meeting session state, heuristic + local-inference insight classification (decision/action/response), rate limiting, inference permit |

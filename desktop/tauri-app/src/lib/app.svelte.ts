@@ -40,6 +40,7 @@ export type SettingsSection =
   | "connect"
   | "providers"
   | "profile"
+  | "overlay"
   | "shortcuts"
   | "floatingBar"
   | "aiChat"

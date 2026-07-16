@@ -110,6 +110,9 @@ export type Settings = {
   endpoint: string;
   notchMode: boolean;
   notchEnabled: boolean;
+  overlayStyle?: "full" | "minimal" | "invisible";
+  overlayOpacity?: number;
+  overlayPosition?: "top-right" | "top-left" | "bottom-right" | "bottom-left";
   oauth: Record<string, OAuthStatus>;
   permissions: PermissionStatus;
   scan?: ScanSnapshot | null;
@@ -178,6 +181,9 @@ export const defaultSettings = (): Settings => ({
   endpoint: "",
   notchMode: false,
   notchEnabled: true,
+  overlayStyle: "full",
+  overlayOpacity: 0.92,
+  overlayPosition: "top-right",
   providerKeys: {},
   excludedApps: [],
   transcriptionLanguage: "English",
@@ -324,6 +330,12 @@ export async function toggleMeetingOverlayClickThrough(clickThrough: boolean): P
 
 export async function moveMeetingOverlay(dx: number, dy: number): Promise<void> {
   await invoke("move_meeting_overlay", { dx, dy });
+}
+
+export async function moveMeetingOverlayToPreset(
+  preset: "top-right" | "top-left" | "bottom-right" | "bottom-left",
+): Promise<void> {
+  await invoke("move_meeting_overlay_to_preset", { preset });
 }
 
 export async function emergencyErase(quit = false): Promise<void> {

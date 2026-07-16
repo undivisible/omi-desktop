@@ -60,8 +60,8 @@ use ble::{
     ble_stop_wifi_status_stream, ble_stop_wifi_sync, ble_write_storage_command,
 };
 use meeting_overlay::{
-    emergency_erase, hide_meeting_overlay, move_meeting_overlay, show_meeting_overlay,
-    toggle_meeting_overlay_click_through,
+    emergency_erase, hide_meeting_overlay, move_meeting_overlay, move_meeting_overlay_to_preset,
+    show_meeting_overlay, toggle_meeting_overlay_click_through,
 };
 use notch::*;
 use rewind_capture::{capture_rewind_frame, RewindCaptureResult};
@@ -3952,6 +3952,7 @@ pub fn run() {
             hide_meeting_overlay,
             toggle_meeting_overlay_click_through,
             move_meeting_overlay,
+            move_meeting_overlay_to_preset,
             emergency_erase,
             get_meeting_profile,
             set_meeting_profile,

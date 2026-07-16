@@ -144,6 +144,39 @@ pub fn move_meeting_overlay(app: tauri::AppHandle, dx: i32, dy: i32) -> Result<(
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
+pub fn move_meeting_overlay_to_preset(app: tauri::AppHandle, preset: String) -> Result<(), String> {
+    let overlay = app
+        .get_webview_window("meeting-overlay")
+        .ok_or("no meeting-overlay window")?;
+    let Some(monitor) = overlay.current_monitor().ok().flatten() else {
+        return Err("no monitor available".into());
+    };
+    let monitor_pos = monitor.position();
+    let monitor_size = monitor.size();
+    let win_size = overlay
+        .outer_size()
+        .ok()
+        .unwrap_or(tauri::PhysicalSize::new(360, 480));
+    let scale = monitor.scale_factor();
+    let margin = (20.0 * scale) as i32;
+    let top_y = monitor_pos.y + (80.0 * scale) as i32;
+    let bottom_y = monitor_pos.y + monitor_size.height as i32 - win_size.height as i32 - margin;
+    let right_x = monitor_pos.x + monitor_size.width as i32 - win_size.width as i32 - margin;
+    let left_x = monitor_pos.x + margin;
+    let (x, y) = match preset.as_str() {
+        "top-left" => (left_x, top_y),
+        "bottom-right" => (right_x, bottom_y),
+        "bottom-left" => (left_x, bottom_y),
+        _ => (right_x, top_y),
+    };
+    overlay
+        .set_position(tauri::PhysicalPosition::new(x, y))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
 pub fn emergency_erase(app: tauri::AppHandle, quit: Option<bool>) -> Result<(), String> {
     // Hide the overlay first so sensitive content leaves the screen instantly.
     if let Some(overlay) = app.get_webview_window("meeting-overlay") {
@@ -185,6 +218,12 @@ pub fn toggle_meeting_overlay_click_through(_: tauri::AppHandle, _: bool) -> Res
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub fn move_meeting_overlay(_: tauri::AppHandle, _: i32, _: i32) -> Result<(), String> {
+    Err("Meeting overlay is only available on macOS.".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn move_meeting_overlay_to_preset(_: tauri::AppHandle, _: String) -> Result<(), String> {
     Err("Meeting overlay is only available on macOS.".into())
 }
 
