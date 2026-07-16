@@ -22,6 +22,22 @@ This fork ships Omi Desktop through `desktop/tauri-app`: Svelte 5 renders the UI
 - Retain the generated mobile targets in `desktop/tauri-app/src-tauri/gen/apple` and `desktop/tauri-app/src-tauri/gen/android`; they share the Svelte and Rust application layers.
 - Do not revive the removed Flutter, Swift desktop, Python backend, Windows, or legacy mobile stacks.
 
+## rx4 (rotary) integration
+
+- The fork embeds the `rx4` crate (published as `rx4` on crates.io, local path `../../rotary`) as its agent engine. `rotary_engine.rs` wraps rx4's `Agent`.
+- New agent capabilities (tools, scopes, session persistence, computer-use) land in the rotary crate first, then are exposed through `RotaryEngine` and the Tauri command layer.
+- The `skill_review` and `skill_curator` proactive assistants depend on rx4's `BackgroundReviewer` and `SkillCurator`. Changes to those rx4 modules require updating `assistants.rs`.
+- Skills persist in `~/.agents/skills/` as JSON and `SKILL.md` files. Do not change the skill directory or format without coordinating with the rotary crate.
+- The `engine` setting (`"direct"` default, `"rotary"` optional) controls whether chat routes through `backend_bridge` or `RotaryEngine`.
+
+## Meeting AI
+
+- Meeting AI is macOS-only for the overlay and audio capture; screen capture works on macOS via `rs_peekaboo` and `screencapture`. Other platforms fail clearly.
+- `meeting_overlay.rs` applies stealth (`NSWindowSharingType::None`, `NSApplicationActivationPolicy::Accessory`). Do not remove content protection or Dock hiding — they prevent the overlay from appearing in screen shares and recordings.
+- `emergency_erase` must hide the overlay and clear buffered transcript/audio before any other cleanup. It is the safety exit for sensitive content.
+- Meeting profiles (`meeting_profiles.rs`) are ported from cheating-daddy's prompt templates. Profile prompts are the product surface for live suggestions; changes to prompts should be tested against the profile test suite.
+- Screen vision uses provider precedence: Gemini → OpenAI → Ollama. Audio transcription uses OpenAI Whisper. Both read keys from the keychain.
+
 ## Quality
 
 - A behavior change needs a focused regression or behavior test.

@@ -57,6 +57,140 @@ On-device inference is unified in `local_inference`:
 
 The fork does not include an Omi-managed gateway, billing, provider metering, or unattended external tool execution.
 
+## Rotary (rx4) integration
+
+The fork embeds the [rx4](https://crates.io/crates/rx4) (rotary) agent framework as its agentic engine. `rotary_engine.rs` wraps rx4's `Agent` and exposes prompt, streaming, session persistence, graph memory extraction, insight generation, and skill creation to the Tauri command layer. When the `engine` setting is `"rotary"`, `chat_completion` routes through `RotaryEngine` instead of the direct `backend_bridge` path.
+
+```mermaid
+flowchart TD
+  Chat["chat_completion command"] --> Engine{"engine setting"}
+  Engine -->|"direct (default)"| Backend["backend_bridge → rs_ai"]
+  Engine -->|"rotary"| Rotary["RotaryEngine"]
+  Rotary --> Agent["rx4 Agent loop"]
+  Agent --> Tools["ToolRegistry + builtin tools"]
+  Agent --> CU["cu_* computer-use tools (opt-in)"]
+  Agent --> Provider["rx4 Provider (OpenAI/Anthropic/Ollama)"]
+  Agent --> Graph["GraphMemory (opt-in)"]
+  Agent --> Skills["SkillEngine"]
+  Skills --> SkillDir["~/.agents/skills/*.json + SKILL.md"]
+  Agent -->|"stream events"| Events["chat-stream Tauri events"]
+```
+
+### Skill engine
+
+rx4's `SkillEngine` distills reusable skills from conversations. Each skill carries a Bayesian-ish confidence score (`(successes + 1) / (total + 2)`), trigger patterns, tags, and step-by-step instructions. Skills persist as JSON in `~/.agents/skills/` and can also be authored as `SKILL.md` files with YAML frontmatter. The engine supports keyword search, confidence updates, merging, pinning, and pruning.
+
+### Rotary skill lifecycle
+
+```mermaid
+flowchart LR
+  Conv["Conversation"] --> Review["Background review (every 2h)"]
+  Review -->|"user correction / technique / gap"| Create["Skill creation or update"]
+  Create --> Engine["SkillEngine (~/.agents/skills)"]
+  Engine --> Curator["Skill curator (every 6h)"]
+  Curator -->|"stale > 30d"| Stale["Mark Stale"]
+  Curator -->|"archive > 90d"| Archive["Archive"]
+  Curator -->|"overlap"| Consolidate["Consolidate into umbrella"]
+  Stale --> Engine
+  Archive --> Engine
+  Consolidate --> Engine
+```
+
+### Background review
+
+`BackgroundReviewer` analyzes recent chat history for learning signals: user corrections (style, workflow, approach), non-trivial techniques (3+ tool-call sequences), skill gaps (no existing skill matched the intent), and outdated skills. It prefers updating existing skills over creating new ones. Guardrails skip environment-dependent failures, session-specific errors, and one-off narratives.
+
+### Skill curator
+
+`SkillCurator` audits skill lifecycle states (`Active → Stale → Archived`). Pinned skills bypass all auto-transitions; archived skills are never auto-deleted. The curator marks skills stale after 30 days of inactivity, archives after 90, flags empty descriptions, and can consolidate skills with overlapping trigger patterns (off by default). The curator is inactivity-triggered — the host decides when to call `audit`.
+
+### Dream scheduler
+
+`DreamScheduler` runs `DreamConsolidator` cycles against the graph memory, pruning low-confidence edges and consolidating the knowledge graph. The fork wires this into the `dream` proactive assistant (every 4h). The scheduler tracks run count and last-run timestamp; the host owns the scheduling policy.
+
+### Embeddings
+
+rx4 provides its own embedding module for semantic skill matching: Gemini `text-embedding-004` (free tier) or local Ollama `nomic-embed-text`, both at 768 dimensions. This is separate from the fork's workspace file embeddings (`embeddings.rs`), which use Gemini/OpenAI-compatible cloud embeddings or local FastEmbed with a profile-aware SQLite index.
+
+## Meeting AI
+
+The fork ships a native meeting assistant with live on-screen suggestions, screen capture vision, and system audio transcription. Meeting detection, overlay, profiles, screen capture, and audio capture are each isolated in their own Rust modules.
+
+```mermaid
+flowchart LR
+  subgraph Detection
+    Detector["meeting_detector.rs"] -->|"mic owner + window title"| Active["meeting::is_active"]
+  end
+  subgraph Overlay
+    Profiles["meeting_profiles.rs"] -->|"system prompt"| Overlay["meeting_overlay.rs"]
+    Overlay -->|"stealth NSPanel"| Screen["meeting-overlay window"]
+  end
+  subgraph ScreenVision
+    Capture["screen_capture.rs"] -->|"base64 JPEG"| Vision["vision model"]
+    Vision -->|"insights"| Suggestions["meeting-overlay-suggestion events"]
+  end
+  subgraph AudioInsight
+    Audio["audio_capture.rs"] -->|"16kHz PCM"| Whisper["Whisper API"]
+    Whisper -->|"transcript"| MeetingInsight["meeting::next_insight"]
+    MeetingInsight -->|"local_inference or heuristic"| Insights["meeting-insight events"]
+  end
+  Active --> Overlay
+  Active --> ScreenVision
+  Active --> AudioInsight
+```
+
+### Meeting profiles
+
+`meeting_profiles.rs` defines six profiles (interview, sales, meeting, presentation, negotiation, exam), each with a tailored system prompt that drives live on-screen suggestions. Profiles are selectable from the UI and stored as a process-global `MeetingProfile`.
+
+### Stealth overlay
+
+`meeting_overlay.rs` creates an always-on-top, click-through `NSPanel` positioned at the top-right of the screen. On macOS it applies content protection (`NSWindowSharingType::None` so the overlay is invisible to screen recording/sharing), hides the app from the Dock (`NSApplicationActivationPolicy::Accessory`), and joins all Spaces. `emergency_erase` hides the overlay, clears buffered transcript/audio, and optionally quits the app.
+
+### Screen capture
+
+`screen_capture.rs` captures the display via `rs_peekaboo`, downscales to ≤1920px, and returns a base64 JPEG. `analyze_frame` sends the frame to a vision-capable model with provider precedence: Gemini `gemini-2.0-flash` → OpenAI `gpt-4o` → local Ollama `llava`. A background tokio task captures every N seconds (default 10) while a meeting is active and the overlay is visible, emitting `meeting-overlay-suggestion` and `meeting-overlay-screen-analysis` events.
+
+### Audio capture
+
+`audio_capture.rs` taps system audio via `corti_coreaudio` (macOS), resamples to 16 kHz mono 16-bit PCM, and exposes the stream through an `AudioCapture` struct. `run_transcription_loop` drains the buffer in ~30s batches, sends WAV bytes to the OpenAI Whisper API, and feeds the transcript into the existing `meeting::next_insight_with_local_inference` pipeline so live insights continue to fire. The loop emits `meeting-audio-transcript` and `meeting-insight` events.
+
+## Proactive assistants
+
+The fork runs a background scheduler (`assistants.rs`) that dispatches due assistants every second. Each assistant has an enabled flag, a schedule interval, and a local executor. Run leases prevent concurrent execution of the same assistant.
+
+```mermaid
+flowchart TD
+  Scheduler["start_scheduler (1s tick)"] --> Dispatch["dispatch_due_assistants"]
+  Dispatch --> State{"schedule_state"}
+  State -->|"Due"| Claim["claim run lease"]
+  Claim --> Exec["execute_local_assistant"]
+  Exec --> Record["record_assistant_run"]
+  Record --> Release["release lease"]
+  State -->|"NotScheduled"| Skip["skip"]
+```
+
+| Assistant | Schedule | Executor |
+|---|---|---|
+| `focus` | every 1h | summarizes completed focus sessions and total time |
+| `morning_briefing` | daily after 08:00 local | `proactive_briefing` from local memory |
+| `dream` | every 4h (14400s) | `gbrain::run_nightly_cycle` graph consolidation |
+| `scan` | every 30m (1800s) | workspace scan + file content indexing |
+| `skill_review` | every 2h (7200s) | rx4 `BackgroundReviewer` on recent chat history |
+| `skill_curator` | every 6h (21600s) | rx4 `SkillCurator` audit + apply suggestions |
+| `task` / `memory` / `goal` / `insight` | on-demand | directive extraction + local inference |
+
+The `skill_review` assistant loads recent chat messages as `ConversationTurn`s, runs `BackgroundReviewer::review_conversation`, applies the review to the `SkillEngine`, saves, and emits `skills-updated`. The `skill_curator` assistant loads the skill engine, runs `SkillCurator::audit`, applies suggestions (archive/stale/consolidate), saves, and emits `skills-updated`.
+
+## Interop between multimodal AI and rotary agent
+
+The fork's AI surface has two complementary engines that share the same provider keychain and local memory:
+
+- **Direct path** (`backend_bridge` → `rs_ai`): role-preserving BYOK chat completion with streaming. Used for meeting overlay suggestions, proactive assistant extractions, and the default chat engine.
+- **Rotary path** (`RotaryEngine` → rx4 `Agent`): agent loop with tool execution, session persistence, graph memory extraction, insight generation, and skill creation. Used when `engine = "rotary"` is selected in Settings → AI Chat.
+
+Meeting AI uses the direct path for vision analysis (screen capture) and Whisper transcription (audio capture), then feeds results into the local `meeting` insight pipeline. The rotary path is available for chat threads that benefit from tool use and skill creation. Both paths persist conversation data to the same local gbrain/SQLite store, so skills extracted by the rotary agent are visible to the proactive assistant scheduler and vice versa.
+
 ## Local data and context
 
 ```mermaid
@@ -119,12 +253,16 @@ BLE uses `btleplug` on all desktop targets. Local inference and capture degrade 
 | Runtime | Tauri 2 + Svelte 5 + Rust | Multi-client + cloud services |
 | Memory | Local gbrain/SQLite authority | Cloud account authority |
 | Models | BYOK `rs_ai` + optional on-device | Managed cloud routing |
+| Agent engine | rx4 (rotary) embedded as `RotaryEngine` | LangGraph ReAct agent in Python backend |
+| Skills | rx4 skill engine with SKILL.md, background review, curator | No self-improving skill system |
+| Meeting AI | Native profiles, stealth overlay, screen+audio capture | Cloud transcription + post-hoc processing |
+| Proactive | Local scheduler: focus, briefing, dream, scan, skill_review, skill_curator | Cloud-side action items, goals, candidates |
 | Hardware | BLE/capture/notch in-app | Firmware + companion devices |
 | Mobile | Generated Tauri targets sharing core | First-class native mobile trees |
 | Monetization | Local keys only | Hosted billing and metering |
 
 ## Scope and verification
 
-Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, tasks, goals, insights, focus sessions with active-session foreground-app tracking, Rewind, capture controls, settings, provider configuration, native BLE workflows, cross-platform local inference hooks, and the macOS notch. Permission probes and workspace scans run off the UI command path; provider selectors refresh their authenticated catalog on activation.
+Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, tasks, goals, insights, focus sessions with active-session foreground-app tracking, Rewind, capture controls, settings, provider configuration, native BLE workflows, cross-platform local inference hooks, the macOS notch, rotary (rx4) agent engine with skill engine and background review, meeting AI with profiles, stealth overlay, screen capture vision, and system audio transcription, and proactive assistants (focus, morning briefing, dream, scan, skill_review, skill_curator). Permission probes and workspace scans run off the UI command path; provider selectors refresh their authenticated catalog on activation.
 
 Run `bun run check`, `bun run check:contracts`, `bun test`, and `bun run build` in `desktop/tauri-app`, then `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` in `desktop/tauri-app/src-tauri`. Those checks prove the local build and contracts; they do not prove hardware, production permissions, release signing, or provider credentials.

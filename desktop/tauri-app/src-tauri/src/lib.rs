@@ -1,3 +1,5 @@
+#[allow(dead_code)]
+mod ai_interop;
 mod assistants;
 mod audio_capture;
 pub mod auth_session;
