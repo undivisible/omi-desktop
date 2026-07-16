@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Omi",
+        "title": "Omi Desktop",
         "width": 1400,
         "height": 900,
         "minWidth": 1100,
@@ -27,7 +27,7 @@
       },
       {
         "label": "notch",
-        "title": "Omi Notch",
+        "title": "Omi Desktop Notch",
         "width": 185,
         "height": 32,
         "resizable": false,
@@ -41,7 +41,7 @@
       },
       {
         "label": "meeting-overlay",
-        "title": "Omi Meeting",
+        "title": "Omi Desktop Meeting",
         "width": 360,
         "height": 480,
         "resizable": false,

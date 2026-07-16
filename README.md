@@ -1,6 +1,6 @@
 # Omi Desktop
 
-Omi is a local-first desktop assistant built with Tauri, Svelte 5, and Rust.
+Omi Desktop is a local-first desktop assistant built with Tauri, Svelte 5, and Rust. Its packaged application name is **Omi Desktop** and its Cargo executable is `omi-desktop`.
 
 ## Development
 
@@ -28,6 +28,7 @@ cd src-tauri && cargo check && cargo test
 
 - [`desktop/tauri-app/`](desktop/tauri-app/) — the desktop product.
 - [`docs/architecture.md`](docs/architecture.md) — product, data, and AI pipeline map.
+- [`docs/README.md`](docs/README.md) — feature guide, agent-engine boundary, and known gaps.
 
 The app keeps its memory, chat history, workspace scan results, tasks, goals, insights, and Rewind data locally. Cloud providers are direct, user-configured routes; see the architecture document for the exact boundary. iOS and Android targets are generated inside `desktop/tauri-app/src-tauri/gen` and share the same Svelte and Rust application layers.
 

@@ -3879,6 +3879,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "omi-desktop"
+version = "0.1.0"
+dependencies = [
+ "apple-vision",
+ "async-trait",
+ "base64 0.22.1",
+ "btleplug",
+ "chrono",
+ "corti-coreaudio",
+ "cpal",
+ "fastembed",
+ "firebase-rs-sdk",
+ "futures-util",
+ "gbrain",
+ "getrandom 0.2.17",
+ "image",
+ "jni 0.21.1",
+ "keyring",
+ "objc2 0.6.4",
+ "objc2-app-kit",
+ "objc2-foundation 0.3.2",
+ "pdf-extract",
+ "reqwest 0.11.27",
+ "reqwest 0.12.28",
+ "rs_ai",
+ "rs_ai_local",
+ "rs_peekaboo",
+ "rusqlite",
+ "rx4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-dialog",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-tungstenite 0.24.0",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5928,53 +5975,6 @@ dependencies = [
  "webview2-com",
  "window-vibrancy",
  "windows 0.61.3",
-]
-
-[[package]]
-name = "tauri-app"
-version = "0.1.0"
-dependencies = [
- "apple-vision",
- "async-trait",
- "base64 0.22.1",
- "btleplug",
- "chrono",
- "corti-coreaudio",
- "cpal",
- "fastembed",
- "firebase-rs-sdk",
- "futures-util",
- "gbrain",
- "getrandom 0.2.17",
- "image",
- "jni 0.21.1",
- "keyring",
- "objc2 0.6.4",
- "objc2-app-kit",
- "objc2-foundation 0.3.2",
- "pdf-extract",
- "reqwest 0.11.27",
- "reqwest 0.12.28",
- "rs_ai",
- "rs_ai_local",
- "rs_peekaboo",
- "rusqlite",
- "rx4",
- "serde",
- "serde_json",
- "sha2",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-dialog",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite 0.24.0",
 ]
 
 [[package]]

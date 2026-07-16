@@ -61,7 +61,9 @@ The fork does not include an Omi-managed gateway, billing, provider metering, or
 
 ## Rotary (rx4) integration
 
-The fork embeds the [rx4](https://crates.io/crates/rx4) (rotary) agent framework as its agentic engine. `rotary_engine.rs` wraps rx4's `Agent` and exposes prompt, streaming, session persistence, graph memory extraction, insight generation, and skill creation to the Tauri command layer. When the `engine` setting is `"rotary"`, `chat_completion` routes through `RotaryEngine` instead of the direct `backend_bridge` path.
+The current host/engine boundary and the remaining consolidation work are documented in [Rotary integration](rotary-integration.md). The concise, code-backed production gap list is in [Gap analysis](gap-analysis.md).
+
+The fork embeds the [rx4](https://crates.io/crates/rx4) (rotary) agent framework as its agentic engine. `rotary_engine.rs` wraps rx4's `Agent` and exposes prompt, streaming, graph memory extraction, insight generation, and skill creation to the Tauri command layer. When the `engine` setting is `"rotary"`, `chat_completion` routes through `RotaryEngine` instead of the direct `backend_bridge` path. Rotary requests currently create an engine for each request; Omi persists the resulting chat messages, but does not yet restore an rx4 session per Omi thread.
 
 ```mermaid
 flowchart TD
@@ -186,12 +188,12 @@ The `skill_review` assistant loads recent chat messages as `ConversationTurn`s, 
 
 ## Interop between multimodal AI and rotary agent
 
-The fork's AI surface has two complementary engines that share the same provider keychain and local memory:
+The fork's AI surface has two complementary engines that share the same provider keychain and local conversation store:
 
 - **Direct path** (`backend_bridge` → `rs_ai`): role-preserving BYOK chat completion with streaming. Used for meeting overlay suggestions, proactive assistant extractions, and the default chat engine.
-- **Rotary path** (`RotaryEngine` → rx4 `Agent`): agent loop with tool execution, session persistence, graph memory extraction, insight generation, and skill creation. Used when `engine = "rotary"` is selected in Settings → AI Chat.
+- **Rotary path** (`RotaryEngine` → rx4 `Agent`): agent loop with tool execution, skills, and streamed events. Used when `engine = "rotary"` is selected in Settings → AI Chat. A stable rx4 session per Omi thread is not wired yet.
 
-Meeting AI uses the direct path for vision analysis (screen capture) and Whisper transcription (audio capture), then feeds results into the local `meeting` insight pipeline. The rotary path is available for chat threads that benefit from tool use and skill creation. Both paths persist conversation data to the same local gbrain/SQLite store, so skills extracted by the rotary agent are visible to the proactive assistant scheduler and vice versa.
+Meeting AI uses the direct path for vision analysis (screen capture) and Whisper transcription (audio capture), then feeds results into the local `meeting` insight pipeline. The Rotary path is available for chat threads that benefit from tool use and skill creation. Both paths persist conversation data to the same local gbrain/SQLite store; sharing of Rotary session and graph-memory handles with proactive assistants remains an explicit integration task.
 
 ## Local data and context
 

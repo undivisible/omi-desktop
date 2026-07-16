@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "tauri-app",
+      "name": "omi-desktop",
       "dependencies": {
         "@material-symbols/font-400": "^0.45.8",
         "@tauri-apps/api": "^2",

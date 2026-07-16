@@ -1,7 +1,7 @@
 {
-  "name": "tauri-app",
+  "name": "omi-desktop",
   "version": "0.1.0",
-  "description": "",
+  "description": "Omi Desktop, a local-first AI companion",
   "type": "module",
   "scripts": {
     "dev": "vite dev",

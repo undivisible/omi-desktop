@@ -1,8 +1,9 @@
 [package]
-name = "tauri-app"
+name = "omi-desktop"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "Omi Desktop, a local-first AI companion"
+authors = ["Undivisible Contributors"]
+license = "MIT"
 edition = "2021"
 rust-version = "1.96"
 
