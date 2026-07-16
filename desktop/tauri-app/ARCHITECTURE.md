@@ -60,6 +60,12 @@ Local model inference is centralized in `src-tauri/src/local_inference.rs` and u
 
 The app does not include a managed gateway, service authorization, metering, or unattended external tool execution.
 
+### Model tiers and context assembly
+
+An explicitly selected chat model has priority. Otherwise `chat-provider.ts` resolves the saved provider's `smartest`, `balanced`, `fastest`, or `cheapest` tier against the authenticated catalog. Task surfaces can select their own tier without changing the main chat's explicit model.
+
+Before a direct chat request, the Rust path adds bounded local memory, relevant conversations, project instructions/sources when a project is active, and semantic workspace hits. The source of truth remains local SQLite/gbrain; provider requests receive only the bounded assembled context.
+
 The rotary engine (`src-tauri/src/rotary_engine.rs`) wraps rx4's `Agent` as the agent harness for omi. When the `engine` setting is `"rotary"`, `chat_completion` routes through `RotaryEngine` instead of the direct `backend_bridge` path. The rotary agent loop provides tool execution, session persistence, memory extraction, insight generation, and skill creation. Streaming is emitted via `chat-stream` Tauri events (MessageDelta and ToolCall events). When `computerUseEnabled` is true, the rotary agent registers rx4's `cu_*` computer-use tools and switches to `Scope::ComputerUse`, giving the model screen capture, click, type, scroll, clipboard, and app/window control capabilities through the agent loop. The `engine` setting is selectable in Settings → AI Chat (default: `"direct"`).
 
 Computer use diagnostics (`src-tauri/src/computer_use.rs`) wraps the `rs_peekaboo` crate for the two remaining diagnostic commands: `computer_use_screenshot` and `computer_use_doctor`. The 14 raw computer-use action commands were removed in favor of rx4's `cu_*` agent tools, which are registered on the rotary agent's `ToolRegistry` when the `computer-use` feature is enabled. The `computerUseEnabled` setting (default: false) gates both the diagnostic commands in Advanced settings and the `cu_*` tool registration on the rotary agent.
@@ -152,7 +158,15 @@ flowchart TD
 
 The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. The rendered force simulation is bounded to 64 nodes and excludes edges outside that visible set, so large imported graphs cannot lock the desktop UI. It is not a bidirectional reconciliation system. Focus is local session tracking and records the foreground app only while a session is active, excluding Omi and known sensitive apps; it is not yet a task-linked productivity model or distracted/focused classifier. Computer use automation is available behind an opt-in toggle in Advanced settings (disabled by default), while deterministic local task, insight, briefing, and goal helpers remain available through the command layer.
 
+## Workspace scopes and notes
+
+General chat stores independent threads, with pinned threads sorted first. Companion is a single dedicated unpinned thread whose memory is consolidated by the existing dream path. Projects are a separate workspace screen: each project has user instructions, linked chats, and file/conversation sources with `automatic`, `always`, or `exclude` context modes. Omi context is automatically available to every project.
+
+Notes are local Markdown records. The editor has no preview/save mode: it keeps a debounced local draft, exposes formatting helpers and note-scoped chat, and uses collapsible file-tree and chat panes. Switching away from a changed body or pressing `⌘S` opens the existing review diff. `apply_note_overwrite` rejects stale or unreviewed bodies; `rename_note` updates only note metadata and preserves the Markdown path.
+
 Semantic file indexing is explicit: the selected provider embeds bounded text files from the configured scan roots when it supports the Gemini or OpenAI-compatible embedding route; otherwise the same files remain searchable through local SQLite FTS without a network request. Index profiles prevent mixing vectors from different embedding backends.
+
+An authenticated Grok OAuth session can use xAI's `grok-embedding-small` endpoint without an API key. The scan path indexes only supported, non-sensitive document formats.
 
 ## Proactive surfaces
 

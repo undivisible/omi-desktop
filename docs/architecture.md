@@ -49,6 +49,8 @@ sequenceDiagram
 
 Providers are selected from saved desktop settings. `rs_ai` routes OpenAI, Anthropic, Gemini, xAI, and OpenAI-compatible BYOK requests with role-preserving history; xAI OAuth uses its dedicated authenticated transport and SDK-owned model catalog. Keys remain on the local machine.
 
+Model choice is provider-local. An explicit chat model wins; otherwise Omi resolves the configured `smartest`, `balanced`, `fastest`, or `cheapest` tier against that provider's authenticated catalog. Tasks and note chat can choose different tiers without moving keys or context out of the local command layer.
+
 On-device inference is unified in `local_inference`:
 - macOS/iOS: Apple Foundation Models (`rs_ai_local` `foundationmodels`)
 - Windows: Phi Silica (`phi-silica`)
@@ -208,6 +210,12 @@ flowchart TD
 
 The local graph is authoritative for the desktop UI. A cloud graph request is only used to enrich an initial bootstrap graph when an authenticated user has no meaningful local graph; it is not synchronization or source-of-truth replacement.
 
+## Workspace, companion, projects, and notes
+
+General chat persists independent threads and supports pinning. Companion is one dedicated unpinned long-running thread; its system context is consolidated through the existing dream/memory flow. Projects are separate workspaces with user instructions, linked chats, and file or conversation sources. The project context builder includes Omi's local context automatically, includes small or `always` sources directly, and retrieves larger `automatic` sources through the local index.
+
+Notes are local Markdown records in the same SQLite authority. The Notes surface is a live editor with local drafts, an inline title, searchable tree, collapsible tree/chat panes, and note-scoped Omi chat. A body write must use `propose_note_overwrite` followed by `apply_note_overwrite` with the reviewed previous body; title changes use the separate `rename_note` metadata command. This keeps assistant and navigation-triggered edits reviewable without treating a title rename as a file move.
+
 ## File embeddings
 
 ```mermaid
@@ -226,6 +234,8 @@ flowchart LR
 ```
 
 The provider resolver never sends a chat model to an embedding endpoint. Gemini and OpenAI use their embedding defaults, a custom OpenAI-compatible endpoint must explicitly name its embedding model, and every other configured provider uses local FastEmbed. Workspace documents, FTS rows, vectors, and their profile are replaced in one SQLite transaction. A query can only compare vectors from the same profile; a changed provider or dimension falls back to local or lexical search until the workspace is indexed again.
+
+xAI OAuth is also an embedding path: when an authenticated Grok session is available, it resolves to `grok-embedding-small` at `https://api.x.ai/v1`. File scanning only indexes supported text/document formats; unsupported or sensitive content remains outside the embedding path.
 
 ## Platform boundary
 

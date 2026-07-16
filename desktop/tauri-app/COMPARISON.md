@@ -41,6 +41,20 @@ flowchart TB
   end
 ```
 
+## Measured macOS build snapshot
+
+Measured on this Apple-silicon development host on 2026-07-16. Both inputs were warm after dependency resolution: upstream `b92f6bf1` (`desktop/macos/Desktop`) and this fork `6b5eca9e` (`desktop/tauri-app`). These are executable/build-closure measurements, not signed distributable app sizes.
+
+| Measurement | Tauri fork | Upstream macOS desktop | Reading |
+|---|---:|---:|---|
+| Release executable | 61.6 MB | 127.1 MB | Tauri's standalone executable is 51.5% smaller in this build. |
+| Warm native compile | 0.27 s (`cargo build --release`) | 6.18 s (`swift build -c release`) | Native compile only; the fork's frontend build is a separate step. |
+| Warm frontend production build | 8.23 s (`bun run build`) | n/a | Upstream has no equivalent web bundle step. |
+| Total warm local build path | about 8.5 s | 6.18 s | Different pipelines; do not treat this as a startup or user-visible performance result. |
+| Build closure | 2.7 GB `target/release` | 6.5 GB `.build` | Includes cached artifacts and debug symbols; it is not an install size. |
+
+The upstream first build spent more than four minutes resolving/compiling its SwiftPM graph before the warm measurement, including Firebase, Sentry, ONNX Runtime, FluidAudio, Sparkle, and analytics dependencies. The fork's first release build was also executed, but no cold timing is published because its existing target cache and generated platform artifacts make it non-reproducible. Runtime startup, memory use, signed `.app` size, and physical-device capture latency are intentionally unmeasured: upstream's launcher requires signing plus packaged service/runtime configuration, while the Tauri test surface was an already-running development app. Those need an isolated signed-release harness to compare honestly.
+
 ## Architectural differences that matter
 
 ### Local-first vs cloud-first
@@ -56,6 +70,12 @@ Frontend never talks to providers or SQLite directly. `src/lib/tauri.ts` is the 
 
 Upstream focuses on managed cloud models and service-side tool authorization rather than local BYOK + on-device fallbacks.
 
+### Current fork execution model
+
+The default direct engine uses `rs_ai` for role-preserving provider calls and streaming. The optional rotary engine embeds rx4 for tools, computer use, sessions, skills, and graph-memory extraction. This replaced the former `rs_ai_core` duplication: provider routing lives in `rs_ai`, while agent behavior belongs in rx4. xAI OAuth provides both an authenticated chat catalog and the `grok-embedding-small` workspace-index route.
+
+Model selection remains local and provider-specific. An explicit chat model has priority; otherwise Omi resolves the configured `smartest`, `balanced`, `fastest`, or `cheapest` tier. This lets chat, task, and note work use distinct tradeoffs without a hosted routing service.
+
 ### Platform boundary
 Rust `cfg` gates hide or clearly fail unsupported native paths. Desktop still shares the same command contract with generated Tauri iOS/Android targets. Upstream couples more capability to platform-native trees and Omi hardware/firmware.
 
@@ -63,6 +83,8 @@ Rust `cfg` gates hide or clearly fail unsupported native paths. Desktop still sh
 
 ### Strong in this fork
 - Local-first memory graph, notes, tasks, goals, insights, and focus sessions
+- General chat with pinning, one dedicated Companion thread, and separate Projects with automatic Omi context
+- Local Markdown notes with autosaved drafts, note chat, right-click rename, collapsible panes, and reviewed body diffs
 - Direct provider BYOK + authenticated xAI OAuth catalog
 - Local embeddings and profile-safe semantic workspace search
 - macOS notch (`NSPanel`), meeting capture policies, Rewind timeline
