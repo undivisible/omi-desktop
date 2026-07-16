@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fade } from "svelte/transition";
   import { app, type SettingsSection } from "$lib/app.svelte";
+  import { fuzzyIncludes } from "$lib/settings-search";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import SettingsProfile from "./settings/SettingsProfile.svelte";
   import SettingsProviders from "./settings/SettingsProviders.svelte";
@@ -41,54 +42,105 @@
     ["general", "General", "tune"],
     ["about", "About", "info"],
   ];
+
+  let query = $state("");
+  const visibleSections = $derived(sections.filter(([, label]) => fuzzyIncludes(label, query)));
+  const searching = $derived(query.trim().length > 0);
 </script>
 
-<div class="settings" class:mobile={app.mobile}>
-  <nav class="settings-nav" class:mobile={app.mobile}>
-    {#each sections as [id, label, icon] (id)}
-      <button type="button" class:on={app.settingsSection === id} onclick={() => (app.settingsSection = id)}>
-        <MaterialIcon name={icon} size={16} />
-        {label}
-      </button>
-    {/each}
-  </nav>
-  <section class="settings-body" class:mobile={app.mobile}>
-    {#key app.settingsSection}
-      <div class="settings-pane" in:fade={{ duration: 140 }}>
-        {#if app.settingsSection === "profile"}<SettingsProfile />
-        {:else if app.settingsSection === "help"}<Help />
-        {:else if app.settingsSection === "providers"}<SettingsProviders />
-        {:else if app.settingsSection === "memory"}<SettingsMemory />
-        {:else if app.settingsSection === "connect"}<SettingsConnect />
-        {:else if app.settingsSection === "apps"}<SettingsApps />
-        {:else if app.settingsSection === "rewind"}<SettingsRewind />
-        {:else if app.settingsSection === "transcription"}<SettingsTranscription />
-        {:else if app.settingsSection === "notifications"}<SettingsNotifications />
-        {:else if app.settingsSection === "privacy"}<SettingsPrivacy />
-        {:else if app.settingsSection === "floatingBar"}<SettingsFloatingBar />
-        {:else if app.settingsSection === "aiChat"}<SettingsAIChat />
-        {:else if app.settingsSection === "advanced"}<SettingsAdvanced />
-        {:else if app.settingsSection === "shortcuts"}<SettingsShortcuts />
-        {:else if app.settingsSection === "account"}<SettingsAccount />
-        {:else if app.settingsSection === "diagnostics"}<SettingsDiagnostics />
-        {:else if app.settingsSection === "about"}<SettingsAbout />
-        {:else}<SettingsGeneral />
+<div class="settings">
+  <div class="settings-search">
+    <MaterialIcon name="search" size={15} />
+    <input bind:value={query} placeholder="Search settings…" aria-label="Search settings" />
+  </div>
+  <div class="settings-content">
+    {#if searching}
+      <section class="settings-results" aria-label="Settings search results">
+        {#if !visibleSections.length}
+          <p class="settings-empty">No settings found.</p>
+        {:else}
+          {#each visibleSections as [id, label] (id)}
+            <div class="settings-result" in:fade={{ duration: 140 }}>
+              <h2>{label}</h2>
+              {#if id === "profile"}<SettingsProfile />
+              {:else if id === "help"}<Help />
+              {:else if id === "providers"}<SettingsProviders />
+              {:else if id === "memory"}<SettingsMemory />
+              {:else if id === "connect"}<SettingsConnect />
+              {:else if id === "apps"}<SettingsApps />
+              {:else if id === "rewind"}<SettingsRewind />
+              {:else if id === "transcription"}<SettingsTranscription />
+              {:else if id === "notifications"}<SettingsNotifications />
+              {:else if id === "privacy"}<SettingsPrivacy />
+              {:else if id === "floatingBar"}<SettingsFloatingBar />
+              {:else if id === "aiChat"}<SettingsAIChat />
+              {:else if id === "advanced"}<SettingsAdvanced />
+              {:else if id === "shortcuts"}<SettingsShortcuts />
+              {:else if id === "account"}<SettingsAccount />
+              {:else if id === "diagnostics"}<SettingsDiagnostics />
+              {:else if id === "about"}<SettingsAbout />
+              {:else}<SettingsGeneral />
+              {/if}
+            </div>
+          {/each}
         {/if}
-      </div>
-    {/key}
-  </section>
+      </section>
+    {:else}
+      <nav class="settings-nav">
+      {#each sections as [id, label, icon] (id)}
+        <button type="button" class:on={app.settingsSection === id} onclick={() => (app.settingsSection = id)}>
+          <MaterialIcon name={icon} size={16} />
+          {label}
+        </button>
+      {/each}
+      </nav>
+      <section class="settings-body">
+      {#key app.settingsSection}
+        <div class="settings-pane" in:fade={{ duration: 140 }}>
+          {#if app.settingsSection === "profile"}<SettingsProfile />
+          {:else if app.settingsSection === "help"}<Help />
+          {:else if app.settingsSection === "providers"}<SettingsProviders />
+          {:else if app.settingsSection === "memory"}<SettingsMemory />
+          {:else if app.settingsSection === "connect"}<SettingsConnect />
+          {:else if app.settingsSection === "apps"}<SettingsApps />
+          {:else if app.settingsSection === "rewind"}<SettingsRewind />
+          {:else if app.settingsSection === "transcription"}<SettingsTranscription />
+          {:else if app.settingsSection === "notifications"}<SettingsNotifications />
+          {:else if app.settingsSection === "privacy"}<SettingsPrivacy />
+          {:else if app.settingsSection === "floatingBar"}<SettingsFloatingBar />
+          {:else if app.settingsSection === "aiChat"}<SettingsAIChat />
+          {:else if app.settingsSection === "advanced"}<SettingsAdvanced />
+          {:else if app.settingsSection === "shortcuts"}<SettingsShortcuts />
+          {:else if app.settingsSection === "account"}<SettingsAccount />
+          {:else if app.settingsSection === "diagnostics"}<SettingsDiagnostics />
+          {:else if app.settingsSection === "about"}<SettingsAbout />
+          {:else}<SettingsGeneral />
+          {/if}
+        </div>
+      {/key}
+      </section>
+    {/if}
+  </div>
 </div>
 
 <style>
-  .settings { flex: 1; min-height: 0; box-sizing: border-box; display: flex; overflow: hidden; background: var(--bg); }
+  .settings { flex: 1; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+  .settings-content { display: flex; flex: 1; min-height: 0; }
   .settings-nav { flex: 0 0 180px; min-height: 0; overflow-y: auto; border-right: 1px solid var(--border-subtle); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+  .settings-search { display: flex; align-items: center; width: 100%; gap: 8px; min-height: 40px; margin: 0; padding: 0 12px; color: var(--text-muted); background: var(--bg-element); border-bottom: 1px solid var(--border-subtle); border-radius: 0; }
+  .settings-search input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; }
+  .settings-empty { margin: 8px 10px; color: var(--text-muted); font-size: 12px; }
   .settings-nav button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text-soft); border-radius: 4px; padding: 10px; font: inherit; cursor: pointer; text-align: left; }
   .settings-nav button.on, .settings-nav button:hover { background: var(--bg-active); color: var(--text); }
   .settings-body { flex: 1; position: relative; min-height: 0; overflow: hidden; }
   .settings-pane { position: absolute; inset: 0; overflow: auto; padding: 24px; }
-  .settings.mobile { flex-direction: column; }
-  .settings-nav.mobile { flex: 0 0 auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border-subtle); padding: 6px; gap: 4px; }
-  .settings-nav.mobile button { white-space: nowrap; padding: 8px 12px; min-height: 44px; }
-  .settings-body.mobile { flex: 1; }
-  .settings-body.mobile .settings-pane { padding: 12px; }
+  .settings-results { flex: 1; min-width: 0; overflow: auto; padding: 24px; }
+  .settings-result + .settings-result { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--border-subtle); }
+  .settings-result h2 { margin: 0 0 18px; font-size: 15px; font-weight: 600; }
+  @media (max-width: 720px) {
+    .settings-content { flex-direction: column; }
+    .settings-nav { flex: 0 0 auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border-subtle); padding: 6px; gap: 4px; }
+    .settings-nav button { white-space: nowrap; padding: 8px 12px; min-height: 44px; }
+    .settings-pane, .settings-results { padding: 12px; }
+  }
 </style>

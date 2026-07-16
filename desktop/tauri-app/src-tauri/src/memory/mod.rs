@@ -3,6 +3,7 @@ pub mod briefing;
 pub mod content;
 pub mod db;
 pub mod extract;
+pub mod notes;
 pub mod structs;
 pub mod tasks;
 
@@ -11,8 +12,8 @@ pub use briefing::ProactiveBriefing;
 pub(crate) use structs::db_path;
 pub use structs::{
     ChatMessage, ChatThread, Conversation, ConversationSegment, FocusSession, Goal, LiveNote,
-    MeetingBrief, MemoryDb, MemoryEdge, MemoryNode, MemorySearchHit, StoredInsight, Task,
-    TaskUpdate,
+    MeetingBrief, MemoryDb, MemoryEdge, MemoryNode, MemorySearchHit, Note, NoteOverwriteProposal,
+    NoteSearchHit, NoteTreeNode, Project, ProjectItem, StoredInsight, Task, TaskUpdate,
 };
 
 use gbrain::BrainEngine;
@@ -123,6 +124,40 @@ mod tests {
             0
         );
         assert_eq!(db.load_draft("t-delete").unwrap(), None);
+    }
+
+    #[test]
+    fn companion_is_dedicated_and_projects_supply_bounded_context() {
+        let dir = TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        let companion = db
+            .list_chat_threads()
+            .unwrap()
+            .into_iter()
+            .find(|thread| thread.id == "t-companion")
+            .unwrap();
+        assert!(!companion.pinned);
+        assert!(db.archive_chat_thread("t-companion").is_err());
+        assert!(db.delete_chat_thread("t-companion").is_err());
+
+        db.create_chat_thread("t-project", "Project chat").unwrap();
+        db.create_project("p-test", "Test", "Use the project instructions")
+            .unwrap();
+        db.add_project_item(
+            "i-test",
+            "p-test",
+            "Notes",
+            "The launch date is Thursday.",
+            "note",
+        )
+        .unwrap();
+        db.link_project_chat_thread("p-test", "t-project").unwrap();
+        assert_eq!(db.list_projects().unwrap()[0].sources.len(), 1);
+        let context = db
+            .chat_context("t-project", None, "When is launch?")
+            .unwrap();
+        assert!(context.contains("Use the project instructions"));
+        assert!(context.contains("Thursday"));
     }
 
     #[test]

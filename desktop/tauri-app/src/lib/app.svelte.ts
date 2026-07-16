@@ -1,4 +1,4 @@
-import type { ChatMessage, MemoryEdge, MemoryNode, ProactiveEvent, ScanSnapshot, Settings } from "./tauri";
+import type { ChatMessage, MemoryEdge, MemoryNode, ProactiveEvent, Project, ScanSnapshot, Settings } from "./tauri";
 import { defaultSettings, getMemoryGraph } from "./tauri";
 import { homeCardsFromMemory, type HomeCard } from "./home-cards";
 import { isMobileUserAgent } from "./runtime";
@@ -10,11 +10,14 @@ export type ChatThread = {
   updatedAt: number;
   messages: ChatMessage[];
   embeds?: string[];
+  pinned?: boolean;
+  projectId?: string | null;
 };
 
 /** Main content areas matching native Omi sidebar. */
 export type AppScreen =
   | "dashboard"
+  | "projects"
   | "conversations"
   | "chat"
   | "memories"
@@ -53,6 +56,10 @@ export const app = $state({
   chat: [] as ChatMessage[],
   threads: [] as ChatThread[],
   activeThreadId: "" as string,
+  chatMode: "general" as "general" | "companion",
+  companionThreadId: "" as string,
+  activeProjectId: "" as string,
+  projects: [] as Project[],
   threadQuery: "" as string,
   nodes: [] as MemoryNode[],
   edges: [] as MemoryEdge[],

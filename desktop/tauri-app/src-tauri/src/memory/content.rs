@@ -1,5 +1,6 @@
 use super::*;
 use crate::memory::structs::{slugify, MeetingBrief};
+use std::collections::HashMap;
 
 fn conversation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
     Ok(Conversation {
@@ -11,6 +12,8 @@ fn conversation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversati
         speaker_count: row.get::<_, i64>(5)? as usize,
         status: row.get(6)?,
         source: row.get(7)?,
+        snippet: None,
+        score: None,
     })
 }
 
@@ -163,12 +166,24 @@ impl MemoryDb {
             .map_err(|e| e.to_string())
     }
 
+    pub fn recent_chat_history(
+        &self,
+        thread_id: &str,
+        limit: usize,
+    ) -> Result<Vec<ChatMessage>, String> {
+        let mut messages = self.list_chat_for_thread(thread_id)?;
+        if messages.len() > limit {
+            messages.drain(..messages.len() - limit);
+        }
+        Ok(messages)
+    }
+
     pub fn list_chat_threads(&self) -> Result<Vec<ChatThread>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, title, updated_at, archived FROM chat_threads
-                 WHERE archived = 0 ORDER BY updated_at DESC, id DESC",
+                "SELECT id, title, updated_at, archived, pinned FROM chat_threads
+                 WHERE archived = 0 ORDER BY pinned DESC, updated_at DESC, id DESC",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
@@ -178,6 +193,7 @@ impl MemoryDb {
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, i64>(3)? != 0,
+                    row.get::<_, i64>(4)? != 0,
                 ))
             })
             .map_err(|e| e.to_string())?;
@@ -188,19 +204,23 @@ impl MemoryDb {
         drop(conn);
         threads
             .into_iter()
-            .map(|(id, title, updated_at, archived)| {
+            .map(|(id, title, updated_at, archived, pinned)| {
                 Ok(ChatThread {
                     messages: self.list_chat_for_thread(&id)?,
                     id,
                     title,
                     updated_at,
                     archived,
+                    pinned,
                 })
             })
             .collect()
     }
 
     pub fn create_chat_thread(&self, id: &str, title: &str) -> Result<(), String> {
+        if id == "t-companion" {
+            return Err("the companion chat is created automatically".to_string());
+        }
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "INSERT INTO chat_threads (id, title) VALUES (?1, ?2)
@@ -226,6 +246,9 @@ impl MemoryDb {
     }
 
     pub fn archive_chat_thread(&self, id: &str) -> Result<(), String> {
+        if id == "t-companion" {
+            return Err("the companion chat cannot be archived".to_string());
+        }
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE chat_threads SET archived = 1, updated_at = datetime('now') WHERE id = ?1",
@@ -236,16 +259,316 @@ impl MemoryDb {
     }
 
     pub fn delete_chat_thread(&self, id: &str) -> Result<(), String> {
+        if id == "t-companion" {
+            return Err("the companion chat cannot be deleted".to_string());
+        }
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM chat WHERE thread_id = ?1", params![id])
             .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM chat_drafts WHERE thread_id = ?1", params![id])
             .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM project_chat_threads WHERE thread_id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM chat_threads WHERE id = ?1", params![id])
             .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    pub fn set_chat_thread_pinned(&self, id: &str, pinned: bool) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE chat_threads SET pinned = ?1, updated_at = datetime('now') WHERE id = ?2",
+                params![i64::from(pinned), id],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("chat thread not found".to_string());
+        }
+        Ok(())
+    }
+
+    pub fn list_projects(&self) -> Result<Vec<Project>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT id, title, instructions, created_at, updated_at FROM projects ORDER BY updated_at DESC, id DESC")
+            .map_err(|e| e.to_string())?;
+        let mut projects = stmt
+            .query_map([], |row| {
+                Ok(Project {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    instructions: row.get(2)?,
+                    created_at: row.get(3)?,
+                    updated_at: row.get(4)?,
+                    files: Vec::new(),
+                    sources: Vec::new(),
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        drop(stmt);
+        drop(conn);
+        for project in &mut projects {
+            for item in self.list_project_items(&project.id)? {
+                if item.source_type == "file" {
+                    project.files.push(item);
+                } else {
+                    project.sources.push(item);
+                }
+            }
+        }
+        Ok(projects)
+    }
+
+    pub fn create_project(&self, id: &str, title: &str, instructions: &str) -> Result<(), String> {
+        let title = title.trim();
+        if id.trim().is_empty() || title.is_empty() {
+            return Err("project id and title cannot be empty".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO projects (id, title, instructions) VALUES (?1, ?2, ?3)",
+            params![id, title, instructions.trim()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn update_project(&self, id: &str, title: &str, instructions: &str) -> Result<(), String> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err("project title cannot be empty".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        if conn.execute("UPDATE projects SET title = ?1, instructions = ?2, updated_at = datetime('now') WHERE id = ?3", params![title, instructions.trim(), id]).map_err(|e| e.to_string())? == 0 {
+            return Err("project not found".to_string());
+        }
+        Ok(())
+    }
+
+    pub fn delete_project(&self, id: &str) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM project_chat_threads WHERE project_id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM project_items WHERE project_id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM projects WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn list_project_items(&self, project_id: &str) -> Result<Vec<ProjectItem>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare("SELECT id, project_id, title, content, source_type, created_at, updated_at FROM project_items WHERE project_id = ?1 ORDER BY updated_at DESC, id DESC").map_err(|e| e.to_string())?;
+        let items = stmt
+            .query_map(params![project_id], |row| {
+                Ok(ProjectItem {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    title: row.get(2)?,
+                    content: row.get(3)?,
+                    source_type: row.get(4)?,
+                    created_at: row.get(5)?,
+                    updated_at: row.get(6)?,
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        Ok(items)
+    }
+
+    pub fn add_project_item(
+        &self,
+        id: &str,
+        project_id: &str,
+        title: &str,
+        content: &str,
+        source_type: &str,
+    ) -> Result<(), String> {
+        if id.trim().is_empty() || title.trim().is_empty() || content.trim().is_empty() {
+            return Err("project item id, title, and content cannot be empty".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let source_type = if source_type.trim().is_empty() {
+            "note"
+        } else {
+            source_type.trim()
+        };
+        conn.execute("INSERT INTO project_items (id, project_id, title, content, source_type) VALUES (?1, ?2, ?3, ?4, ?5)", params![id, project_id, title.trim(), content.trim(), source_type]).map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE projects SET updated_at = datetime('now') WHERE id = ?1",
+            params![project_id],
+        )
+        .map_err(|e| e.to_string())?;
+        drop(conn);
+        self.brain
+            .put_page(
+                &format!("project-item-{id}"),
+                title.trim(),
+                "project_source",
+                content.trim(),
+                "local",
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn add_project_conversation_item(
+        &self,
+        id: &str,
+        project_id: &str,
+        conversation_id: &str,
+    ) -> Result<(), String> {
+        let conversation = self
+            .get_conversation(conversation_id)?
+            .ok_or_else(|| "conversation not found".to_string())?;
+        let transcript = self
+            .get_conversation_segments(conversation_id)?
+            .into_iter()
+            .map(|segment| segment.text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.add_project_item(
+            id,
+            project_id,
+            &conversation.title,
+            &transcript,
+            "conversation",
+        )
+    }
+
+    pub fn link_project_chat_thread(
+        &self,
+        project_id: &str,
+        thread_id: &str,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR IGNORE INTO project_chat_threads (project_id, thread_id) VALUES (?1, ?2)",
+            params![project_id, thread_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn unlink_project_chat_thread(
+        &self,
+        project_id: &str,
+        thread_id: &str,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM project_chat_threads WHERE project_id = ?1 AND thread_id = ?2",
+            params![project_id, thread_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn chat_context(
+        &self,
+        thread_id: &str,
+        project_id: Option<&str>,
+        query: &str,
+    ) -> Result<String, String> {
+        const MAX_ITEM_CHARS: usize = 1_600;
+        const MAX_CONTEXT_CHARS: usize = 10_000;
+        let retrieved = self
+            .search_memories(query, 16)?
+            .into_iter()
+            .filter_map(|(slug, _, _)| slug.strip_prefix("project-item-").map(str::to_owned))
+            .collect::<std::collections::HashSet<_>>();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut projects = conn
+            .prepare(
+                "SELECT DISTINCT p.id, p.title, p.instructions FROM projects p
+             LEFT JOIN project_chat_threads links ON links.project_id = p.id
+             WHERE links.thread_id = ?1 OR p.id = ?2 ORDER BY p.updated_at DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let selected = projects
+            .query_map(params![thread_id, project_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        let has_projects = !selected.is_empty();
+        drop(projects);
+        let mut context = String::new();
+        for (id, name, instructions) in selected {
+            if !instructions.trim().is_empty() {
+                context.push_str(&format!(
+                    "Project {name} instructions:\n{}\n\n",
+                    instructions.trim()
+                ));
+            }
+            let mut items = conn.prepare("SELECT id, title, content, source_type FROM project_items WHERE project_id = ?1 ORDER BY updated_at DESC").map_err(|e| e.to_string())?;
+            let terms = query.to_lowercase();
+            let rows = items
+                .query_map(params![id], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+            for item in rows
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?
+            {
+                if context.len() >= MAX_CONTEXT_CHARS {
+                    break;
+                }
+                let relevant = item.2.len() <= MAX_ITEM_CHARS
+                    || retrieved.contains(&item.0)
+                    || terms
+                        .split_whitespace()
+                        .any(|term| term.len() > 2 && item.2.to_lowercase().contains(term));
+                if relevant {
+                    let excerpt = item.2.chars().take(MAX_ITEM_CHARS).collect::<String>();
+                    context.push_str(&format!("Project {}: {}\n{}\n\n", item.3, item.1, excerpt));
+                }
+            }
+        }
+        drop(conn);
+        if context.len() < MAX_CONTEXT_CHARS {
+            context.push_str(&self.note_context(query, 4)?);
+        }
+        if has_projects || thread_id == "t-companion" {
+            for (slug, title, _) in self.search_memories(query, 4)? {
+                if context.len() >= MAX_CONTEXT_CHARS {
+                    break;
+                }
+                let conn = self.conn.lock().map_err(|e| e.to_string())?;
+                let body = conn.query_row("SELECT body FROM pages WHERE tenant_id = 'default' AND slug = ?1 AND deleted = 0", params![slug], |row| row.get::<_, String>(0)).unwrap_or_default();
+                drop(conn);
+                let excerpt = body.chars().take(700).collect::<String>();
+                context.push_str(&format!("Relevant Omi memory: {title}\n{}\n\n", excerpt));
+            }
+        }
+        Ok(context.chars().take(MAX_CONTEXT_CHARS).collect())
     }
 
     pub fn append_chat(&self, thread_id: &str, m: &ChatMessage) -> Result<(), String> {
@@ -356,30 +679,80 @@ impl MemoryDb {
         started_on: Option<&str>,
         limit: usize,
     ) -> Result<Vec<Conversation>, String> {
-        let query = format!("%{}%", query.trim());
+        let (terms, year) = conversation_search_terms(query);
+        let semantic_hits = if terms.is_empty() {
+            HashMap::new()
+        } else {
+            self.brain
+                .search(&terms.join(" "), 100)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|hit| {
+                    hit.slug
+                        .strip_prefix("conv-")
+                        .map(|id| (id.to_string(), (hit.score, hit.snippet)))
+                })
+                .collect::<HashMap<_, _>>()
+        };
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT c.id, c.title, c.started_at, c.ended_at, c.duration_secs, c.speaker_count, c.status, c.source
+                "SELECT c.id, c.title, c.started_at, c.ended_at, c.duration_secs, c.speaker_count, c.status, c.source,
+                        COALESCE(GROUP_CONCAT(s.text, char(10)), '')
                  FROM conversations c
-                 WHERE (c.title LIKE ?1 COLLATE NOCASE
-                    OR EXISTS (
-                        SELECT 1 FROM conversation_segments s
-                        WHERE s.conversation_id = c.id AND s.text LIKE ?1 COLLATE NOCASE
-                    ))
-                   AND (?2 IS NULL OR date(c.started_at) = date(?2))
+                 LEFT JOIN conversation_segments s ON s.conversation_id = c.id
+                 WHERE (?1 IS NULL OR date(c.started_at) = date(?1))
+                   AND (?2 IS NULL OR strftime('%Y', c.started_at) = ?2)
+                 GROUP BY c.id
                  ORDER BY c.started_at DESC
-                 LIMIT ?3",
+                 LIMIT 500",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map(
-                params![query, started_on, limit.clamp(1, 100) as i64],
-                conversation_from_row,
+                params![started_on, year.map(|year| year.to_string())],
+                |row| Ok((conversation_from_row(row)?, row.get::<_, String>(8)?)),
             )
             .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())
+        let mut conversations = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter_map(|(mut conversation, transcript)| {
+                let searchable = format!("{}\n{transcript}", conversation.title).to_lowercase();
+                let matched = terms
+                    .iter()
+                    .filter(|term| searchable.contains(term.as_str()))
+                    .count();
+                if terms.is_empty() || matched == terms.len() {
+                    let semantic = semantic_hits.get(&conversation.id);
+                    conversation.snippet = semantic
+                        .map(|(_, snippet)| snippet.trim())
+                        .filter(|snippet| !snippet.is_empty())
+                        .map(str::to_owned)
+                        .or_else(|| conversation_snippet(&transcript, &terms))
+                        .or_else(|| {
+                            (!conversation.title.is_empty()).then(|| conversation.title.clone())
+                        });
+                    conversation.score = (!terms.is_empty()).then_some(
+                        matched as f32 / terms.len() as f32
+                            + semantic.map_or(0.0, |(score, _)| *score),
+                    );
+                    Some(conversation)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        conversations.sort_by(|left, right| {
+            right
+                .score
+                .partial_cmp(&left.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| right.started_at.cmp(&left.started_at))
+        });
+        conversations.truncate(limit.clamp(1, 100));
+        Ok(conversations)
     }
 
     pub fn get_conversation(&self, id: &str) -> Result<Option<Conversation>, String> {
@@ -454,12 +827,18 @@ impl MemoryDb {
             id.replace('\'', "''"),
         ))
         .map_err(|e| e.to_string())?;
-        // Store as memory graph page
+        drop(conn);
+        let transcript = self
+            .get_conversation_segments(id)?
+            .into_iter()
+            .map(|segment| segment.text)
+            .collect::<Vec<_>>()
+            .join("\n");
         let meta = format!("Conversation: {} (finalized)", title);
         let slug = format!("conv-{}", slugify(id));
         let _ = self
             .brain
-            .put_page(&slug, &meta, "conversation", "", "capture");
+            .put_page(&slug, &meta, "conversation", &transcript, "capture");
         let _ = self.brain.add_link("user", &slug, "had_conversation");
         Ok(())
     }
@@ -544,6 +923,41 @@ impl MemoryDb {
         }
         Ok(())
     }
+}
+
+fn conversation_search_terms(query: &str) -> (Vec<String>, Option<i32>) {
+    let mut year = None;
+    let terms = query
+        .split(|character: char| !character.is_alphanumeric())
+        .filter_map(|term| {
+            let normalized = term.to_lowercase();
+            if normalized.len() == 4
+                && normalized.starts_with("20")
+                && normalized.parse::<i32>().is_ok()
+            {
+                year = normalized.parse().ok();
+                None
+            } else if normalized.len() >= 3 {
+                Some(normalized)
+            } else {
+                None
+            }
+        })
+        .collect();
+    (terms, year)
+}
+
+fn conversation_snippet(transcript: &str, terms: &[String]) -> Option<String> {
+    transcript
+        .lines()
+        .find(|line| {
+            let line = line.to_lowercase();
+            terms.iter().any(|term| line.contains(term))
+        })
+        .or_else(|| transcript.lines().next())
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| line.chars().take(240).collect())
 }
 
 fn meeting_brief_from_pages(
@@ -766,5 +1180,70 @@ mod tests {
             results.iter().map(|result| &result.id).collect::<Vec<_>>(),
             ["matching"]
         );
+    }
+
+    #[test]
+    fn conversation_search_interprets_a_year_without_a_date_filter() {
+        let dir = TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        db.insert_conversation("iran-2025", "News", "2025-06-01T09:00:00Z", "capture")
+            .unwrap();
+        db.insert_conversation("iran-2026", "News", "2026-06-01T09:00:00Z", "capture")
+            .unwrap();
+        for conversation_id in ["iran-2025", "iran-2026"] {
+            db.add_conversation_segment(
+                conversation_id,
+                &ConversationSegment {
+                    id: 0,
+                    speaker_index: 0,
+                    speaker_label: None,
+                    text: "Discussed Iran and regional policy".into(),
+                    start_secs: 0.0,
+                    end_secs: None,
+                    is_user: false,
+                    person_id: None,
+                },
+            )
+            .unwrap();
+        }
+
+        let results = db.search_conversations("Iran in 2025", None, 50).unwrap();
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].id, "iran-2025");
+        assert_eq!(
+            results[0].snippet.as_deref(),
+            Some("Discussed Iran and regional policy")
+        );
+    }
+
+    #[test]
+    fn finalizing_a_conversation_indexes_its_transcript_locally() {
+        let dir = TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        db.insert_conversation("local-index", "News", "2025-06-01T09:00:00Z", "capture")
+            .unwrap();
+        db.add_conversation_segment(
+            "local-index",
+            &ConversationSegment {
+                id: 0,
+                speaker_index: 0,
+                speaker_label: None,
+                text: "Discussed Iran and regional policy".into(),
+                start_secs: 0.0,
+                end_secs: None,
+                is_user: false,
+                person_id: None,
+            },
+        )
+        .unwrap();
+        db.finalize_conversation("local-index", "News").unwrap();
+
+        assert!(db
+            .brain
+            .search("Iran", 10)
+            .unwrap()
+            .iter()
+            .any(|hit| hit.slug == "conv-local-index"));
     }
 }

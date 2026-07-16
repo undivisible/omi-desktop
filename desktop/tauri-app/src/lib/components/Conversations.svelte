@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import {
     type Conversation,
     type ConversationSegment,
@@ -25,16 +25,19 @@
   let detailSegments = $state<ConversationSegment[]>([]);
   let detailLoading = $state(false);
   let query = $state("");
-  let startedOn = $state("");
-  const hasFilters = $derived(Boolean(query.trim() || startedOn));
+  let searchFocused = $state(false);
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  const hasFilters = $derived(Boolean(query.trim()));
+  const sections = $derived(groupConversations(conversations));
 
   onMount(() => { void refresh(); });
+  onDestroy(() => { if (searchTimer) clearTimeout(searchTimer); });
 
   async function refresh() {
     loading = true;
     try {
       conversations = hasFilters
-        ? await searchConversations(query.trim(), startedOn || undefined, 50)
+        ? await searchConversations(query.trim(), undefined, 50)
         : await listConversations(50);
     } catch {}
     loading = false;
@@ -42,8 +45,34 @@
 
   function clearFilters() {
     query = "";
-    startedOn = "";
     void refresh();
+  }
+
+  function scheduleSearch() {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => void refresh(), 180);
+  }
+
+  function groupConversations(items: Conversation[]): Array<{ label: string; conversations: Conversation[] }> {
+    const groups = new Map<string, Conversation[]>();
+    for (const conversation of items) {
+      const label = sectionLabel(conversation.started_at);
+      groups.set(label, [...(groups.get(label) || []), conversation]);
+    }
+    return [...groups].map(([label, conversations]) => ({ label, conversations }));
+  }
+
+  function sectionLabel(value: string): string {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Earlier";
+    const today = new Date();
+    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const daysAgo = Math.floor((startOfToday.getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86_400_000);
+    if (daysAgo === 0) return "Today";
+    if (daysAgo === 1) return "Yesterday";
+    if (daysAgo < 7) return "This week";
+    if (date.getFullYear() === today.getFullYear()) return date.toLocaleDateString("en-US", { month: "long" });
+    return String(date.getFullYear());
   }
 
   async function openDetail(id: string) {
@@ -120,9 +149,11 @@
     <div class="filters">
       <div class="query-input">
         <MaterialIcon name="search" size={16} />
-        <input bind:value={query} oninput={() => void refresh()} placeholder="Search conversations" aria-label="Search conversations" />
+        <input bind:value={query} oninput={scheduleSearch} onfocus={() => searchFocused = true} onblur={() => searchFocused = false} placeholder="" aria-label="Search conversations" />
+        {#if !query && !searchFocused}
+          <span class="search-examples" aria-hidden="true"><span>Search “Iran in 2025”</span><span>Find conversations about a project</span><span>What did I say about my plans?</span></span>
+        {/if}
       </div>
-      <input type="date" bind:value={startedOn} onchange={() => void refresh()} aria-label="Conversation date" />
       {#if hasFilters}
         <button type="button" class="ghost xs" onclick={clearFilters}>Clear</button>
       {/if}
@@ -131,7 +162,7 @@
       <div class="empty-state">
         <MaterialIcon name="mic_none" size={48} />
         <h3>{hasFilters ? "No matching conversations" : "No conversations yet"}</h3>
-        <p>{hasFilters ? "Try a different search or date." : "Start recording to create your first conversation."}</p>
+        <p>{hasFilters ? "Try a different search." : "Start recording to create your first conversation."}</p>
         {#if hasFilters}
           <button type="button" class="ghost" onclick={clearFilters}>Clear filters</button>
         {/if}
@@ -145,27 +176,22 @@
         <button type="button" class="ghost xs" onclick={() => void exportConversations("markdown").catch((error) => showToast(error instanceof Error ? error.message : "Export failed"))} title="Export all to Markdown">Markdown</button>
       </div>
       <div class="list">
-        {#each conversations as conv (conv.id)}
-          <button class="conv-row" onclick={() => openDetail(conv.id)}>
-            <div class="conv-left">
-              <MaterialIcon name={conv.source === "capture" ? "mic" : "import_contacts"} size={18} />
+        {#each sections as section (section.label)}
+          <section class="conversation-section" aria-label={section.label}>
+            <h3>{section.label}</h3>
+            <div class="conversation-gallery">
+              {#each section.conversations as conv (conv.id)}
+                <button class="conv-card" onclick={() => openDetail(conv.id)}>
+                  <div class="card-heading">
+                    <span class="conv-source"><MaterialIcon name={conv.source === "capture" ? "mic" : "import_contacts"} size={15} /> {conv.source === "capture" ? "Captured" : "Imported"}</span>
+                    <span class="badge" class:finalized={conv.status === "finalized"} class:recording={conv.status === "recording"}>{statusBadge(conv.status)}</span>
+                  </div>
+                  <div class="conv-title">{conv.title || "Untitled conversation"}</div>
+                  <div class="conv-meta"><span>{formatDate(conv.started_at)}</span><span class="dot">·</span><span>{formatDuration(conv.duration_secs)}</span><span class="dot">·</span><span>{conv.speaker_count} speaker{conv.speaker_count !== 1 ? "s" : ""}</span></div>
+                </button>
+              {/each}
             </div>
-            <div class="conv-body">
-              <div class="conv-title">{conv.title || "Untitled conversation"}</div>
-              <div class="conv-meta">
-                <span>{formatDate(conv.started_at)}</span>
-                <span class="dot">·</span>
-                <span>{formatDuration(conv.duration_secs)}</span>
-                <span class="dot">·</span>
-                <span>{conv.speaker_count} speaker{conv.speaker_count !== 1 ? "s" : ""}</span>
-              </div>
-            </div>
-            <div class="conv-right">
-              <span class="badge" class:finalized={conv.status === "finalized"} class:recording={conv.status === "recording"}>
-                {statusBadge(conv.status)}
-              </span>
-            </div>
-          </button>
+          </section>
         {/each}
       </div>
     {/if}
@@ -174,26 +200,26 @@
 
 <style>
   .convos { height: 100%; display: flex; flex-direction: column; }
-  .filters { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; }
-  .query-input { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--text-muted); }
+  .filters { display: flex; align-items: center; gap: 0; margin-bottom: 14px; padding: 0; }
+  .query-input { position: relative; display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 0 12px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; color: var(--text-muted); }
   .query-input:focus-within { border-color: var(--text-muted); }
   .query-input input { min-width: 0; width: 100%; padding: 7px 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; }
-  .filters > input { padding: 6px 7px; border: 1px solid var(--border); border-radius: 7px; background: transparent; color: var(--text); font: inherit; font-size: 12px; color-scheme: dark; }
+  .search-examples { position: absolute; left: 34px; right: 12px; top: 7px; height: 17px; overflow: hidden; pointer-events: none; font-size: 12px; color: var(--text-muted); }
+  .search-examples span { display: block; height: 17px; animation: search-marquee 9s ease-in-out infinite; }
+  @keyframes search-marquee { 0%, 27% { transform: translateY(0); } 33%, 60% { transform: translateY(-17px); } 66%, 93% { transform: translateY(-34px); } 100% { transform: translateY(0); } }
   .list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
-  .conv-row {
-    display: flex; align-items: center; gap: 12px; padding: 10px 12px;
-    background: transparent; border: 0; color: var(--text); cursor: pointer;
-    text-align: left; width: 100%; border-radius: 8px;
-  }
-  .conv-row:hover { background: var(--hover); }
-  .conv-left { flex-shrink: 0; width: 28px; color: var(--text-muted); display: flex; align-items: center; justify-content: center; }
-  .conv-body { flex: 1; min-width: 0; }
+  .conversation-section { padding: 10px 12px 2px; }
+  .conversation-section h3 { margin: 0 0 7px; font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; }
+  .conversation-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 7px; }
+  .conv-card { display: flex; min-width: 0; min-height: 96px; flex-direction: column; gap: 8px; padding: 11px; background: var(--surface); border: 1px solid var(--border); color: var(--text); cursor: pointer; text-align: left; border-radius: 9px; }
+  .conv-card:hover { background: var(--hover); border-color: var(--text-muted); }
+  .card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+  .conv-source { display: flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 11px; }
   .conv-title { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .conv-meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; display: flex; align-items: center; gap: 4px; }
+  .conv-meta { font-size: 11px; color: var(--text-muted); margin-top: auto; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
   .dot { opacity: 0.4; }
-  .conv-right { flex-shrink: 0; }
   .badge {
-    font-size: 10px; padding: 2px 8px; border-radius: 10px;
+    flex-shrink: 0; font-size: 10px; padding: 2px 8px; border-radius: 10px;
     background: var(--surface); color: var(--text-muted);
   }
   .badge.finalized { background: #1a3a2a; color: #4ade80; }
@@ -211,7 +237,7 @@
   .conversation-skeleton span:nth-child(2) { width: 82%; }
   .conversation-skeleton span:nth-child(3) { width: 68%; }
   @keyframes shimmer { to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .conversation-skeleton span { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .conversation-skeleton span, .search-examples span { animation: none; } .search-examples span:not(:first-child) { display: none; } }
   .empty-state {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     flex: 1; gap: 12px; color: var(--text-muted); padding: 48px;

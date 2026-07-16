@@ -24,6 +24,7 @@
     stopCapture,
   } from "$lib/tauri";
   import { chatProviderConfig } from "$lib/chat-provider";
+  import { chatSystemPrompt } from "$lib/chat-system-prompt";
   import { connectedProviders } from "$lib/provider-models";
 
   let expanded = $state(false);
@@ -279,7 +280,8 @@
     await sleep(160);
 
     try {
-      const system = app.settings.systemPrompt ? [{ role: "system", content: app.settings.systemPrompt }] : [];
+      const systemPrompt = chatSystemPrompt(app.settings.systemPrompt);
+      const system = [{ role: "system", content: systemPrompt }];
       const result = await chatCompletion({
         threadId: floatingThreadId,
         messages: [
@@ -293,6 +295,7 @@
         apiKey: key,
         endpoint,
         stream: true,
+        systemPrompt,
       });
       if (floatingMessages.at(-1)?.sender !== "assistant") {
         floatingMessages = [...floatingMessages, { sender: "assistant", text: result.content, timestamp: "" }];

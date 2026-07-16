@@ -51,7 +51,8 @@ impl MemoryDb {
                 id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-                archived INTEGER NOT NULL DEFAULT 0
+                archived INTEGER NOT NULL DEFAULT 0,
+                pinned INTEGER NOT NULL DEFAULT 0
             );
             INSERT OR IGNORE INTO chat_threads (id, title) VALUES ('t-welcome', 'Welcome');",
         )
@@ -72,6 +73,28 @@ impl MemoryDb {
             )
             .map_err(|e| format!("chat threads migration: {e}"))?;
         }
+        let has_pinned = conn
+            .prepare("PRAGMA table_info(chat_threads)")
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get::<_, String>(1))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| format!("chat threads schema: {e}"))?
+            .iter()
+            .any(|column| column == "pinned");
+        if !has_pinned {
+            conn.execute(
+                "ALTER TABLE chat_threads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .map_err(|e| format!("chat threads migration: {e}"))?;
+        }
+        conn.execute(
+            "INSERT INTO chat_threads (id, title, archived, pinned) VALUES ('t-companion', 'Companion', 0, 0)
+             ON CONFLICT(id) DO UPDATE SET title = 'Companion', archived = 0, pinned = 0",
+            [],
+        )
+        .map_err(|e| format!("companion thread: {e}"))?;
 
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS live_notes (
@@ -82,6 +105,47 @@ impl MemoryDb {
             );",
         )
         .map_err(|e| format!("live_notes table: {e}"))?;
+
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS notes (
+                path TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                summary TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT 'manual',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
+                path UNINDEXED,
+                title,
+                body,
+                summary
+            );
+            CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN
+                INSERT INTO notes_fts(path, title, body, summary)
+                VALUES (new.path, new.title, new.body, new.summary);
+            END;
+            CREATE TRIGGER IF NOT EXISTS notes_ad AFTER DELETE ON notes BEGIN
+                DELETE FROM notes_fts WHERE path = old.path;
+            END;
+            CREATE TRIGGER IF NOT EXISTS notes_au AFTER UPDATE ON notes BEGIN
+                DELETE FROM notes_fts WHERE path = old.path;
+                INSERT INTO notes_fts(path, title, body, summary)
+                VALUES (new.path, new.title, new.body, new.summary);
+            END;
+            INSERT OR IGNORE INTO notes (path, title, body, summary, source, created_at, updated_at)
+            SELECT
+                'live-notes/' || id || '.md',
+                'Live note ' || id,
+                text,
+                substr(trim(replace(replace(text, char(10), ' '), char(13), ' ')), 1, 280),
+                source,
+                created_at,
+                created_at
+            FROM live_notes;",
+        )
+        .map_err(|e| format!("notes tables: {e}"))?;
 
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS conversations (
@@ -111,6 +175,31 @@ impl MemoryDb {
                 thread_id TEXT NOT NULL,
                 text TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS projects (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                instructions TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS project_items (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                source_type TEXT NOT NULL DEFAULT 'note',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (project_id) REFERENCES projects(id)
+            );
+            CREATE TABLE IF NOT EXISTS project_chat_threads (
+                project_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                PRIMARY KEY (project_id, thread_id),
+                FOREIGN KEY (project_id) REFERENCES projects(id),
+                FOREIGN KEY (thread_id) REFERENCES chat_threads(id)
             );
 
             CREATE TABLE IF NOT EXISTS tasks (

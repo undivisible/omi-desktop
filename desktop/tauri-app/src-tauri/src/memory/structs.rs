@@ -87,7 +87,30 @@ pub struct ChatThread {
     pub title: String,
     pub updated_at: String,
     pub archived: bool,
+    pub pinned: bool,
     pub messages: Vec<ChatMessage>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub instructions: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub files: Vec<ProjectItem>,
+    pub sources: Vec<ProjectItem>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ProjectItem {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    pub content: String,
+    pub source_type: String,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -100,6 +123,10 @@ pub struct Conversation {
     pub speaker_count: usize,
     pub status: String,
     pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub score: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -152,6 +179,43 @@ pub struct LiveNote {
     pub text: String,
     pub source: String,
     pub created_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Note {
+    pub path: String,
+    pub title: String,
+    pub body: String,
+    pub summary: String,
+    pub source: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NoteTreeNode {
+    pub path: String,
+    pub title: String,
+    pub summary: String,
+    pub source: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NoteSearchHit {
+    pub note: NoteTreeNode,
+    pub score: f32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NoteOverwriteProposal {
+    pub path: String,
+    pub title: String,
+    pub expected_old_body: String,
+    pub proposed_body: String,
+    pub summary: String,
+    pub diff: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -10,7 +10,8 @@
     setThreadMessages,
   } from "$lib/app.svelte";
   import { isPlaceholderThread } from "$lib/thread-placeholders";
-  import { desktopNav, mobileNav } from "$lib/mobile-nav";
+  import { mobileNav } from "$lib/mobile-nav";
+  import { moveSidebarItem, visibleSidebarItems } from "$lib/sidebar-navigation";
   import type { HomeCard } from "$lib/home-cards";
   import { fade } from "svelte/transition";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
@@ -33,6 +34,13 @@
     renameChatThread,
     archiveChatThread,
     deleteChatThread,
+    setChatThreadPinned,
+    listProjects,
+    createProject,
+    linkProjectChat,
+    setProjectInstructions,
+    addProjectFiles,
+    readChatAttachment,
     getMemoryGraph,
     listProactiveEvents,
     getMemoryPath,
@@ -40,6 +48,7 @@
     getCrispUnread,
     getTrialMetadata,
   } from "$lib/tauri";
+  import { open } from "@tauri-apps/plugin-dialog";
   import { getProactiveBriefing, type ProactiveBriefing as ProactiveBriefingData } from "$lib/proactive-briefing";
   import { crispNotificationBody, newCrispMessages } from "$lib/crisp";
   import { trialNudge, trialNudgeMessage } from "$lib/trial";
@@ -53,6 +62,10 @@
   let capturingShortcut = $state(false);
   let threadMenu = $state<string | null>(null);
   let currentsHintOpen = $state(false);
+  let projectName = $state("");
+  let projectInstructions = $state("");
+  let projectSaving = $state(false);
+  let draggedSidebarItem = $state<string | null>(null);
 
   function markHelpRead() {
     app.helpUnread = 0;
@@ -190,7 +203,6 @@
     unlistenBriefing?.();
   });
 
-  const nav = desktopNav;
 
   async function hydrateWorkspace() {
     try {
@@ -210,8 +222,12 @@
             updatedAt: Date.parse(thread.updated_at) || Date.now(),
             messages: thread.messages,
             embeds: [],
+            pinned: thread.pinned ?? false,
+            projectId: thread.project_id,
           }));
         app.activeThreadId = app.threads[0]?.id || "";
+        app.companionThreadId = app.settings.companionThreadId || "t-companion";
+        app.projects = await listProjects();
         app.chat = app.threads[0]?.messages || [];
         await refreshGraph();
         try {
@@ -229,7 +245,9 @@
     providerKeys?: Record<string, { key: string; endpoint?: string; model?: string }>;
   };
 
-  const threads = $derived(filterThreads(app.threadQuery));
+  const threads = $derived([...filterThreads(app.threadQuery).filter((thread) => thread.id !== app.companionThreadId)].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt));
+  const sidebarNav = $derived(visibleSidebarItems(app.settings.sidebarOrder, app.settings.hiddenSidebarItems));
+  const activeProject = $derived(app.projects.find((project) => project.id === app.activeProjectId));
   const cards = $derived(app.homeCards);
 
   async function toggleNotch() {
@@ -263,30 +281,86 @@
     }
   }
 
-  async function newChat() {
+  async function newChat(companion = false) {
+    if (companion && app.companionThreadId && app.threads.some((thread) => thread.id === app.companionThreadId)) {
+      openThread(app.companionThreadId);
+      return;
+    }
     const id = `t-${Date.now()}`;
-    const thread = { id, title: "New chat", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [] };
+    const thread = { id, title: companion ? "Companion" : "New chat", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: companion ? null : app.activeProjectId || null };
     try { await createChatThread(id, thread.title); } catch (err) { showToast(err instanceof Error ? err.message : "Could not create chat"); return; }
+    if (thread.projectId) await linkProjectChat(thread.projectId, id);
     app.threads = [thread, ...app.threads];
     app.activeThreadId = id;
     app.chat = [];
+    app.chatMode = companion ? "companion" : "general";
+    if (companion) {
+      app.companionThreadId = id;
+      app.settings.companionThreadId = id;
+      await saveSettings(app.settings);
+    }
     app.screen = "dashboard";
+  }
+
+  async function openCompanion() {
+    app.chatMode = "companion";
+    const id = app.companionThreadId;
+    if (id && app.threads.some((thread) => thread.id === id)) {
+      openThread(id);
+      return;
+    }
+    await newChat(true);
+  }
+
+  function openGeneral() {
+    app.chatMode = "general";
+    const thread = app.threads.find((item) => item.id !== app.companionThreadId) || app.threads[0];
+    if (thread) openThread(thread.id);
+    else void newChat();
   }
 
   function openThread(id: string) {
     threadMenu = null;
+    app.chatMode = id === app.companionThreadId ? "companion" : "general";
     app.activeThreadId = id;
     const t = app.threads.find((x) => x.id === id);
     app.chat = t?.messages ?? [];
     app.screen = "dashboard";
   }
 
-  function closeThreadMenu() {
+  function closeThreadMenu(event?: MouseEvent) {
+    if (event?.target instanceof Element && event.target.closest(".thread-row")) return;
     threadMenu = null;
   }
 
   function handleThreadMenuKeydown(event: KeyboardEvent) {
     if (event.key === "Escape") closeThreadMenu();
+  }
+
+  function sidebarActive(id: string) {
+    if (id === "chats") return app.screen === "dashboard" && app.chatMode === "general";
+    if (id === "companion") return app.screen === "dashboard" && app.chatMode === "companion";
+    if (id === "home") return app.screen === "dashboard";
+    return app.screen === sidebarNav.find((item) => item.id === id)?.screen;
+  }
+
+  function openSidebarItem(id: string) {
+    if (id === "chats") return openGeneral();
+    if (id === "companion") return void openCompanion();
+    if (id === "projects") {
+      app.chatMode = "general";
+      app.screen = "projects";
+      return;
+    }
+    const item = sidebarNav.find((navItem) => navItem.id === id);
+    if (item) go(item.screen);
+  }
+
+  function reorderSidebar(beforeId: string) {
+    if (!draggedSidebarItem || draggedSidebarItem === beforeId) return;
+    app.settings.sidebarOrder = moveSidebarItem(app.settings.sidebarOrder, draggedSidebarItem, beforeId);
+    draggedSidebarItem = null;
+    debouncedSave();
   }
 
   function removeThread(id: string) {
@@ -311,6 +385,75 @@
       showToast(error instanceof Error ? error.message : "Could not rename chat");
     } finally {
       closeThreadMenu();
+    }
+  }
+
+  async function togglePinned(thread: typeof app.threads[number]) {
+    try {
+      const pinned = !thread.pinned;
+      await setChatThreadPinned(thread.id, pinned);
+      app.threads = app.threads.map((item) => item.id === thread.id ? { ...item, pinned } : item);
+      showToast(pinned ? "Chat pinned" : "Chat unpinned");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update pin");
+    } finally {
+      closeThreadMenu();
+    }
+  }
+
+  async function createNewProject() {
+    const name = projectName.trim();
+    if (!name || projectSaving) return;
+    projectSaving = true;
+    try {
+      const project = { id: `p-${Date.now()}`, name, instructions: "", created_at: "", updated_at: "", files: [], sources: [] };
+      await createProject(project.id, project.name);
+      app.projects = [project, ...app.projects];
+      app.activeProjectId = project.id;
+      projectName = "";
+      projectInstructions = project.instructions || "";
+      if (app.activeThreadId) await linkProjectChat(project.id, app.activeThreadId);
+      showToast("Project created");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not create project");
+    } finally {
+      projectSaving = false;
+    }
+  }
+
+  async function selectProject(id: string) {
+    app.activeProjectId = id;
+    const project = app.projects.find((item) => item.id === id);
+    projectInstructions = project?.instructions || "";
+  }
+
+  async function saveProjectInstructions() {
+    if (!activeProject || projectSaving) return;
+    projectSaving = true;
+    try {
+      await setProjectInstructions(activeProject.id, projectInstructions);
+      app.projects = app.projects.map((project) => project.id === activeProject.id ? { ...project, instructions: projectInstructions } : project);
+      showToast("Project instructions saved");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not save instructions");
+    } finally {
+      projectSaving = false;
+    }
+  }
+
+  async function addFilesToProject() {
+    if (!activeProject || projectSaving) return;
+    const selected = await open({ multiple: true, title: "Add project files" });
+    if (!selected) return;
+    projectSaving = true;
+    try {
+      const files = await Promise.all((Array.isArray(selected) ? selected : [selected]).map(async (path) => ({ id: `${activeProject.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, name: path.split(/[/\\]/).at(-1) || path, content: await readChatAttachment(path) })));
+      await addProjectFiles(activeProject.id, files);
+      app.projects = app.projects.map((project) => project.id === activeProject.id ? { ...project, files: [...project.files, ...files.map((file) => ({ ...file, project_id: activeProject.id, title: file.name, source_type: "file", created_at: "", updated_at: "" }))] } : project);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not add files");
+    } finally {
+      projectSaving = false;
     }
   }
 
@@ -385,12 +528,17 @@
   {#if !app.mobile}
     <aside class="sidebar">
       <nav class="side-nav" aria-label="Main">
-        {#each nav as item (item.id)}
+        {#each sidebarNav as item (item.id)}
           <button
             type="button"
             class="nav-item"
-            class:on={app.screen === item.id || (item.id === "dashboard" && app.screen === "dashboard")}
-            onclick={() => go(item.id)}
+            class:on={sidebarActive(item.id)}
+            draggable="true"
+            ondragstart={() => (draggedSidebarItem = item.id)}
+            ondragend={() => (draggedSidebarItem = null)}
+            ondragover={(event) => event.preventDefault()}
+            ondrop={() => reorderSidebar(item.id)}
+            onclick={() => openSidebarItem(item.id)}
           >
             <MaterialIcon name={item.icon} size={18} />
             <span>{item.label}</span>
@@ -414,13 +562,16 @@
                 class="thread"
                 class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
                 onclick={() => openThread(t.id)}
-                oncontextmenu={(event) => { event.preventDefault(); threadMenu = t.id; }}
+                oncontextmenu={(event) => { event.preventDefault(); event.stopPropagation(); threadMenu = t.id; }}
                 aria-haspopup="menu"
                 aria-expanded={threadMenu === t.id}
               >
                 <div class="tt">{t.title}</div>
                 <div class="tp">{t.preview}</div>
               </button>
+              {#if t.pinned}
+                <span class="thread-pin" aria-label="Pinned"><MaterialIcon name="push_pin" size={14} /></span>
+              {/if}
               <button
                 type="button"
                 class="thread-archive"
@@ -432,15 +583,17 @@
               </button>
               {#if threadMenu === t.id}
                 <div class="thread-menu" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+                  <button type="button" role="menuitem" onclick={() => void togglePinned(t)}>{t.pinned ? "Unpin" : "Pin"}</button>
                   <button type="button" role="menuitem" onclick={() => void renameThread(t)}>Rename</button>
                   <button type="button" role="menuitem" onclick={() => void archiveThread(t.id)}>Archive</button>
                   <button type="button" role="menuitem" class="danger" onclick={() => void deleteThread(t.id)}>Delete</button>
                 </div>
               {/if}
             </div>
-          {:else}
-            <div class="empty-side">No chats yet</div>
           {/each}
+          {#if !threads.length}
+            <div class="empty-side">No chats yet</div>
+          {/if}
         </div>
       </div>
 
@@ -470,6 +623,26 @@
             {:else if app.screen === "tasks"}
               <div class="list-page full">
                 <Tasks />
+              </div>
+            {:else if app.screen === "projects"}
+              <div class="projects-page">
+                <div class="projects-header"><div><h1>Projects</h1><p>Shared local context for focused work.</p></div><div class="project-create"><input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} /><button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving}>Create</button></div></div>
+                <div class="projects-layout">
+                  <div class="project-list" aria-label="Projects">
+                    {#each app.projects as project (project.id)}<button type="button" class:active={project.id === app.activeProjectId} onclick={() => void selectProject(project.id)}><span>{project.name}</span><small>{project.files.length + project.sources.length} sources</small></button>{/each}
+                    {#if !app.projects.length}<p class="project-list-empty">Create a project to give Omi shared context.</p>{/if}
+                  </div>
+                  {#if activeProject}
+                    <section class="project-detail">
+                      <header class="project-detail-header"><div><h2>{activeProject.name}</h2><p>Omi’s local context is included automatically.</p></div><button type="button" class="project-add-source" onclick={() => void addFilesToProject()} disabled={projectSaving}><MaterialIcon name="add" size={16} /> Add source</button></header>
+                      <div class="project-summary"><div><strong>{activeProject.files.length + activeProject.sources.length}</strong><span>sources</span></div><div><strong>Local</strong><span>files and embeddings stay on this device</span></div></div>
+                      <label for="project-instructions">Project instructions</label>
+                      <textarea id="project-instructions" bind:value={projectInstructions} placeholder="How should Omi use this project’s context?"></textarea>
+                      <div class="project-instructions-footer"><span>Applied before project context.</span><button type="button" class="project-save" onclick={() => void saveProjectInstructions()} disabled={projectSaving}>Save</button></div>
+                      <section class="project-context" aria-label="Project sources"><h3>Context</h3><div class="project-source-list"><div class="project-source automatic"><MaterialIcon name="psychology" size={16} /><div><strong>Omi context</strong><span>Automatically available to this project</span></div></div>{#each activeProject.files as file (file.id)}<div class="project-source"><MaterialIcon name="attach_file" size={16} /><div><strong>{file.title}</strong><span>File</span></div></div>{/each}{#each activeProject.sources as source (source.id)}<div class="project-source"><MaterialIcon name="chat" size={16} /><div><strong>{source.title}</strong><span>Chat</span></div></div>{/each}</div></section>
+                    </section>
+                  {:else}<div class="project-empty">Create or select a project to set its context.</div>{/if}
+                </div>
               </div>
             {:else}
               <!-- Home = chat surface -->
@@ -598,17 +771,77 @@
     display: flex;
     flex-direction: column;
     border-top: 1px solid var(--border-subtle);
-    padding-top: 8px;
+    padding-top: 0;
+  }
+  .project-list button, .project-save, .project-create button, .project-add-source {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+  }
+  .project-list button:hover, .project-list button.active, .project-save:hover, .project-create button:hover { background: var(--bg-active); color: var(--text); }
+  .project-create { display: flex; gap: 8px; align-items: center; }
+  .project-create input, .project-detail textarea {
+    min-width: 0;
+    width: 100%;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    padding: 8px 10px;
+  }
+  .project-create button { padding: 8px 10px; background: var(--bg-element); color: var(--text); }
+  .project-list { display: flex; flex-direction: column; min-height: 180px; }
+  .project-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; text-align: left; }
+  .project-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .project-list button small { flex: 0 0 auto; color: var(--text-muted); font-size: 11px; }
+  .project-list-empty { margin: 0; padding: 12px; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+  .project-detail textarea { min-height: 112px; resize: vertical; line-height: 1.5; }
+  .projects-page { height: 100%; overflow: auto; padding: 36px clamp(24px, 5vw, 72px); }
+  .projects-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; max-width: 1120px; margin: 0 auto 28px; }
+  .projects-header h1, .project-detail h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+  .projects-header p, .project-detail-header p { margin: 6px 0 0; color: var(--text-muted); font-size: 13px; }
+  .projects-layout { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 720px); gap: 40px; max-width: 1120px; margin: 0 auto; }
+  .projects-layout .project-list { margin: 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
+  .project-detail { min-width: 0; }
+  .project-detail-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding-bottom: 24px; border-bottom: 1px solid var(--border-subtle); }
+  .project-add-source { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 8px 10px; background: var(--text); color: var(--bg); }
+  .project-add-source:disabled { opacity: 0.5; cursor: default; }
+  .project-summary { display: flex; gap: 28px; padding: 20px 0; border-bottom: 1px solid var(--border-subtle); }
+  .project-summary div { display: grid; gap: 2px; }
+  .project-summary strong { font-size: 14px; color: var(--text); }
+  .project-summary span { color: var(--text-muted); font-size: 12px; }
+  .project-detail label { display: block; margin: 24px 0 8px; color: var(--text); font-size: 13px; font-weight: 600; }
+  .project-instructions-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 8px; }
+  .project-instructions-footer span { color: var(--text-muted); font-size: 12px; }
+  .project-save { padding: 7px 10px; background: var(--bg-element); color: var(--text); }
+  .project-context { margin-top: 28px; }
+  .project-context h3 { margin: 0 0 10px; color: var(--text); font-size: 13px; }
+  .project-source-list { border-top: 1px solid var(--border-subtle); }
+  .project-source { display: flex; align-items: flex-start; gap: 10px; padding: 11px 4px; border-bottom: 1px solid var(--border-subtle); color: var(--text-muted); }
+  .project-source.automatic { color: var(--text); }
+  .project-source div { min-width: 0; display: grid; gap: 2px; }
+  .project-source strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; font-weight: 500; }
+  .project-source span { color: var(--text-muted); font-size: 11px; }
+  .project-empty { color: var(--text-muted); padding: 18px 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
+  @media (max-width: 720px) {
+    .projects-page { padding: 24px 16px; }
+    .projects-header, .project-detail-header { align-items: flex-start; flex-direction: column; }
+    .projects-layout { grid-template-columns: 1fr; gap: 28px; }
   }
   .search {
-    margin: 0 10px 8px;
+    margin: 0;
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 7px 10px;
-    border-radius: 4px;
+    border-radius: 0;
     background: transparent;
     border: 0;
+    border-bottom: 1px solid var(--border-subtle);
     color: var(--text-muted);
     transition: background 120ms ease;
   }
@@ -657,6 +890,14 @@
   .thread.active {
     background: var(--bg-active);
   }
+  .thread-pin {
+    position: absolute;
+    top: 11px;
+    right: 10px;
+    display: grid;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
   .thread-archive {
     position: absolute;
     top: 50%;
@@ -677,6 +918,11 @@
   .thread-row:focus-within .thread-archive,
   .thread-row.menu-open .thread-archive {
     opacity: 1;
+  }
+  .thread-row:hover .thread-pin,
+  .thread-row:focus-within .thread-pin,
+  .thread-row.menu-open .thread-pin {
+    opacity: 0;
   }
   .thread-archive:hover,
   .thread-archive:focus-visible {
@@ -717,6 +963,9 @@
     color: var(--danger);
   }
   .tt {
+    display: flex;
+    align-items: center;
+    gap: 3px;
     font-size: 12px;
     font-weight: 600;
   }

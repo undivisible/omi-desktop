@@ -3,6 +3,30 @@ export type GraphEdge = { source: string; target: string; label: string };
 
 export const MAX_RENDERED_GRAPH_NODES = 64;
 
+export type GraphPoint = { x: number; y: number; label: string };
+
+export function fitKnowledgeGraph(points: GraphPoint[], width: number, height: number, radius: number): { scale: number; offsetX: number; offsetY: number } {
+  if (!points.length || width <= 0 || height <= 0) return { scale: 1, offsetX: 0, offsetY: 0 };
+
+  const bounds = points.reduce((result, point) => {
+    const halfLabelWidth = Math.min(point.label.length, 20) * 3 + 4;
+    result.left = Math.min(result.left, point.x - Math.max(radius, halfLabelWidth));
+    result.right = Math.max(result.right, point.x + Math.max(radius, halfLabelWidth));
+    result.top = Math.min(result.top, point.y - radius);
+    result.bottom = Math.max(result.bottom, point.y + radius + 16);
+    return result;
+  }, { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
+  const padding = Math.max(radius * 2, 24);
+  const contentWidth = Math.max(1, bounds.right - bounds.left + padding * 2);
+  const contentHeight = Math.max(1, bounds.bottom - bounds.top + padding * 2);
+  const scale = Math.max(0.05, Math.min(1, width / contentWidth, height / contentHeight));
+  return {
+    scale,
+    offsetX: width / 2 - ((bounds.left + bounds.right) / 2) * scale,
+    offsetY: height / 2 - ((bounds.top + bounds.bottom) / 2) * scale,
+  };
+}
+
 export function renderedKnowledgeGraph(nodes: GraphNode[], edges: GraphEdge[]): [GraphNode[], GraphEdge[]] {
   const realNodes = nodes.filter((node) => !["user", "omi"].includes(node.id));
   const renderedNodes = realNodes.slice(0, MAX_RENDERED_GRAPH_NODES);

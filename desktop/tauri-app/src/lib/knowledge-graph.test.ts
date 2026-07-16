@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hasMeaningfulMemoryGraph, MAX_RENDERED_GRAPH_NODES, normalizeKnowledgeGraph, renderedKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
+import { fitKnowledgeGraph, hasMeaningfulMemoryGraph, MAX_RENDERED_GRAPH_NODES, normalizeKnowledgeGraph, renderedKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
 
 test("normalizes the cloud knowledge graph response", () => {
   expect(JSON.stringify(normalizeKnowledgeGraph({
@@ -38,4 +38,14 @@ test("bounds cloud graph data before it reaches the context screen", () => {
   });
   expect(nodes.length).toBe(MAX_RENDERED_GRAPH_NODES);
   expect(JSON.stringify(edges)).toBe("[]");
+});
+
+test("fits every graph label inside the available viewport", () => {
+  const view = fitKnowledgeGraph([
+    { x: -400, y: -120, label: "A long memory label" },
+    { x: 560, y: 280, label: "Second node" },
+  ], 400, 240, 16);
+  expect(view.scale < 1).toBe(true);
+  expect(view.offsetX > 0).toBe(true);
+  expect(view.offsetY > 0).toBe(true);
 });

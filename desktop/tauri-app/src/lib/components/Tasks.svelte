@@ -44,6 +44,21 @@
     return raw === "today" && t.status !== "complete";
   }).length);
 
+  type TaskGroup = { label: string; tasks: Task[] };
+
+  const taskGroups = $derived.by((): TaskGroup[] => {
+    const groups = new Map<string, Task[]>();
+    for (const task of filteredTasks) {
+      const group = task.status === "complete" ? "Completed" : taskGroup(task);
+      groups.set(group, [...(groups.get(group) ?? []), task]);
+    }
+    return ["Overdue", "Today", "Upcoming", "No date", "Completed"]
+      .flatMap((label) => {
+        const grouped = groups.get(label);
+        return grouped?.length ? [{ label, tasks: grouped }] : [];
+      });
+  });
+
   const dueLabel = $derived(() => {
     if (newDueDate) {
       const d = new Date(newDueDate);
@@ -190,6 +205,20 @@
     return `${base} bg-[var(--bg-element)] text-[var(--text-muted)]`;
   }
 
+  function taskGroup(task: Task): string {
+    const raw = task.due_date || task.category;
+    if (raw === "today") return "Today";
+    if (raw === "tomorrow" || raw === "later") return "Upcoming";
+    if (!task.due_date) return "No date";
+    const due = new Date(task.due_date);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    due.setHours(0, 0, 0, 0);
+    if (due < today) return "Overdue";
+    if (due.getTime() === today.getTime()) return "Today";
+    return "Upcoming";
+  }
+
   function dueOf(task: Task): { label: string; cls: string } | null {
     const base = "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none whitespace-nowrap";
     const raw =
@@ -285,10 +314,17 @@
         <div class="text-[12px] text-[var(--text-muted)]">Press <kbd class="rounded border border-[var(--border-subtle)] bg-[var(--bg-element)] px-1 font-sans text-[10px]">c</kbd> to create one</div>
       </div>
     {:else}
-      <div class="flex flex-col gap-1">
-        {#each filteredTasks as task (task.id)}
-          {@const due = dueOf(task)}
-          <div
+      <div class="flex flex-col gap-4">
+        {#each taskGroups as group (group.label)}
+          <section>
+            <div class="mb-1.5 flex items-center gap-2 px-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+              <span>{group.label}</span>
+              <span class="text-[var(--text-muted)]/60">{group.tasks.length}</span>
+            </div>
+            <div class="flex flex-col gap-1">
+              {#each group.tasks as task (task.id)}
+                {@const due = dueOf(task)}
+                <div
             class="group flex items-center gap-2.5 rounded-[10px] border border-transparent px-2.5 py-2 transition-colors {task.status === "complete" ? "opacity-40" : ""} {selectedId === task.id ? "border-[var(--border-subtle)] bg-[var(--bg-element)]" : "hover:bg-[var(--bg-elevated)]"} {app.mobile ? 'min-h-[44px]' : ''}"
             role="button"
             tabindex="0"
@@ -297,7 +333,7 @@
             onkeydown={(e) => {
               if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectedId = task.id; }
             }}
-          >
+                >
             <button
               type="button"
               class="flex shrink-0 cursor-pointer items-center border-0 bg-transparent p-0 {task.status === "complete" ? "text-[var(--accent)]" : "text-[var(--text-muted)] hover:text-[var(--accent)]"}"
@@ -352,7 +388,10 @@
                 <MaterialIcon name="close" size={14} />
               </button>
             </div>
-          </div>
+                </div>
+              {/each}
+            </div>
+          </section>
         {/each}
       </div>
     {/if}

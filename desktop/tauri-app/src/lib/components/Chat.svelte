@@ -7,6 +7,8 @@
   import ProviderModelPicker from "$lib/components/ProviderModelPicker.svelte";
   import { chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
   import { chatCommandHelp, parseChatCommand, resolveModelSelection } from "$lib/chat-commands";
+  import { chatSystemPrompt } from "$lib/chat-system-prompt";
+  import { renderMarkdown } from "$lib/markdown";
   import { refreshProviderModels } from "$lib/provider-model-refresh";
   import { formatRecordingDuration } from "$lib/recording-duration";
   import { listen } from "@tauri-apps/api/event";
@@ -76,6 +78,7 @@
   const activeProvider = $derived(app.settings.provider);
   const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
   const chatProviders = $derived(connectedProviders(app.settings, app.providerKeys));
+  const activeProject = $derived(app.projects.find((project) => project.id === app.activeProjectId));
 
   async function refreshModels(provider: string) {
     const credential = app.providerKeys[provider];
@@ -257,17 +260,18 @@
         throw new Error("This provider needs an API key for chat.");
       }
       if (!model) throw new Error("Choose a model after connecting this provider.");
-      const sysMsgs = app.settings.systemPrompt ? [{ role: "system", content: app.settings.systemPrompt }] : [];
+      const systemPrompt = chatSystemPrompt(app.settings.systemPrompt);
       const result = await chatCompletion({
         threadId,
-        messages: [...sysMsgs, ...providerMessages.map((m) => ({ role: m.sender === "user" ? "user" : "assistant", content: m.text }))],
+        messages: [{ role: "system", content: systemPrompt }, ...providerMessages.map((m) => ({ role: m.sender === "user" ? "user" : "assistant", content: m.text }))],
         model,
         apiKey: key,
         endpoint,
         stream: true,
         engine: app.settings.engine ?? "direct",
         computerUse: app.settings.computerUseEnabled ?? false,
-        systemPrompt: app.settings.systemPrompt,
+        systemPrompt,
+        projectId: app.chatMode === "general" ? app.activeProjectId || undefined : undefined,
       });
       if (!streamingThreads.delete(threadId)) {
         const currentMessages = app.threads.find((thread) => thread.id === threadId)?.messages || threadMessages;
@@ -427,13 +431,20 @@
       {#each app.chat as msg, i (i + msg.sender + msg.text)}
         <div class="bubble" class:user={msg.sender === "user"} class:agent={msg.sender !== "user"}>
           <div class="who">{msg.sender === "user" ? "You" : "Omi"}</div>
-          <div class="text">{msg.text}</div>
+          <div class="text">{#if msg.sender === "assistant"}{@html renderMarkdown(msg.text)}{:else}{msg.text}{/if}</div>
         </div>
       {/each}
     {/if}
   </div>
 
   <div class="mt-auto shrink-0 overflow-hidden rounded-[10px] bg-[var(--bg-active)] font-[system-ui,sans-serif] antialiased [font-synthesis:none]">
+    {#if app.chatMode === "general" && activeProject}
+      <div class="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)]">
+        <MaterialIcon name="folder" size={13} /> <span>{activeProject.name}</span><span>· Omi context</span>
+      </div>
+    {:else if app.chatMode === "companion"}
+      <div class="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)]"><MaterialIcon name="favorite" size={13} /> Companion</div>
+    {/if}
     {#if modelPickerOpen}
       <ProviderModelPicker
         providers={chatProviders}
@@ -589,7 +600,37 @@
     font-size: 14px;
     line-height: 1.5;
     color: var(--text);
-    white-space: pre-wrap;
+  }
+  .text :global(p), .text :global(ul), .text :global(ol), .text :global(blockquote), .text :global(pre) {
+    margin: 0 0 0.75em;
+  }
+  .text :global(p:last-child), .text :global(ul:last-child), .text :global(ol:last-child), .text :global(blockquote:last-child), .text :global(pre:last-child) {
+    margin-bottom: 0;
+  }
+  .text :global(h1), .text :global(h2), .text :global(h3) {
+    margin: 0 0 0.5em;
+    font-size: 1em;
+  }
+  .text :global(ul), .text :global(ol) {
+    padding-left: 1.25em;
+  }
+  .text :global(blockquote) {
+    border-left: 2px solid var(--border-subtle);
+    padding-left: 0.75em;
+    color: var(--text-muted);
+  }
+  .text :global(pre) {
+    overflow: auto;
+    padding: 0.75em;
+    border-radius: 6px;
+    background: var(--bg-active);
+  }
+  .text :global(code) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .text :global(a) {
+    color: inherit;
+    text-decoration: underline;
   }
   :global(.chat-composer) {
     width: 100%;

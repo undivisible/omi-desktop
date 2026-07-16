@@ -137,11 +137,14 @@ use scan::{
 
 use capture_policy::SystemAudioCaptureMode;
 use commands::conversations::{
-    archive_chat_thread, create_chat_thread, delete_chat_draft, delete_chat_thread,
+    add_project_files, add_project_sources, apply_note_overwrite, archive_chat_thread,
+    create_chat_thread, create_note, create_project, delete_chat_draft, delete_chat_thread,
     delete_conversation, finalize_conversation, get_chat_threads, get_conversation,
-    get_conversation_segments, get_memory_graph, get_memory_path, list_chat_drafts,
-    list_conversations, load_chat_draft, rename_chat_thread, rename_conversation_speaker,
-    save_chat_draft, search_conversations, start_new_conversation, update_conversation_segment,
+    get_conversation_segments, get_memory_graph, get_memory_path, get_note, link_project_chat,
+    list_chat_drafts, list_conversations, list_notes_tree, list_projects, load_chat_draft,
+    propose_note_overwrite, rename_chat_thread, rename_conversation_speaker, save_chat_draft,
+    search_conversations, search_notes, set_chat_thread_pinned, set_project_instructions,
+    start_new_conversation, update_conversation_segment,
 };
 use memory::{FocusSession, LiveNote, MeetingBrief, MemoryDb, MemorySearchHit, StoredInsight};
 
@@ -523,6 +526,13 @@ fn uses_xai_oauth_chat(endpoint: Option<&str>, oauth_state: OAuthState) -> bool 
     oauth_state == OAuthState::Connected && endpoint.is_some_and(|url| url.contains("api.x.ai"))
 }
 
+fn xai_oauth_model_ids() -> impl Iterator<Item = &'static str> {
+    rs_ai::XAI_OAUTH_MODEL_IDS
+        .iter()
+        .copied()
+        .chain(std::iter::once("grok-composer-2.5-fast"))
+}
+
 #[cfg(test)]
 mod provider_model_tests {
     use super::{
@@ -564,6 +574,7 @@ mod provider_model_tests {
         assert!(!uses_xai_oauth_catalog("grok", OAuthState::Idle));
         assert!(rs_ai::XAI_OAUTH_MODEL_IDS.contains(&"grok-4.5"));
         assert!(rs_ai::XAI_OAUTH_MODEL_IDS.contains(&"grok-build-0.1"));
+        assert!(super::xai_oauth_model_ids().any(|model| model == "grok-composer-2.5-fast"));
     }
 
     #[test]
@@ -590,10 +601,7 @@ async fn list_provider_models(
         return Ok(Vec::new());
     }
     if uses_xai_oauth_catalog(&provider, state.oauth.verified_status(&provider)) {
-        return Ok(rs_ai::XAI_OAUTH_MODEL_IDS
-            .iter()
-            .map(|model| (*model).to_owned())
-            .collect());
+        return Ok(xai_oauth_model_ids().map(str::to_owned).collect());
     }
     let token = if let Some(api_key) = api_key.filter(|key| !key.trim().is_empty()) {
         api_key
@@ -1974,6 +1982,7 @@ struct ChatCompletionInput {
     engine: Option<String>,
     computer_use: Option<bool>,
     system_prompt: Option<String>,
+    project_id: Option<String>,
 }
 
 struct ChatStreamInput {
@@ -2002,6 +2011,7 @@ async fn chat_completion(
         engine,
         computer_use,
         system_prompt,
+        project_id,
     } = input;
 
     if engine.as_deref() == Some("rotary") {
@@ -2016,11 +2026,12 @@ async fn chat_completion(
             stream.unwrap_or(false),
             computer_use.unwrap_or(false),
             system_prompt,
+            project_id,
         )
         .await;
     }
 
-    let msgs: Vec<backend_bridge::ChatMsg> = messages
+    let mut msgs: Vec<backend_bridge::ChatMsg> = messages
         .iter()
         .filter_map(|m| {
             Some(backend_bridge::ChatMsg {
@@ -2035,6 +2046,48 @@ async fn chat_completion(
         .collect();
 
     let latest_user_message = latest_user_message(&messages);
+    let project_context = state.memory.chat_context(
+        &thread_id,
+        project_id.as_deref(),
+        latest_user_message.as_deref().unwrap_or_default(),
+    )?;
+    if !project_context.is_empty() {
+        msgs.insert(
+            0,
+            backend_bridge::ChatMsg {
+                role: "system".into(),
+                text: project_context.clone(),
+            },
+        );
+    }
+    if msgs
+        .iter()
+        .filter(|message| message.role == "user" || message.role == "assistant")
+        .count()
+        <= 1
+    {
+        let mut history = state
+            .memory
+            .recent_chat_history(&thread_id, 16)?
+            .into_iter()
+            .map(|message| backend_bridge::ChatMsg {
+                role: message.sender,
+                text: message.text,
+            })
+            .collect::<Vec<_>>();
+        if let Some(current) = latest_user_message.as_ref() {
+            if history
+                .last()
+                .is_some_and(|message| message.role == "user" && message.text == *current)
+            {
+                history.pop();
+            }
+        }
+        msgs.splice(
+            usize::from(!project_context.is_empty())..usize::from(!project_context.is_empty()),
+            history,
+        );
+    }
     let xai_oauth = uses_xai_oauth_chat(endpoint.as_deref(), state.oauth.verified_status("grok"));
     let api_key = if xai_oauth {
         fresh_xai_access_token(&state.oauth).await?
@@ -2120,6 +2173,7 @@ async fn chat_completion_rotary(
     stream: bool,
     computer_use: bool,
     system_prompt: Option<String>,
+    project_id: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let latest_user_message = latest_user_message(&messages);
     let prompt_text = messages
@@ -2128,6 +2182,15 @@ async fn chat_completion_rotary(
         .and_then(|m| m.get("content").or_else(|| m.get("text"))?.as_str())
         .unwrap_or("")
         .to_string();
+    let project_context =
+        state
+            .memory
+            .chat_context(&thread_id, project_id.as_deref(), &prompt_text)?;
+    let prompt_text = if project_context.is_empty() {
+        prompt_text
+    } else {
+        format!("{project_context}\n\n{prompt_text}")
+    };
 
     let config = rotary_engine::RotaryConfig {
         api_key: Some(api_key),
@@ -3760,6 +3823,19 @@ pub fn run() {
             rename_chat_thread,
             archive_chat_thread,
             delete_chat_thread,
+            set_chat_thread_pinned,
+            list_projects,
+            create_project,
+            set_project_instructions,
+            link_project_chat,
+            add_project_files,
+            add_project_sources,
+            list_notes_tree,
+            get_note,
+            create_note,
+            propose_note_overwrite,
+            apply_note_overwrite,
+            search_notes,
             get_memory_graph,
             get_memory_path,
             list_focus_sessions,

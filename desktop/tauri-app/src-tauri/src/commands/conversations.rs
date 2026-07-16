@@ -1,5 +1,8 @@
 use crate::{
-    memory::{Conversation, ConversationSegment, MemoryDb, MemoryEdge, MemoryNode},
+    memory::{
+        Conversation, ConversationSegment, MemoryDb, MemoryEdge, MemoryNode, Note,
+        NoteOverwriteProposal, NoteSearchHit, NoteTreeNode,
+    },
     AppState,
 };
 
@@ -39,6 +42,195 @@ pub fn archive_chat_thread(state: tauri::State<'_, AppState>, id: String) -> Res
 #[tauri::command]
 pub fn delete_chat_thread(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
     state.memory.delete_chat_thread(&id)
+}
+
+#[tauri::command]
+pub fn set_chat_thread_pinned(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    pinned: bool,
+) -> Result<(), String> {
+    state.memory.set_chat_thread_pinned(&id, pinned)
+}
+
+#[tauri::command]
+pub fn list_projects(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<crate::memory::Project>, String> {
+    state.memory.list_projects()
+}
+
+#[tauri::command]
+pub fn create_project(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    name: String,
+    instructions: Option<String>,
+) -> Result<(), String> {
+    state
+        .memory
+        .create_project(&id, &name, instructions.as_deref().unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn set_project_instructions(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    instructions: String,
+) -> Result<(), String> {
+    let project = state
+        .memory
+        .list_projects()?
+        .into_iter()
+        .find(|project| project.id == id)
+        .ok_or_else(|| "project not found".to_string())?;
+    state
+        .memory
+        .update_project(&id, &project.name, &instructions)
+}
+
+#[tauri::command]
+pub fn link_project_chat(
+    state: tauri::State<'_, AppState>,
+    project_id: String,
+    thread_id: String,
+) -> Result<(), String> {
+    state
+        .memory
+        .link_project_chat_thread(&project_id, &thread_id)
+}
+
+#[tauri::command]
+pub fn add_project_files(
+    state: tauri::State<'_, AppState>,
+    project_id: String,
+    files: Vec<serde_json::Value>,
+) -> Result<(), String> {
+    for (index, file) in files.into_iter().enumerate() {
+        let title = file
+            .get("name")
+            .or_else(|| file.get("title"))
+            .and_then(|value| value.as_str())
+            .ok_or_else(|| "project file name is required".to_string())?;
+        let content = file
+            .get("content")
+            .and_then(|value| value.as_str())
+            .ok_or_else(|| "project file content is required".to_string())?;
+        let id = file
+            .get("id")
+            .and_then(|value| value.as_str())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{project_id}-file-{index}"));
+        state
+            .memory
+            .add_project_item(&id, &project_id, title, content, "file")?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn add_project_sources(
+    state: tauri::State<'_, AppState>,
+    project_id: String,
+    sources: Vec<serde_json::Value>,
+) -> Result<(), String> {
+    for (index, source) in sources.into_iter().enumerate() {
+        let id = source
+            .get("id")
+            .and_then(|value| value.as_str())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{project_id}-source-{index}"));
+        let source_type = source
+            .get("type")
+            .and_then(|value| value.as_str())
+            .unwrap_or("note");
+        if source_type == "conversation" {
+            let conversation_id = source
+                .get("conversationId")
+                .or_else(|| source.get("sourceId"))
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| "conversation source id is required".to_string())?;
+            state
+                .memory
+                .add_project_conversation_item(&id, &project_id, conversation_id)?;
+        } else {
+            let title = source
+                .get("name")
+                .or_else(|| source.get("title"))
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| "project source name is required".to_string())?;
+            let content = source
+                .get("content")
+                .and_then(|value| value.as_str())
+                .ok_or_else(|| "project source content is required".to_string())?;
+            state
+                .memory
+                .add_project_item(&id, &project_id, title, content, source_type)?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn list_notes_tree(state: tauri::State<'_, AppState>) -> Result<Vec<NoteTreeNode>, String> {
+    state.memory.list_notes_tree()
+}
+
+#[tauri::command]
+pub fn get_note(state: tauri::State<'_, AppState>, path: String) -> Result<Note, String> {
+    state.memory.get_note(&path)
+}
+
+#[tauri::command]
+pub fn create_note(
+    state: tauri::State<'_, AppState>,
+    path: String,
+    title: String,
+    body: String,
+    summary: Option<String>,
+    source: Option<String>,
+) -> Result<Note, String> {
+    state.memory.create_note(
+        &path,
+        &title,
+        &body,
+        summary.as_deref(),
+        source.as_deref().unwrap_or("manual"),
+    )
+}
+
+#[tauri::command]
+pub fn propose_note_overwrite(
+    state: tauri::State<'_, AppState>,
+    path: String,
+    body: String,
+    summary: Option<String>,
+) -> Result<NoteOverwriteProposal, String> {
+    state
+        .memory
+        .propose_note_overwrite(&path, &body, summary.as_deref())
+}
+
+#[tauri::command]
+pub fn apply_note_overwrite(
+    state: tauri::State<'_, AppState>,
+    path: String,
+    expected_old_body: String,
+    body: String,
+    summary: Option<String>,
+) -> Result<Note, String> {
+    state
+        .memory
+        .apply_note_overwrite(&path, &expected_old_body, &body, summary.as_deref())
+}
+
+#[tauri::command]
+pub fn search_notes(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<NoteSearchHit>, String> {
+    state.memory.search_notes(&query, limit.unwrap_or(20))
 }
 
 // --- Chat Drafts ---
@@ -219,5 +411,7 @@ pub fn start_new_conversation(
         speaker_count: 1,
         status: "recording".into(),
         source: src,
+        snippet: None,
+        score: None,
     })
 }

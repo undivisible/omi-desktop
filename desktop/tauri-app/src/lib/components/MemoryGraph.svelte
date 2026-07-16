@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { MemoryEdge, MemoryNode } from "$lib/tauri";
-  import { hasMeaningfulMemoryGraph, renderedKnowledgeGraph } from "$lib/knowledge-graph";
+  import { fitKnowledgeGraph, hasMeaningfulMemoryGraph, renderedKnowledgeGraph } from "$lib/knowledge-graph";
 
   let {
     nodes,
@@ -48,6 +48,7 @@
   let canvasW = 800;
   let canvasH = 600;
   let dpr = 1;
+  let autoFit = true;
 
   const renderedGraph = $derived(renderedKnowledgeGraph(nodes, edges));
   const renderedNodes = $derived(renderedGraph[0]);
@@ -90,7 +91,15 @@
       .map(e => ({ source: nodeMap.get(e.source), target: nodeMap.get(e.target) }))
       .filter(e => e.source !== undefined && e.target !== undefined) as { source: number; target: number }[];
     energy = 100;
+    fitGraph();
     start();
+  }
+
+  function fitGraph() {
+    const fitted = fitKnowledgeGraph(simNodes, canvasW, canvasH, RADIUS);
+    scale = fitted.scale;
+    offsetX = fitted.offsetX;
+    offsetY = fitted.offsetY;
   }
 
   function simulate() {
@@ -168,6 +177,7 @@
     }
 
     energy = totalEnergy;
+    if (autoFit) fitGraph();
     if (energy < ENERGY_THRESHOLD && draggedIdx < 0) {
       stop();
     }
@@ -264,6 +274,7 @@
     const my = e.clientY - rect.top;
     const idx = hitTest(mx, my);
     if (idx >= 0) {
+      autoFit = false;
       draggedIdx = idx;
       simNodes[idx].pinned = true;
       simNodes[idx].vx = 0;
@@ -273,6 +284,7 @@
       energy = 100;
       start();
     } else {
+      autoFit = false;
       isPanning = true;
       panStartX = mx - offsetX;
       panStartY = my - offsetY;
@@ -328,6 +340,7 @@
   function onWheel(e: WheelEvent) {
     e.preventDefault();
     const delta = e.deltaY > 0 ? 0.9 : 1.1;
+    autoFit = false;
     const newScale = Math.max(0.2, Math.min(5, scale * delta));
     if (canvas) {
       const rect = canvas.getBoundingClientRect();
@@ -363,8 +376,15 @@
     ctx = canvas.getContext("2d");
     if (ctx) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (autoFit) fitGraph();
       draw();
     }
+  }
+
+  function resetView() {
+    autoFit = true;
+    fitGraph();
+    draw();
   }
 
   $effect(() => {
@@ -410,6 +430,9 @@
           onlostpointercapture={() => releaseDrag()}
           onwheel={onWheel}
         ></canvas>
+        {#if renderedNodes.length}
+          <button class="absolute right-2 top-2 border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)]" type="button" onclick={resetView}>Fit graph</button>
+        {/if}
       </div>
     {/if}
   {:else}
@@ -425,6 +448,7 @@
         onlostpointercapture={() => releaseDrag()}
         onwheel={onWheel}
       ></canvas>
+      <button class="absolute right-2 top-2 border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)]" type="button" onclick={resetView}>Fit graph</button>
     </div>
   {/if}
   {#if compact && nodes.length}

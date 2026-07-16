@@ -14,6 +14,28 @@ export type StoredChatThread = {
   title: string;
   updated_at: string;
   messages: ChatMessage[];
+  pinned?: boolean;
+  project_id?: string | null;
+};
+
+export type ProjectItem = {
+  id: string;
+  project_id: string;
+  title: string;
+  content: string;
+  source_type: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Project = {
+  id: string;
+  name: string;
+  instructions?: string;
+  created_at: string;
+  updated_at: string;
+  files: ProjectItem[];
+  sources: ProjectItem[];
 };
 
 export type MemoryNode = {
@@ -135,6 +157,9 @@ export type Settings = {
   systemAudioCaptureMode?: "always" | "onlyDuringMeetings" | "never";
   computerUseEnabled?: boolean;
   engine?: "direct" | "rotary";
+  companionThreadId?: string;
+  sidebarOrder?: string[];
+  hiddenSidebarItems?: string[];
 };
 
 export const defaultSettings = (): Settings => ({
@@ -184,6 +209,8 @@ export const defaultSettings = (): Settings => ({
   systemAudioCaptureMode: "onlyDuringMeetings",
   computerUseEnabled: false,
   engine: "direct",
+  sidebarOrder: [],
+  hiddenSidebarItems: [],
   oauth: {
     openai: "idle",
     grok: "idle",
@@ -495,6 +522,30 @@ export async function deleteChatThread(id: string): Promise<void> {
   await invoke("delete_chat_thread", { id });
 }
 
+export async function setChatThreadPinned(id: string, pinned: boolean): Promise<void> {
+  await invoke("set_chat_thread_pinned", { id, pinned });
+}
+
+export async function listProjects(): Promise<Project[]> {
+  return invoke<Project[]>("list_projects");
+}
+
+export async function createProject(id: string, name: string, instructions = ""): Promise<void> {
+  await invoke("create_project", { id, name, instructions });
+}
+
+export async function linkProjectChat(projectId: string, threadId: string): Promise<void> {
+  await invoke("link_project_chat", { projectId, threadId });
+}
+
+export async function setProjectInstructions(projectId: string, instructions: string): Promise<void> {
+  await invoke("set_project_instructions", { projectId, instructions });
+}
+
+export async function addProjectFiles(projectId: string, files: Array<{ id: string; name: string; content: string }>): Promise<void> {
+  await invoke("add_project_files", { projectId, files });
+}
+
 export async function searchMemories(query: string, limit = 24): Promise<MemorySearchHit[]> {
   return invoke<MemorySearchHit[]>("search_memories", { query, limit });
 }
@@ -551,6 +602,7 @@ export type ChatCompletionRequest = {
   engine?: "direct" | "rotary";
   computerUse?: boolean;
   systemPrompt?: string;
+  projectId?: string;
 };
 
 export async function chatCompletion(req: ChatCompletionRequest): Promise<{ content: string; model: string }> {
@@ -703,6 +755,8 @@ export type Conversation = {
   speaker_count: number;
   status: string;
   source: string;
+  snippet?: string;
+  score?: number;
 };
 
 export type ConversationSegment = {
@@ -859,6 +913,63 @@ export async function updateLiveNote(id: number, text: string): Promise<void> {
 }
 export async function searchLiveNotes(query: string, limit?: number): Promise<LiveNote[]> {
   return invoke<LiveNote[]>("search_live_notes", { query, limit });
+}
+
+export type NoteTreeItem = {
+  path: string;
+  title: string;
+  summary: string;
+  source: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type VaultNote = {
+  path: string;
+  title: string;
+  body: string;
+  summary: string;
+  source: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type NoteOverwriteProposal = {
+  path: string;
+  title: string;
+  expected_old_body: string;
+  proposed_body: string;
+  summary: string;
+  diff: string;
+};
+
+export type NoteSearchHit = {
+  note: NoteTreeItem;
+  score: number;
+};
+
+export async function listNotesTree(): Promise<NoteTreeItem[]> {
+  return invoke<NoteTreeItem[]>("list_notes_tree");
+}
+
+export async function getNote(path: string): Promise<VaultNote> {
+  return invoke<VaultNote>("get_note", { path });
+}
+
+export async function createNote(path: string, title: string, body = "", summary?: string): Promise<VaultNote> {
+  return invoke<VaultNote>("create_note", { path, title, body, summary, source: "manual" });
+}
+
+export async function proposeNoteOverwrite(path: string, body: string, summary?: string): Promise<NoteOverwriteProposal> {
+  return invoke<NoteOverwriteProposal>("propose_note_overwrite", { path, body, summary });
+}
+
+export async function applyNoteOverwrite(path: string, expectedOldBody: string, body: string, summary?: string): Promise<VaultNote> {
+  return invoke<VaultNote>("apply_note_overwrite", { path, expectedOldBody, body, summary });
+}
+
+export async function searchNotes(query: string, limit?: number): Promise<NoteSearchHit[]> {
+  return invoke<NoteSearchHit[]>("search_notes", { query, limit });
 }
 
 export type AssistantConfig = {
