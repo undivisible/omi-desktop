@@ -557,7 +557,7 @@ mod provider_model_tests {
         assert!(uses_xai_oauth_catalog("grok", OAuthState::Connected));
         assert!(!uses_xai_oauth_catalog("grok", OAuthState::Idle));
         assert!(rs_ai::XAI_OAUTH_MODEL_IDS.contains(&"grok-4.5"));
-        assert!(rs_ai::XAI_OAUTH_MODEL_IDS.contains(&"grok-build"));
+        assert!(rs_ai::XAI_OAUTH_MODEL_IDS.contains(&"grok-build-0.1"));
     }
 
     #[test]
