@@ -124,8 +124,8 @@
 </div>
 
 <style>
-  .settings { flex: 1; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
-  .settings-content { display: flex; flex: 1; min-height: 0; }
+  .settings { flex: 1; width: 100%; min-height: 0; margin: 0; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+  .settings-content { display: grid; grid-template-columns: 180px minmax(0, 1fr); flex: 1; min-height: 0; }
   .settings-nav { flex: 0 0 180px; min-height: 0; overflow-y: auto; border-right: 1px solid var(--border-subtle); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
   .settings-search { display: flex; align-items: center; width: 100%; gap: 8px; min-height: 40px; margin: 0; padding: 0 12px; color: var(--text-muted); background: var(--bg-element); border-bottom: 1px solid var(--border-subtle); border-radius: 0; }
   .settings-search input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; }
@@ -134,13 +134,7 @@
   .settings-nav button.on, .settings-nav button:hover { background: var(--bg-active); color: var(--text); }
   .settings-body { flex: 1; position: relative; min-height: 0; overflow: hidden; }
   .settings-pane { position: absolute; inset: 0; overflow: auto; padding: 24px; }
-  .settings-results { flex: 1; min-width: 0; overflow: auto; padding: 24px; }
+  .settings-results { grid-column: 1 / -1; min-width: 0; overflow: auto; padding: 24px; }
   .settings-result + .settings-result { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--border-subtle); }
   .settings-result h2 { margin: 0 0 18px; font-size: 15px; font-weight: 600; }
-  @media (max-width: 720px) {
-    .settings-content { flex-direction: column; }
-    .settings-nav { flex: 0 0 auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border-subtle); padding: 6px; gap: 4px; }
-    .settings-nav button { white-space: nowrap; padding: 8px 12px; min-height: 44px; }
-    .settings-pane, .settings-results { padding: 12px; }
-  }
 </style>

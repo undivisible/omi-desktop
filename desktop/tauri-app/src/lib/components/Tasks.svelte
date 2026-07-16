@@ -106,7 +106,7 @@
     if (!t) return;
     const category = newDueDate ? "no_deadline" : newCategory;
     try {
-      await createTask(t, category, newPriority);
+      await createTask(t, category, newPriority, newDueDate || undefined);
       newTitle = "";
       newDueDate = "";
       newCategory = "no_deadline";

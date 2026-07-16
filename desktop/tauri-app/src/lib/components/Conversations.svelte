@@ -11,8 +11,11 @@
     deleteConversation,
     exportConversationsJson,
     exportConversationsMarkdown,
+    chatCompletion,
   } from "$lib/tauri";
-  import { showToast } from "$lib/app.svelte";
+  import { app, showToast } from "$lib/app.svelte";
+  import { chatProviderConfig } from "$lib/chat-provider";
+  import { defaultConversationSearchHints, parseConversationSearchHints } from "$lib/conversation-search-hints";
   import { save } from "@tauri-apps/plugin-dialog";
   import MaterialIcon from "./MaterialIcon.svelte";
   import ConversationDetail from "./ConversationDetail.svelte";
@@ -27,11 +30,15 @@
   let query = $state("");
   let searchFocused = $state(false);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let searchHints = $state(defaultConversationSearchHints);
+  let generatedHints = false;
   const hasFilters = $derived(Boolean(query.trim()));
   const sections = $derived(groupConversations(conversations));
 
   onMount(() => { void refresh(); });
   onDestroy(() => { if (searchTimer) clearTimeout(searchTimer); });
+
+  $effect(() => { if (app.nodes.length) void generateSearchHints(); });
 
   async function refresh() {
     loading = true;
@@ -51,6 +58,26 @@
   function scheduleSearch() {
     if (searchTimer) clearTimeout(searchTimer);
     searchTimer = setTimeout(() => void refresh(), 180);
+  }
+
+  async function generateSearchHints() {
+    if (generatedHints || !app.nodes.length) return;
+    generatedHints = true;
+    const { provider, key, endpoint, model } = chatProviderConfig(app.settings, app.providerKeys, app.providerModels);
+    if (!provider || !model || (!key && provider !== "grok")) return;
+    try {
+      const labels = app.nodes.slice(0, 24).map((node) => node.label).join(", ");
+      const result = await chatCompletion({
+        threadId: "conversation-search-hints",
+        messages: [{ role: "user", content: `Create three concise natural-language searches for this user's conversations, based only on these local context labels: ${labels}. Return one search per line, no numbering.` }],
+        model,
+        apiKey: key,
+        endpoint,
+        engine: app.settings.engine ?? "direct",
+      });
+      const hints = parseConversationSearchHints(result.content);
+      if (hints.length === 3) searchHints = hints;
+    } catch {}
   }
 
   function groupConversations(items: Conversation[]): Array<{ label: string; conversations: Conversation[] }> {
@@ -151,7 +178,7 @@
         <MaterialIcon name="search" size={16} />
         <input bind:value={query} oninput={scheduleSearch} onfocus={() => searchFocused = true} onblur={() => searchFocused = false} placeholder="" aria-label="Search conversations" />
         {#if !query && !searchFocused}
-          <span class="search-examples" aria-hidden="true"><span>Search “Iran in 2025”</span><span>Find conversations about a project</span><span>What did I say about my plans?</span></span>
+          <span class="search-examples" aria-hidden="true">{#each searchHints as hint (hint)}<span>{hint}</span>{/each}</span>
         {/if}
       </div>
       {#if hasFilters}
