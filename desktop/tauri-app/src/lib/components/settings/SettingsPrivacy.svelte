@@ -42,6 +42,9 @@
                         <div class="setting-row"><span>Private cloud sync</span>
                           <Switch size="sm" checked={app.settings.privateCloudSync ?? false} onCheckedChange={(privateCloudSync) => { app.settings.privateCloudSync = privateCloudSync; debouncedSave(); }} aria-label="Private cloud sync" />
                         </div>
+                        <div class="setting-row"><span>Cloud memory sync</span>
+                          <Switch size="sm" checked={app.settings.cloudMemorySyncEnabled ?? true} onCheckedChange={(cloudMemorySyncEnabled) => { app.settings.cloudMemorySyncEnabled = cloudMemorySyncEnabled; debouncedSave(); }} aria-label="Cloud memory sync" />
+                        </div>
                         <div class="setting-row"><span>Encryption</span>
                           <span class="sub">Server-side when cloud enabled</span>
                         </div>

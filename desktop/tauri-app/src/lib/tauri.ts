@@ -117,6 +117,9 @@ export type Settings = {
   excludedApps?: string[];
   transcriptionLanguage?: string;
   transcriptionAutoDetect?: boolean;
+  transcriptionProvider?: "deepgram" | "whisper-openai" | "whisper-coreml";
+  localSttModelPath?: string;
+  localSttUseGpu?: boolean;
   listeningEnabled?: boolean;
   captureEnabled?: boolean;
   launchAtLogin?: boolean;
@@ -142,6 +145,7 @@ export type Settings = {
   summaryTime?: string;
   storeAudio?: boolean;
   privateCloudSync?: boolean;
+  cloudMemorySyncEnabled?: boolean;
   workspaceDir?: string;
   onboarded?: boolean;
   aiConsentGiven?: boolean;
@@ -178,6 +182,9 @@ export const defaultSettings = (): Settings => ({
   excludedApps: [],
   transcriptionLanguage: "English",
   transcriptionAutoDetect: true,
+  transcriptionProvider: "deepgram",
+  localSttModelPath: "",
+  localSttUseGpu: true,
   listeningEnabled: false,
   captureEnabled: false,
   launchAtLogin: false,
@@ -199,6 +206,7 @@ export const defaultSettings = (): Settings => ({
   summaryTime: "20:00",
   storeAudio: false,
   privateCloudSync: false,
+  cloudMemorySyncEnabled: true,
   workspaceDir: "",
   onboarded: false,
   aiConsentGiven: false,

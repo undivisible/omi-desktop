@@ -198,7 +198,7 @@ The fork's AI surface has three complementary engines that share the same provid
 - **Rotary path** (`RotaryEngine` → rx4 `Agent`): local agent loop with tool execution, skills, and streamed events. Used when `engine = "rotary"` is selected in Settings → AI Chat. A stable rx4 session per Omi thread is not wired yet.
 - **LangGraph path** (`langgraph` adapter): next-gen cloud agent backend that POSTs chat state to a configurable LangGraph ReAct service and streams SSE deltas. Exposed through the `langgraph_chat` command while engine integration is finalized.
 
-Meeting AI uses the direct path for vision analysis (screen capture) and Deepgram streaming transcription, then feeds results into the local `meeting` insight pipeline. The Rotary and LangGraph paths are available for chat threads that benefit from tool use and skill creation. All paths persist conversation data to the same local gbrain/SQLite store; sharing of agent session and graph-memory handles with proactive assistants remains an explicit integration task.
+Meeting AI uses the direct path for vision analysis (screen capture) and a configurable transcription provider (Deepgram streaming by default, OpenAI Whisper, or opt-in local Whisper through CoreML/ANE), then feeds results into the local `meeting` insight pipeline. The Rotary and LangGraph paths are available for chat threads that benefit from tool use and skill creation. All paths persist conversation data to the same local gbrain/SQLite store. Cloud memory sync is opt-out (enabled by default) and gated by `cloudMemorySyncEnabled` in Settings → Privacy. Sharing of agent session and graph-memory handles with proactive assistants remains an explicit integration task.
 
 ## Local data and context
 
@@ -268,7 +268,7 @@ BLE uses `btleplug` on all desktop targets. Local inference and capture degrade 
 | Concern | Fork | Upstream |
 |---|---|---|
 | Runtime | Tauri 2 + Svelte 5 + Rust | Multi-client + cloud services |
-| Memory | Local gbrain/SQLite authority | Cloud account authority |
+| Memory | Local gbrain/SQLite authority; optional cloud memory sync (opt-out, on by default) | Cloud account authority |
 | Models | BYOK `rs_ai` + optional on-device | Managed cloud routing |
 | Agent engine | rx4 (rotary) embedded as `RotaryEngine`; optional `langgraph` adapter to a LangGraph service | LangGraph ReAct agent in Python backend |
 | Skills | rx4 skill engine with SKILL.md, background review, curator | No self-improving skill system |

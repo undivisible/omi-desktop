@@ -60,6 +60,11 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSGeometry", "objc2-core-foundation"] }
 apple-vision = { version = "0.16.7", default-features = false, features = ["recognize_text"] }
 corti-coreaudio = "=0.5.1"
+whispercpp = { version = "0.2", features = ["coreml"], optional = true }
+
+[features]
+default = []
+local-stt = ["dep:whispercpp"]
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 rs_ai_local = { version = "0.2", features = ["foundationmodels"] }

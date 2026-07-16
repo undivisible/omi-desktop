@@ -334,7 +334,17 @@ fn has_wav_header(bytes: &[u8]) -> bool {
 // Transcription
 // ---------------------------------------------------------------------------
 
-/// Convert 16-bit mono PCM samples to the f32 range Deepgram expects.
+use crate::local_stt::{LocalSttConfig, TranscriptionProvider};
+
+/// Provider-specific configuration for meeting-audio transcription.
+pub struct TranscriptionConfig {
+    pub provider: TranscriptionProvider,
+    pub deepgram_api_key: String,
+    pub openai_api_key: String,
+    pub local_stt_config: LocalSttConfig,
+}
+
+/// Convert 16-bit mono PCM samples to the f32 range Deepgram / whisper.cpp expect.
 fn pcm_i16_to_f32(samples: &[i16]) -> Vec<f32> {
     samples
         .iter()
@@ -355,11 +365,92 @@ fn parse_deepgram_stream_response(text: &str) -> Option<(String, bool)> {
     Some((transcript, is_final))
 }
 
+/// Decode base64 audio into 16 kHz mono 16-bit PCM samples.
+/// Supports complete WAV files or raw little-endian PCM.
+pub fn decode_base64_audio_to_i16(audio_base64: &str) -> Result<Vec<i16>, String> {
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(audio_base64.trim().as_bytes())
+        .map_err(|error| format!("Audio payload is not valid base64: {error}"))?;
+    if has_wav_header(&decoded) {
+        parse_wav_pcm(&decoded)
+    } else {
+        Ok(decoded
+            .chunks_exact(2)
+            .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect())
+    }
+}
+
+/// Extract 16-bit mono PCM samples from a WAV payload.
+fn parse_wav_pcm(wav: &[u8]) -> Result<Vec<i16>, String> {
+    if wav.len() < 44 {
+        return Err("WAV file too short".into());
+    }
+    let channels = u16::from_le_bytes([wav[22], wav[23]]) as usize;
+    let sample_rate = u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]);
+    let bits_per_sample = u16::from_le_bytes([wav[34], wav[35]]) as usize;
+    if bits_per_sample != 16 {
+        return Err(format!("Unsupported WAV bit depth: {bits_per_sample}"));
+    }
+    let data_offset = 44; // standard header size, no extra chunks
+    let data_size = u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]) as usize;
+    let data_end = (data_offset + data_size).min(wav.len());
+    let raw: Vec<i16> = wav[data_offset..data_end]
+        .chunks_exact(2)
+        .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]))
+        .collect();
+    if channels == 1 && sample_rate == TARGET_SAMPLE_RATE {
+        return Ok(raw);
+    }
+    let mono: Vec<i16> = if channels == 1 {
+        raw
+    } else {
+        raw.chunks(channels)
+            .map(|frame| {
+                let sum: i32 = frame.iter().map(|&sample| sample as i32).sum();
+                (sum / channels as i32) as i16
+            })
+            .collect()
+    };
+    if sample_rate == TARGET_SAMPLE_RATE {
+        return Ok(mono);
+    }
+    Ok(resample_to_target(&mono, sample_rate, TARGET_SAMPLE_RATE))
+}
+
+/// Transcribe a chunk of 16 kHz mono 16-bit PCM with the configured provider.
+async fn transcribe_pcm(config: &TranscriptionConfig, samples: &[i16]) -> Result<String, String> {
+    match config.provider {
+        TranscriptionProvider::Deepgram => {
+            let bytes: Vec<u8> = samples
+                .iter()
+                .flat_map(|sample| sample.to_le_bytes())
+                .collect();
+            let wav = wav_from_pcm(&bytes, TARGET_SAMPLE_RATE);
+            let encoded = base64::engine::general_purpose::STANDARD.encode(&wav);
+            transcribe_audio_deepgram(&config.deepgram_api_key, &encoded).await
+        }
+        TranscriptionProvider::WhisperOpenAi => {
+            let bytes: Vec<u8> = samples
+                .iter()
+                .flat_map(|sample| sample.to_le_bytes())
+                .collect();
+            let wav = wav_from_pcm(&bytes, TARGET_SAMPLE_RATE);
+            let encoded = base64::engine::general_purpose::STANDARD.encode(&wav);
+            transcribe_audio_openai(&config.openai_api_key, &encoded).await
+        }
+        TranscriptionProvider::WhisperCoreML => {
+            let f32_samples = pcm_i16_to_f32(samples);
+            crate::local_stt::transcribe_samples(&config.local_stt_config, &f32_samples)
+        }
+    }
+}
+
 /// Transcribe base64-encoded audio via the Deepgram REST API.
-///
-/// `audio_base64` may be a complete WAV file or raw little-endian 16-bit mono
-/// PCM (which is wrapped in a WAV header at 16 kHz before upload).
-pub async fn transcribe_audio(api_key: &str, audio_base64: &str) -> Result<String, String> {
+pub async fn transcribe_audio_deepgram(
+    api_key: &str,
+    audio_base64: &str,
+) -> Result<String, String> {
     if api_key.trim().is_empty() {
         return Err("Deepgram API key is required".into());
     }
@@ -393,6 +484,49 @@ pub async fn transcribe_audio(api_key: &str, audio_base64: &str) -> Result<Strin
         .as_str()
         .map(str::to_string)
         .ok_or_else(|| "Deepgram response did not contain a transcript".into())
+}
+
+/// Transcribe base64-encoded audio via the OpenAI Whisper API.
+pub async fn transcribe_audio_openai(api_key: &str, audio_base64: &str) -> Result<String, String> {
+    if api_key.trim().is_empty() {
+        return Err("OpenAI API key is required".into());
+    }
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(audio_base64.trim().as_bytes())
+        .map_err(|error| format!("Audio payload is not valid base64: {error}"))?;
+    let wav = if has_wav_header(&decoded) {
+        decoded
+    } else {
+        wav_from_pcm(&decoded, TARGET_SAMPLE_RATE)
+    };
+    let form = reqwest::multipart::Form::new()
+        .text("model", "whisper-1")
+        .text("response_format", "text")
+        .part(
+            "file",
+            reqwest::multipart::Part::bytes(wav)
+                .file_name("meeting.wav")
+                .mime_str("audio/wav")
+                .map_err(|error| error.to_string())?,
+        );
+    let response = reqwest::Client::new()
+        .post("https://api.openai.com/v1/audio/transcriptions")
+        .bearer_auth(api_key)
+        .multipart(form)
+        .timeout(Duration::from_secs(60))
+        .send()
+        .await
+        .map_err(|error| format!("Whisper request failed: {error}"))?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("Whisper transcription failed ({status}): {body}"));
+    }
+    let text = response
+        .text()
+        .await
+        .map_err(|error| format!("Whisper response was not readable: {error}"))?;
+    Ok(text.trim().to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -457,13 +591,68 @@ pub fn is_active() -> bool {
     ACTIVE.load(Ordering::Acquire)
 }
 
-/// Background loop: stream captured audio to Deepgram in real time, emit
-/// transcript deltas, and feed finalized chunks into the meeting insight
-/// pipeline.
-pub async fn run_transcription_loop(api_key: String, app: tauri::AppHandle) {
+/// Minimum PCM samples (≈30 s at 16 kHz) before a batch transcription is sent.
+const TRANSCRIPTION_BATCH_SAMPLES: usize = 16_000 * 30;
+
+/// Dispatch to the provider-specific transcription loop.
+pub async fn run_transcription_loop(config: TranscriptionConfig, app: tauri::AppHandle) {
+    match config.provider {
+        TranscriptionProvider::Deepgram => run_deepgram_transcription_loop(config, app).await,
+        TranscriptionProvider::WhisperOpenAi | TranscriptionProvider::WhisperCoreML => {
+            run_batch_transcription_loop(config, app).await
+        }
+    }
+}
+
+async fn emit_meeting_transcript(app: &tauri::AppHandle, transcript: &str, is_final: bool) {
+    if is_final {
+        append_transcript(transcript);
+    }
+    let _ = app.emit(
+        "meeting-audio-transcript",
+        serde_json::json!({ "transcript": transcript, "is_final": is_final }),
+    );
+    if is_final && crate::meeting::is_active() {
+        let insight_app = app.clone();
+        let transcript = transcript.to_string();
+        tokio::spawn(async move {
+            if let Some(insight) =
+                crate::meeting::next_insight_with_local_inference(&transcript).await
+            {
+                if crate::meeting::is_active() {
+                    let _ = insight_app.emit("meeting-insight", insight);
+                }
+            }
+        });
+    }
+}
+
+/// Batch loop: drain the capture buffer in chunks, transcribe each chunk,
+/// and emit transcript / insight events.
+async fn run_batch_transcription_loop(config: TranscriptionConfig, app: tauri::AppHandle) {
+    while is_active() {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let samples = drain_buffer();
+        if samples.len() < TRANSCRIPTION_BATCH_SAMPLES {
+            continue;
+        }
+        match transcribe_pcm(&config, &samples).await {
+            Ok(transcript) => {
+                emit_meeting_transcript(&app, &transcript, true).await;
+            }
+            Err(error) => {
+                let _ = app.emit("meeting-audio-error", error);
+            }
+        }
+    }
+    stop_session();
+}
+
+/// Real-time streaming loop for Deepgram.
+async fn run_deepgram_transcription_loop(config: TranscriptionConfig, app: tauri::AppHandle) {
+    let api_key = config.deepgram_api_key;
     if api_key.trim().is_empty() {
         let _ = app.emit("meeting-audio-error", "Deepgram API key is required");
-        ACTIVE.store(false, Ordering::Release);
         stop_session();
         return;
     }
@@ -540,25 +729,7 @@ pub async fn run_transcription_loop(api_key: String, app: tauri::AppHandle) {
         match tokio::time::timeout(Duration::from_secs(1), read.next()).await {
             Ok(Some(Ok(Message::Text(text)))) => {
                 if let Some((transcript, is_final)) = parse_deepgram_stream_response(&text) {
-                    if is_final {
-                        append_transcript(&transcript);
-                    }
-                    let _ = app.emit(
-                        "meeting-audio-transcript",
-                        serde_json::json!({ "transcript": transcript, "is_final": is_final }),
-                    );
-                    if is_final && crate::meeting::is_active() {
-                        let insight_app = app.clone();
-                        tokio::spawn(async move {
-                            if let Some(insight) =
-                                crate::meeting::next_insight_with_local_inference(&transcript).await
-                            {
-                                if crate::meeting::is_active() {
-                                    let _ = insight_app.emit("meeting-insight", insight);
-                                }
-                            }
-                        });
-                    }
+                    emit_meeting_transcript(&app, &transcript, is_final).await;
                 }
             }
             Ok(Some(Ok(Message::Close(_)))) | Ok(None) => break,

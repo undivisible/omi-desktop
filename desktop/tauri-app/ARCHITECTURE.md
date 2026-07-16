@@ -121,7 +121,7 @@ flowchart LR
 | `meeting_profiles.rs` | Six meeting profiles (interview, sales, meeting, presentation, negotiation, exam) with tailored system prompts; process-global current profile |
 | `meeting_overlay.rs` | macOS stealth `NSPanel` overlay: always-on-top, click-through, content protection (`NSWindowSharingType::None`), Dock hiding, all-Spaces, emergency erase |
 | `screen_capture.rs` | Display/window capture via `rs_peekaboo` + `screencapture` CLI; base64 JPEG; vision analysis (Gemini → OpenAI → Ollama); periodic capture loop |
-| `audio_capture.rs` | System audio tap via `corti_coreaudio` (macOS); 16 kHz mono PCM resampling; Deepgram WebSocket streaming transcription; REST fallback for ad-hoc audio files; feeds `meeting::next_insight_with_local_inference` |
+| `audio_capture.rs` | System audio tap via `corti_coreaudio` (macOS); 16 kHz mono PCM resampling; configurable transcription provider (Deepgram WebSocket streaming by default, OpenAI Whisper, or opt-in local Whisper through CoreML/ANE via `whispercpp`); feeds `meeting::next_insight_with_local_inference` |
 | `meeting.rs` | Meeting session state, heuristic + local-inference insight classification (decision/action/response), rate limiting, inference permit |
 
 ### Rotary engine module
@@ -162,7 +162,7 @@ flowchart TD
   Auth -- no --> UI
 ```
 
-The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. The rendered force simulation is bounded to 64 nodes and excludes edges outside that visible set, so large imported graphs cannot lock the desktop UI. It is not a bidirectional reconciliation system. Focus is local session tracking and records the foreground app only while a session is active, excluding Omi and known sensitive apps; it is not yet a task-linked productivity model or distracted/focused classifier. Computer use automation is available behind an opt-in toggle in Advanced settings (disabled by default), while deterministic local task, insight, briefing, and goal helpers remain available through the command layer.
+The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. The rendered force simulation is bounded to 64 nodes and excludes edges outside that visible set, so large imported graphs cannot lock the desktop UI. It is not a bidirectional reconciliation system. Focus is local session tracking and records the foreground app only while a session is active, excluding Omi and known sensitive apps; it is not yet a task-linked productivity model or distracted/focused classifier. Computer use automation is available behind an opt-in toggle in Advanced settings (disabled by default), while deterministic local task, insight, briefing, and goal helpers remain available through the command layer. Cloud memory sync (`cloud_sync`) is opt-out: it is enabled by default and can be disabled with `cloudMemorySyncEnabled` in Settings → Privacy.
 
 ## Workspace scopes and notes
 

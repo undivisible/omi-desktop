@@ -22,6 +22,7 @@ mod keychain;
 mod langgraph;
 mod listening;
 mod local_inference;
+mod local_stt;
 mod meeting;
 mod meeting_detector;
 mod meeting_overlay;
@@ -1647,11 +1648,35 @@ fn deepgram_api_key(app: &tauri::AppHandle) -> Result<String, String> {
         .ok_or_else(|| "Add a Deepgram key in Settings → Providers.".into())
 }
 
+fn transcription_config(
+    app: &tauri::AppHandle,
+) -> Result<audio_capture::TranscriptionConfig, String> {
+    let settings_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("Settings directory unavailable: {error}"))?
+        .join("settings.json");
+    let raw = fs::read_to_string(settings_path).unwrap_or_default();
+    let settings: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    let provider = local_stt::TranscriptionProvider::from_settings(&settings);
+    let deepgram_api_key = deepgram_api_key(app)?;
+    let openai_api_key = crate::keychain::get(crate::TAURI_PROVIDER_SERVICE, "openai")?
+        .filter(|key| !key.trim().is_empty())
+        .unwrap_or_default();
+    let local_stt_config = local_stt::LocalSttConfig::from_settings(&settings);
+    Ok(audio_capture::TranscriptionConfig {
+        provider,
+        deepgram_api_key,
+        openai_api_key,
+        local_stt_config,
+    })
+}
+
 #[tauri::command]
 fn start_meeting_audio(app: tauri::AppHandle) -> Result<(), String> {
-    let api_key = deepgram_api_key(&app)?;
+    let config = transcription_config(&app)?;
     audio_capture::start_session()?;
-    tauri::async_runtime::spawn(audio_capture::run_transcription_loop(api_key, app));
+    tauri::async_runtime::spawn(audio_capture::run_transcription_loop(config, app));
     Ok(())
 }
 
@@ -1670,8 +1695,21 @@ async fn transcribe_meeting_audio(
     audio_base64: String,
     app: tauri::AppHandle,
 ) -> Result<String, String> {
-    let api_key = deepgram_api_key(&app)?;
-    let transcript = audio_capture::transcribe_audio(&api_key, &audio_base64).await?;
+    let config = transcription_config(&app)?;
+    let transcript = match config.provider {
+        local_stt::TranscriptionProvider::Deepgram => {
+            audio_capture::transcribe_audio_deepgram(&config.deepgram_api_key, &audio_base64)
+                .await?
+        }
+        local_stt::TranscriptionProvider::WhisperOpenAi => {
+            audio_capture::transcribe_audio_openai(&config.openai_api_key, &audio_base64).await?
+        }
+        local_stt::TranscriptionProvider::WhisperCoreML => {
+            let samples = audio_capture::decode_base64_audio_to_i16(&audio_base64)?;
+            let f32_samples = local_stt::pcm_i16_to_f32(&samples);
+            local_stt::transcribe_samples(&config.local_stt_config, &f32_samples)?
+        }
+    };
     audio_capture::append_transcript(&transcript);
     Ok(transcript)
 }

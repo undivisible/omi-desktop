@@ -7,7 +7,7 @@ This fork ships Omi through a local-first Tauri product. Upstream Omi is a broad
 | Dimension | This fork (`desktop/tauri-app`) | Upstream Omi |
 |---|---|---|
 | Product surface | Single Tauri app (Svelte 5 UI + Rust core) for desktop and generated mobile targets | Multi-stack: Flutter/legacy mobile, firmware, cloud backends, web, and desktop variants |
-| Source of truth | Local gbrain + SQLite on device | Cloud-backed account memory with local clients |
+| Source of truth | Local gbrain + SQLite on device; optional cloud memory sync (opt-out, on by default) | Cloud-backed account memory with local clients |
 | AI routing | Direct BYOK via `rs_ai` (+ xAI OAuth); optional on-device models via `rs_ai_local` | Managed cloud LLM routing, billing, and metering |
 | Embeddings | Gemini/OpenAI-compatible cloud or FastEmbed local; profile-aware SQLite index | Cloud embeddings tied to hosted services |
 | Native capabilities | Rust-gated: notch (macOS), capture, BLE (`btleplug`), Rewind, focus tracking | Platform-native stacks with broader hardware/firmware paths |

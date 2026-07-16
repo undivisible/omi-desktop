@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 static WAL_MAINTENANCE_RUNNING: AtomicBool = AtomicBool::new(false);
 static WAL_MAINTENANCE_STARTED: AtomicBool = AtomicBool::new(false);
@@ -419,17 +419,39 @@ async fn reconcile_staged_wal_inner(app: AppHandle) -> Result<Vec<WalEntry>, Str
     Ok(manifest.entries)
 }
 
+fn cloud_sync_enabled(app: &AppHandle) -> bool {
+    let settings_path = match app.path().app_config_dir() {
+        Ok(dir) => dir.join("settings.json"),
+        Err(_) => return true,
+    };
+    let raw = fs::read_to_string(settings_path).unwrap_or_default();
+    let settings: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    settings
+        .pointer("/cloudMemorySyncEnabled")
+        .and_then(|value| value.as_bool())
+        .unwrap_or(true)
+}
+
 pub async fn sync_staged_wal(app: AppHandle) -> Result<Vec<WalEntry>, String> {
+    if !cloud_sync_enabled(&app) {
+        return Ok(Vec::new());
+    }
     let _lease = claim_wal_maintenance()?;
     sync_staged_wal_inner(app).await
 }
 
 pub async fn reconcile_staged_wal(app: AppHandle) -> Result<Vec<WalEntry>, String> {
+    if !cloud_sync_enabled(&app) {
+        return Ok(Vec::new());
+    }
     let _lease = claim_wal_maintenance()?;
     reconcile_staged_wal_inner(app).await
 }
 
 async fn maintain_staged_wal(app: AppHandle) -> Result<(), String> {
+    if !cloud_sync_enabled(&app) {
+        return Ok(());
+    }
     let _lease = claim_wal_maintenance()?;
     reconcile_staged_wal_inner(app.clone()).await?;
     sync_staged_wal_inner(app).await?;
