@@ -32,6 +32,20 @@ pub struct SemanticSearchHit {
     pub score: f32,
 }
 
+pub fn workspace_context(memory: &MemoryDb, query: &str, limit: usize) -> String {
+    let Ok(conn) = memory.conn() else {
+        return String::new();
+    };
+    let Ok(hits) = lexical_search(&conn, query) else {
+        return String::new();
+    };
+    hits.into_iter()
+        .take(limit)
+        .map(|hit| format!("Workspace file: {}\n{}", hit.path, hit.snippet))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 pub async fn index_workspace(
     memory: &MemoryDb,
     roots: Option<&[String]>,
@@ -438,29 +452,15 @@ fn embedding_vectors(value: &serde_json::Value, gemini: bool) -> Result<Vec<Vec<
 pub fn document_is_indexable(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|extension| extension.to_str()),
-        Some(
-            "md" | "txt"
-                | "rst"
-                | "rs"
-                | "ts"
-                | "tsx"
-                | "js"
-                | "jsx"
-                | "svelte"
-                | "py"
-                | "go"
-                | "java"
-                | "kt"
-                | "swift"
-                | "json"
-                | "toml"
-                | "yaml"
-                | "yml"
-                | "html"
-                | "css"
-                | "scss"
-        )
+        Some("md" | "markdown" | "txt" | "org" | "rst" | "pdf")
     )
+}
+
+pub fn read_indexable_content(path: &Path) -> Result<String, String> {
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some("pdf") => pdf_extract::extract_text(path).map_err(|error| error.to_string()),
+        _ => std::fs::read_to_string(path).map_err(|error| error.to_string()),
+    }
 }
 
 #[cfg(test)]

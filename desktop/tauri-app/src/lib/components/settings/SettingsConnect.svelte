@@ -2,7 +2,7 @@
   import { Select, Textarea } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { importAppleNotes, importCalendarEvents, importGmailAtom, importMemoryLog, scanFiles } from "$lib/tauri";
+  import { importAppleNotes, importCalendarEvents, importGmailAtom, importMemoryLog, indexFiles, scanFiles } from "$lib/tauri";
   let memorySource = $state("chatgpt");
   let memoryLog = $state("");
   const NATIVE_CONNECTORS = [
@@ -12,7 +12,7 @@
     { id: "appleNotes", title: "Apple Notes", blurb: "Import notes", icon: "note", group: "core", action: "Import" },
   ];
   async function runConnector(id: string) {
-    if (id === "localFiles") { try { const scan = await scanFiles(); app.scan = scan; showToast(`${scan.file_count} files indexed`); } catch (e) { showToast(e instanceof Error ? e.message : "Scan failed"); } return; }
+    if (id === "localFiles") { try { const scan = await scanFiles(); const indexed = await indexFiles(); app.scan = scan; showToast(`${scan.file_count} files mapped · ${indexed} added to memory`); } catch (e) { showToast(e instanceof Error ? e.message : "Scan failed"); } return; }
     if (id === "appleNotes") { try { const r = await importAppleNotes(); showToast(r.message); } catch(e) { showToast(e instanceof Error ? e.message : "Import failed"); } return; }
     if (id === "calendar") { try { const r = await importCalendarEvents(); showToast(r.message); } catch(e) { showToast(e instanceof Error ? e.message : "Import failed"); } return; }
     if (id === "gmail") { try { const r = await importGmailAtom(); showToast(r.message); } catch(e) { showToast(e instanceof Error ? e.message : "Import failed"); } return; }

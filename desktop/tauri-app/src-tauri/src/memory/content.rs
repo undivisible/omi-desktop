@@ -512,7 +512,6 @@ impl MemoryDb {
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
-        let has_projects = !selected.is_empty();
         drop(projects);
         let mut context = String::new();
         for (id, name, instructions) in selected {
@@ -556,16 +555,29 @@ impl MemoryDb {
         if context.len() < MAX_CONTEXT_CHARS {
             context.push_str(&self.note_context(query, 4)?);
         }
-        if has_projects || thread_id == "t-companion" {
-            for (slug, title, _) in self.search_memories(query, 4)? {
-                if context.len() >= MAX_CONTEXT_CHARS {
-                    break;
-                }
-                let conn = self.conn.lock().map_err(|e| e.to_string())?;
-                let body = conn.query_row("SELECT body FROM pages WHERE tenant_id = 'default' AND slug = ?1 AND deleted = 0", params![slug], |row| row.get::<_, String>(0)).unwrap_or_default();
-                drop(conn);
-                let excerpt = body.chars().take(700).collect::<String>();
-                context.push_str(&format!("Relevant Omi memory: {title}\n{}\n\n", excerpt));
+        let lower_query = query.to_lowercase();
+        let memory_query = if lower_query.contains("about me")
+            || lower_query.contains("know about me")
+            || lower_query.contains("who am i")
+        {
+            "Workspace Scan"
+        } else {
+            query
+        };
+        for (slug, title, _) in self.search_memories(memory_query, 4)? {
+            if context.len() >= MAX_CONTEXT_CHARS {
+                break;
+            }
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let body = conn.query_row("SELECT body FROM pages WHERE tenant_id = 'default' AND slug = ?1 AND deleted = 0", params![slug], |row| row.get::<_, String>(0)).unwrap_or_default();
+            drop(conn);
+            let excerpt = body.chars().take(700).collect::<String>();
+            context.push_str(&format!("Relevant Omi memory: {title}\n{}\n\n", excerpt));
+        }
+        if context.len() < MAX_CONTEXT_CHARS {
+            let files = crate::embeddings::workspace_context(self, query, 3);
+            if !files.is_empty() {
+                context.push_str(&format!("Relevant workspace files:\n{files}\n\n"));
             }
         }
         Ok(context.chars().take(MAX_CONTEXT_CHARS).collect())

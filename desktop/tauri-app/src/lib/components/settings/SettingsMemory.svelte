@@ -3,7 +3,7 @@
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import ViewExport from "$lib/components/ViewExport.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { defaultSettings, getMemoryPath, getScanRoots, indexWorkspaceEmbeddings, listAssistantResults, listAssistants, saveSettings, setScanRoots, upsertAssistant, type AssistantConfig, type AssistantResult } from "$lib/tauri";
+  import { defaultSettings, getMemoryPath, getScanRoots, indexFiles, indexWorkspaceEmbeddings, listAssistantResults, listAssistants, saveSettings, setScanRoots, upsertAssistant, type AssistantConfig, type AssistantResult } from "$lib/tauri";
   import { embeddingProviderConfig } from "$lib/embedding-provider";
 
   function debouncedSave() {
@@ -29,13 +29,15 @@
       const snap = await scanFiles();
       app.scan = snap;
       app.settings.scan = snap;
-      showToast("Scan complete: " + snap.file_count + " files");
+      const indexed = await indexFiles();
+      showToast(`Scan complete: ${snap.file_count} files mapped · ${indexed} added to memory`);
     } catch(e) { showToast(e instanceof Error ? e.message : "Scan failed"); }
     finally { app.scanning = false; }
   }
   async function indexWorkspace() {
     const embedding = embeddingProviderConfig(app.settings, app.providerKeys);
     try {
+      await indexFiles();
       const result = await indexWorkspaceEmbeddings(embedding.provider, embedding.apiKey, embedding.endpoint, embedding.model);
       showToast(result.status);
     } catch (error) { showToast(error instanceof Error ? error.message : "Indexing failed"); }

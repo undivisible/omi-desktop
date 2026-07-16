@@ -10,7 +10,7 @@ test("chooses tiers from the connected provider catalog", () => {
   }));
   expect(JSON.stringify(providerModelTiers("gemini", { key: "key", model: "gemini-2.5-pro" }, ["gemini-2.5-flash"]))).toBe(JSON.stringify({
     fastest: "gemini-2.5-flash",
-    balanced: "gemini-2.5-pro",
+    balanced: "gemini-2.5-flash",
     smartest: "gemini-2.5-pro",
     cheapest: "gemini-2.5-flash",
   }));
@@ -26,4 +26,10 @@ test("uses Models.dev pricing and falls back through balanced", () => {
   }));
   expect(resolveProviderModelTier("smartest", "openai", { key: "key" }, ["gpt-5", "gpt-5-nano"], catalog)).toBe("gpt-5");
   expect(resolveProviderModelTier("balanced", "openai")).toBe("");
+});
+
+test("prefers the selected Grok models when they are available", () => {
+  expect(JSON.stringify(providerModelTiers("grok", undefined, ["grok-4.5", "grok-composer-2.5-fast", "grok-4.3"]))).toBe(JSON.stringify({
+    fastest: "grok-composer-2.5-fast", balanced: "grok-4.5", smartest: "grok-4.5", cheapest: "grok-composer-2.5-fast",
+  }));
 });

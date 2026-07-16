@@ -11,6 +11,10 @@ use std::time::Duration;
 pub fn record_audio(duration_secs: f64) -> Result<PathBuf, String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
+    if !duration_secs.is_finite() || !(0.0..=60.0).contains(&duration_secs) {
+        return Err("Recording duration must be between 0 and 60 seconds".to_string());
+    }
+
     let host = cpal::default_host();
     let device = host
         .default_input_device()
@@ -189,7 +193,13 @@ pub async fn upload_audio(path: PathBuf, token: &str) -> Result<String, String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{resample_linear, write_wav};
+    use super::{record_audio, resample_linear, write_wav};
+
+    #[test]
+    fn rejects_invalid_recording_duration_without_opening_the_microphone() {
+        assert!(record_audio(f64::NAN).is_err());
+        assert!(record_audio(61.0).is_err());
+    }
 
     #[test]
     fn resample_preserves_length_when_rates_match() {

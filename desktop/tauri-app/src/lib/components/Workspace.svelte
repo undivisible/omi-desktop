@@ -22,6 +22,7 @@
   import ProactiveBriefing from "$lib/components/ProactiveBriefing.svelte";
   import Chat from "./Chat.svelte";
   import Notes from "./Notes.svelte";
+  import OnboardingStepDevice from "./onboarding/OnboardingStepDevice.svelte";
   import Conversations from "./Conversations.svelte";
   import Memories from "./Memories.svelte";
   import Settings from "./Settings.svelte";
@@ -225,10 +226,11 @@
             pinned: thread.pinned ?? false,
             projectId: thread.project_id,
           }));
-        app.activeThreadId = app.threads[0]?.id || "";
         app.companionThreadId = app.settings.companionThreadId || "t-companion";
+        const generalThread = app.threads.find((thread) => thread.id !== app.companionThreadId);
+        app.activeThreadId = generalThread?.id || "";
         app.projects = await listProjects();
-        app.chat = app.threads[0]?.messages || [];
+        app.chat = generalThread?.messages || [];
         await refreshGraph();
         try {
           memoryPath = await getMemoryPath();
@@ -314,7 +316,7 @@
 
   function openGeneral() {
     app.chatMode = "general";
-    const thread = app.threads.find((item) => item.id !== app.companionThreadId) || app.threads[0];
+    const thread = app.threads.find((item) => item.id !== app.companionThreadId);
     if (thread) openThread(thread.id);
     else void newChat();
   }
@@ -616,6 +618,8 @@
               <Memories />
             {:else if app.screen === "notes"}
               <div class="list-page full"><Notes /></div>
+            {:else if app.screen === "devices"}
+              <div class="list-page full"><OnboardingStepDevice /></div>
             {:else if app.screen === "conversations"}
               <div class="list-page full" style="padding:0">
                 <Conversations />

@@ -158,6 +158,22 @@ mod tests {
             .unwrap();
         assert!(context.contains("Use the project instructions"));
         assert!(context.contains("Thursday"));
+
+        db.create_chat_thread("t-general", "General").unwrap();
+        db.brain()
+            .put_page(
+                "scan-meta",
+                "Workspace Scan",
+                "scan",
+                r#"{"project_names":["Omi"]}"#,
+                "scan",
+            )
+            .unwrap();
+        let context = db
+            .chat_context("t-general", None, "Tell me what you know about me")
+            .unwrap();
+        assert!(context.contains("Workspace Scan"));
+        assert!(context.contains("Omi"));
     }
 
     #[test]

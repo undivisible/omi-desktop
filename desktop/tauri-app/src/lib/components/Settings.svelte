@@ -20,6 +20,7 @@
   import SettingsAccount from "./settings/SettingsAccount.svelte";
   import SettingsGeneral from "./settings/SettingsGeneral.svelte";
   import SettingsApps from "./settings/SettingsApps.svelte";
+  import OnboardingStepDevice from "./onboarding/OnboardingStepDevice.svelte";
   import Help from "./Help.svelte";
 
   const sections: [SettingsSection, string, string][] = [
@@ -29,6 +30,7 @@
     ["memory", "Memory", "psychology"],
     ["connect", "Connect data", "hub"],
     ["apps", "Apps", "extension"],
+    ["devices", "Devices", "bluetooth"],
     ["rewind", "Rewind", "history"],
     ["transcription", "Transcription", "mic"],
     ["notifications", "Notifications", "notifications"],
@@ -68,6 +70,7 @@
               {:else if id === "memory"}<SettingsMemory />
               {:else if id === "connect"}<SettingsConnect />
               {:else if id === "apps"}<SettingsApps />
+              {:else if id === "devices"}<OnboardingStepDevice />
               {:else if id === "rewind"}<SettingsRewind />
               {:else if id === "transcription"}<SettingsTranscription />
               {:else if id === "notifications"}<SettingsNotifications />
@@ -103,6 +106,7 @@
           {:else if app.settingsSection === "memory"}<SettingsMemory />
           {:else if app.settingsSection === "connect"}<SettingsConnect />
           {:else if app.settingsSection === "apps"}<SettingsApps />
+          {:else if app.settingsSection === "devices"}<OnboardingStepDevice />
           {:else if app.settingsSection === "rewind"}<SettingsRewind />
           {:else if app.settingsSection === "transcription"}<SettingsTranscription />
           {:else if app.settingsSection === "notifications"}<SettingsNotifications />

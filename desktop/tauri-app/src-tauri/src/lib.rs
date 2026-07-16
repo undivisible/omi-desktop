@@ -660,11 +660,16 @@ async fn index_workspace_embeddings(
     model: Option<String>,
 ) -> Result<embeddings::SemanticIndexResult, String> {
     let roots = configured_scan_roots(&app);
+    let oauth_key = if provider == "grok" && api_key.as_deref().unwrap_or_default().is_empty() {
+        Some(fresh_xai_access_token(&state.oauth).await?)
+    } else {
+        None
+    };
     embeddings::index_workspace(
         &state.memory,
         Some(&roots),
         &provider,
-        api_key.as_deref(),
+        oauth_key.as_deref().or(api_key.as_deref()),
         endpoint.as_deref(),
         model.as_deref(),
     )
@@ -680,11 +685,16 @@ async fn search_workspace_embeddings(
     endpoint: Option<String>,
     model: Option<String>,
 ) -> Result<Vec<embeddings::SemanticSearchHit>, String> {
+    let oauth_key = if provider == "grok" && api_key.as_deref().unwrap_or_default().is_empty() {
+        Some(fresh_xai_access_token(&state.oauth).await?)
+    } else {
+        None
+    };
     embeddings::search_workspace(
         &state.memory,
         &query,
         &provider,
-        api_key.as_deref(),
+        oauth_key.as_deref().or(api_key.as_deref()),
         endpoint.as_deref(),
         model.as_deref(),
     )
@@ -1524,8 +1534,11 @@ fn listening_stop() {
 }
 
 #[tauri::command]
-fn record_speech_profile(duration_secs: f64) -> Result<String, String> {
-    let path = speech_profile::record_audio(duration_secs)?;
+async fn record_speech_profile(duration_secs: f64) -> Result<String, String> {
+    let path =
+        tauri::async_runtime::spawn_blocking(move || speech_profile::record_audio(duration_secs))
+            .await
+            .map_err(|error| format!("Speech-profile recording task failed: {error}"))??;
     Ok(path.to_string_lossy().to_string())
 }
 

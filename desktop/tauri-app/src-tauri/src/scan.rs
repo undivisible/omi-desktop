@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use crate::embeddings::{document_is_indexable, WorkspaceDocument};
+use crate::embeddings::{document_is_indexable, read_indexable_content, WorkspaceDocument};
 use crate::memory::MemoryDb;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,7 +120,7 @@ const TECH_MAP: &[(&str, &str)] = &[
 const CACHE_TTL: Duration = Duration::from_secs(30);
 
 /// File extensions whose contents are embedded into the knowledge graph.
-pub const INDEXABLE_EXTENSIONS: &[&str] = &["md", "markdown", "txt", "org", "rst"];
+pub const INDEXABLE_EXTENSIONS: &[&str] = &["md", "markdown", "txt", "org", "rst", "pdf"];
 
 /// Files larger than this are skipped during content indexing (100 KB).
 pub const MAX_FILE_SIZE_BYTES: u64 = 102400;
@@ -417,7 +417,7 @@ fn index_contents_dir(
             continue;
         }
 
-        let Ok(content) = fs::read_to_string(&path) else {
+        let Ok(content) = read_indexable_content(&path) else {
             continue;
         };
         let content = content.trim();
@@ -548,6 +548,10 @@ fn walk(
             .unwrap_or("")
             .to_lowercase();
 
+        if !document_is_indexable(&path) && !is_project_marker {
+            continue;
+        }
+
         hits.push(Hit {
             folder: folder.into(),
             filename: name,
@@ -598,7 +602,7 @@ fn collect_documents(
                 .map(|metadata| metadata.len() <= max_bytes as u64)
                 .unwrap_or(false)
         {
-            if let Ok(content) = fs::read_to_string(&path) {
+            if let Ok(content) = read_indexable_content(&path) {
                 let content = content.trim();
                 if !content.is_empty() {
                     documents.push(WorkspaceDocument {

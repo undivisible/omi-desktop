@@ -96,7 +96,7 @@
               showToast("Could not resume listening.");
             }
           }
-          app.onboarded = Boolean(settings.onboarded || (settings.name && settings.languages?.length)) && (!app.mobile || settings.aiConsentGiven === true);
+          app.onboarded = Boolean(settings.onboarded === true || (settings.onboarded === undefined && settings.name && settings.languages?.length)) && (!app.mobile || settings.aiConsentGiven === true);
           if (settings.scan) app.scan = settings.scan;
           void restoreAuthSession().then((session) => {
             if (session.phase === "recovery_required" && settings.firebaseEnabled) {

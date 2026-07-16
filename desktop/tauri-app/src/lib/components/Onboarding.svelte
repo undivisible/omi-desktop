@@ -32,6 +32,7 @@
     enableNotchMode,
     saveSettings,
     indexWorkspaceEmbeddings,
+    indexFiles,
     scanFiles,
   } from "$lib/tauri";
 
@@ -368,7 +369,8 @@
       const snap = await scanFiles();
       app.scan = snap;
       app.settings.scan = snap;
-      showToast(`${snap.file_count} files mapped`);
+      const indexedFiles = await indexFiles();
+      showToast(`${snap.file_count} files mapped · ${indexedFiles} readable files added to memory`);
       const embedding = embeddingProviderConfig(app.settings, app.providerKeys);
       const result = await indexWorkspaceEmbeddings(
         embedding.provider,

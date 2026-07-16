@@ -13,11 +13,12 @@
     (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
   }
 
-  function resetSetup() {
+  async function resetSetup() {
     app.settings = defaultSettings();
+    app.settings.onboarded = false;
     app.onboarded = false;
     app.step = 0;
-    saveSettings(app.settings);
+    await saveSettings(app.settings);
   }
 
   async function wipeData() {
