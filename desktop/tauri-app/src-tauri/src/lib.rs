@@ -23,6 +23,7 @@ mod langgraph;
 mod listening;
 mod local_inference;
 mod local_stt;
+mod local_stt_manager;
 mod meeting;
 mod meeting_detector;
 mod meeting_overlay;
@@ -1712,6 +1713,22 @@ async fn transcribe_meeting_audio(
     };
     audio_capture::append_transcript(&transcript);
     Ok(transcript)
+}
+
+#[tauri::command]
+fn list_local_stt_models() -> Vec<local_stt_manager::LocalSttModel> {
+    local_stt_manager::available_models()
+}
+
+#[tauri::command]
+async fn download_local_stt_model(name: String, app: tauri::AppHandle) -> Result<String, String> {
+    let path = local_stt_manager::download_model(&name, &app).await?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn delete_local_stt_model(name: String) -> Result<(), String> {
+    local_stt_manager::delete_model(&name)
 }
 
 #[tauri::command]
@@ -4103,6 +4120,9 @@ pub fn run() {
             stop_meeting_audio,
             get_meeting_transcript,
             transcribe_meeting_audio,
+            list_local_stt_models,
+            download_local_stt_model,
+            delete_local_stt_model,
             search_memories,
             create_active_meeting_record,
             create_active_meeting_action,

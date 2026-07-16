@@ -37,8 +37,9 @@ reqwest = { version = "0.12", features = ["json", "multipart", "stream", "rustls
 firebase-reqwest = { package = "reqwest", version = "0.11", default-features = false, features = ["json", "rustls-tls"] }
 tokio-tungstenite = "0.24"
 futures-util = "0.3"
-tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "fs", "io-util"] }
 chrono = "0.4"
+dirs = "5"
 cpal = "0.15"
 btleplug = "0.12"
 tempfile = "3"

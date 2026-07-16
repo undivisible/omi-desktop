@@ -39,11 +39,9 @@ impl Default for LocalSttConfig {
 #[cfg(feature = "local-stt")]
 impl LocalSttConfig {
     pub fn from_settings(settings: &serde_json::Value) -> Self {
-        let model_path = settings
-            .pointer("/localSttModelPath")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+        let model_path = crate::local_stt_manager::resolve_active_model_path(settings)
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default();
         let language = settings
             .pointer("/transcriptionLanguage")
             .and_then(|v| v.as_str())

@@ -121,6 +121,7 @@ export type Settings = {
   transcriptionLanguage?: string;
   transcriptionAutoDetect?: boolean;
   transcriptionProvider?: "deepgram" | "whisper-openai" | "whisper-coreml";
+  localSttModel?: string;
   localSttModelPath?: string;
   localSttUseGpu?: boolean;
   listeningEnabled?: boolean;
@@ -189,6 +190,7 @@ export const defaultSettings = (): Settings => ({
   transcriptionLanguage: "English",
   transcriptionAutoDetect: true,
   transcriptionProvider: "deepgram",
+  localSttModel: "base.en",
   localSttModelPath: "",
   localSttUseGpu: true,
   listeningEnabled: false,
@@ -348,6 +350,24 @@ export async function getMeetingProfile(): Promise<string> {
 
 export async function setMeetingProfile(profile: string): Promise<string> {
   return invoke<string>("set_meeting_profile", { profile });
+}
+
+export type LocalSttModel = {
+  name: string;
+  size: number;
+  downloaded: boolean;
+};
+
+export async function listLocalSttModels(): Promise<LocalSttModel[]> {
+  return invoke<LocalSttModel[]>("list_local_stt_models");
+}
+
+export async function downloadLocalSttModel(name: string): Promise<string> {
+  return invoke<string>("download_local_stt_model", { name });
+}
+
+export async function deleteLocalSttModel(name: string): Promise<void> {
+  await invoke("delete_local_stt_model", { name });
 }
 
 export async function getPermissionStatus(fallback?: PermissionStatus): Promise<PermissionStatus> {

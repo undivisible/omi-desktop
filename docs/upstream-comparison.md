@@ -79,6 +79,7 @@ Upstream's agent control plane spec (June 2026) defines a multi-adapter architec
 | Meeting profiles | Not available | Six profiles (interview, sales, meeting, presentation, negotiation, exam) with tailored system prompts |
 | Screen capture | Omi Glass camera captures photos for cloud processing | `screen_capture.rs`: native display/window capture, vision model analysis, periodic capture loop (default 10s) |
 | Audio capture | Wearable streams audio to cloud Deepgram | `audio_capture.rs`: CoreAudio system tap, 16kHz PCM, configurable provider (Deepgram streaming default, OpenAI Whisper, opt-in local Whisper), batched loop feeding live insights |
+| Local STT models | Not available | `local_stt_manager.rs`: caches `ggml-*` checkpoints from ggerganov/whisper.cpp in `~/.cache/omi/models/stt`; list/download/delete UI in Settings → Transcription |
 | Live suggestions | Post-hoc: cloud LLM processes completed conversations | Real-time: heuristic + on-device inference classifies utterances as decision/action/response and emits `meeting-insight` events |
 | Live Q&A | Not available | In-overlay streaming chat using the configured chat provider and the current meeting transcript as context |
 | Emergency erase | Not applicable (cloud storage) | `emergency_erase`: hides overlay, clears transcript/audio, optionally quits |
