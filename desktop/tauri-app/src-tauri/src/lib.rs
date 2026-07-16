@@ -2483,19 +2483,18 @@ async fn chat_completion_stream_rs_ai(
             }
         }
     {
-        match event.map_err(|error| error.to_string())? {
-            rx4::provider::StreamEvent::Delta(delta) => {
-                full_content.push_str(&delta);
-                let _ = app.emit(
-                    "chat-stream",
-                    serde_json::json!({
-                        "thread_id": thread_id,
-                        "delta": delta,
-                        "content": full_content,
-                    }),
-                );
-            }
-            _ => {}
+        if let rx4::provider::StreamEvent::Delta(delta) =
+            event.map_err(|error| error.to_string())?
+        {
+            full_content.push_str(&delta);
+            let _ = app.emit(
+                "chat-stream",
+                serde_json::json!({
+                    "thread_id": thread_id,
+                    "delta": delta,
+                    "content": full_content,
+                }),
+            );
         }
     }
 
