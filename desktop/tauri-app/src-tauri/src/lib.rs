@@ -2353,7 +2353,8 @@ async fn chat_completion_stream(
 
     let mut full_content = String::new();
     let mut stream = resp.bytes_stream();
-    let mut decoder = backend_bridge::SseDecoder::default();
+    let mut parser = rx4::sse::SseParser::new();
+    let mut done = false;
 
     let mut stalled = false;
     while let Some(chunk_result) =
@@ -2366,11 +2367,15 @@ async fn chat_completion_stream(
         }
     {
         let chunk = chunk_result.map_err(|e| format!("stream chunk: {e}"))?;
-        for data in decoder.push(&chunk)? {
+        for event in parser.feed(&chunk) {
+            if event.data == "[DONE]" {
+                done = true;
+                continue;
+            }
             let delta = if xai_oauth {
-                backend_bridge::xai_responses_delta(&data)
+                backend_bridge::xai_responses_delta(&event.data)
             } else {
-                backend_bridge::stream_delta(&data)
+                backend_bridge::stream_delta(&event.data)
             };
             if let Some(delta) = delta {
                 full_content.push_str(&delta);
@@ -2384,12 +2389,12 @@ async fn chat_completion_stream(
                 );
             }
         }
-        if decoder.is_complete() {
+        if done {
             break;
         }
     }
 
-    let complete = gemini || decoder.is_complete();
+    let complete = gemini || done;
     let final_content = full_content;
     if !final_content.is_empty() {
         let _ = state.memory.append_chat(
@@ -2479,7 +2484,7 @@ async fn chat_completion_stream_rs_ai(
         }
     {
         match event.map_err(|error| error.to_string())? {
-            rs_ai_core::StreamEvent::TextDelta { delta } => {
+            rx4::provider::StreamEvent::Delta(delta) => {
                 full_content.push_str(&delta);
                 let _ = app.emit(
                     "chat-stream",
@@ -2490,7 +2495,6 @@ async fn chat_completion_stream_rs_ai(
                     }),
                 );
             }
-            rs_ai_core::StreamEvent::Error { error } => return Err(error),
             _ => {}
         }
     }
@@ -3065,6 +3069,16 @@ async fn firestore_delete(
     enabled: bool,
 ) -> Result<(), String> {
     firestore::delete(&path, project_id, auth_token, enabled).await
+}
+
+#[tauri::command]
+fn set_firebase_project_id(id: String) -> Result<(), String> {
+    firestore::set_project_id(&id)
+}
+
+#[tauri::command]
+fn get_firebase_project_id() -> Result<Option<String>, String> {
+    firestore::get_project_id()
 }
 
 #[tauri::command]
@@ -3856,6 +3870,8 @@ pub fn run() {
             firestore_create,
             firestore_update,
             firestore_delete,
+            set_firebase_project_id,
+            get_firebase_project_id,
             export_conversations_json,
             export_conversations_markdown,
             export_memory_graph_json,

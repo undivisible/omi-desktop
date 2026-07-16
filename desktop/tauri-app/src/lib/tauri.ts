@@ -176,7 +176,7 @@ export const defaultSettings = (): Settings => ({
   acquisitionSource: "",
   authToken: "",
   firebaseEnabled: false,
-  firebaseProjectId: "based-hardware",
+  firebaseProjectId: "",
   firestoreEnabled: false,
   soul: {},
   customScanRoots: [] as string[],
@@ -1207,6 +1207,14 @@ export async function setScanRoots(roots: string[]): Promise<void> {
 // --- Firestore CRUD ---
 export async function firestoreGet(path: string, projectId?: string, authToken?: string, enabled?: boolean): Promise<any> {
   return invoke("firestore_get", { path, projectId, authToken, enabled });
+}
+
+export async function setFirebaseProjectId(id: string): Promise<void> {
+  return invoke("set_firebase_project_id", { id });
+}
+
+export async function getFirebaseProjectId(): Promise<string | null> {
+  return invoke<string | null>("get_firebase_project_id");
 }
 
 // --- Export ---

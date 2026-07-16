@@ -26,11 +26,40 @@ fn resolve_token(auth_token: Option<String>) -> Result<String, String> {
         .ok_or_else(|| "Firestore requires Firebase ID token".to_string())
 }
 
-fn resolve_project(project_id: Option<String>) -> String {
-    project_id
-        .filter(|project| !project.trim().is_empty())
-        .or_else(|| std::env::var("FIREBASE_PROJECT_ID").ok())
-        .unwrap_or_else(|| "based-hardware".into())
+const FIREBASE_PROJECT_SERVICE: &str = "com.omi.desktop-tauri.firebase";
+const FIREBASE_PROJECT_ACCOUNT: &str = "project-id";
+
+pub fn set_project_id(id: &str) -> Result<(), String> {
+    crate::keychain::set(FIREBASE_PROJECT_SERVICE, FIREBASE_PROJECT_ACCOUNT, id)
+}
+
+pub fn get_project_id() -> Result<Option<String>, String> {
+    crate::keychain::get(FIREBASE_PROJECT_SERVICE, FIREBASE_PROJECT_ACCOUNT)
+}
+
+fn resolve_project(project_id: Option<String>) -> Result<String, String> {
+    if let Some(project) = project_id {
+        let trimmed = project.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
+        }
+    }
+    if let Ok(project) = std::env::var("FIREBASE_PROJECT_ID") {
+        let trimmed = project.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
+        }
+    }
+    if let Ok(Some(project)) = get_project_id() {
+        let trimmed = project.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
+        }
+    }
+    Err(
+        "Firebase project ID not configured. Set it in Settings or via FIREBASE_PROJECT_ID env var."
+            .to_string(),
+    )
 }
 
 fn ensure_enabled(enabled: bool) -> Result<(), String> {
@@ -78,7 +107,7 @@ pub async fn get(
 ) -> Result<serde_json::Value, String> {
     ensure_enabled(enabled)?;
     let (firestore, client) =
-        client(resolve_project(project_id), resolve_token(auth_token)?).await?;
+        client(resolve_project(project_id)?, resolve_token(auth_token)?).await?;
     if path_segments(path).is_multiple_of(2) {
         let snapshot = client
             .get_doc(path)
@@ -108,7 +137,7 @@ pub async fn create(
     enabled: bool,
 ) -> Result<serde_json::Value, String> {
     ensure_enabled(enabled)?;
-    let (_, client) = client(resolve_project(project_id), resolve_token(auth_token)?).await?;
+    let (_, client) = client(resolve_project(project_id)?, resolve_token(auth_token)?).await?;
     let snapshot = client
         .add_doc(path, json_to_fields(data)?)
         .await
@@ -124,7 +153,7 @@ pub async fn update(
     enabled: bool,
 ) -> Result<serde_json::Value, String> {
     ensure_enabled(enabled)?;
-    let (_, client) = client(resolve_project(project_id), resolve_token(auth_token)?).await?;
+    let (_, client) = client(resolve_project(project_id)?, resolve_token(auth_token)?).await?;
     client
         .update_doc(path, json_to_fields(data)?)
         .await
@@ -143,7 +172,7 @@ pub async fn delete(
     enabled: bool,
 ) -> Result<(), String> {
     ensure_enabled(enabled)?;
-    let (_, client) = client(resolve_project(project_id), resolve_token(auth_token)?).await?;
+    let (_, client) = client(resolve_project(project_id)?, resolve_token(auth_token)?).await?;
     client
         .delete_doc(path)
         .await

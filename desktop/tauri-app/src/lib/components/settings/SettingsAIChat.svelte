@@ -3,7 +3,7 @@
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
+  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings, setFirebaseProjectId } from "$lib/tauri";
 
   function debouncedSave() {
     if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
@@ -20,12 +20,20 @@
     try {
       const r = await invoke("firestore_get", {
         path,
-        projectId: app.settings.firebaseProjectId || "based-hardware",
+        projectId: app.settings.firebaseProjectId || "",
         authToken: app.settings.authToken || ""
       });
       showToast("Firestore OK: " + JSON.stringify(r).slice(0,200));
     } catch(e) {
       showToast("Firestore: " + (e instanceof Error ? e.message : "error"));
+    }
+  }
+  async function saveFirebaseProjectId() {
+    try {
+      await setFirebaseProjectId(app.settings.firebaseProjectId || "");
+      debouncedSave();
+    } catch(e) {
+      showToast("Firebase project: " + (e instanceof Error ? e.message : "error"));
     }
   }
 </script>
@@ -68,7 +76,7 @@
                           <Switch size="sm" checked={app.settings.firebaseEnabled ?? false} onCheckedChange={(firebaseEnabled) => { app.settings.firebaseEnabled = firebaseEnabled; app.settings.firestoreEnabled = firebaseEnabled; debouncedSave(); }} aria-label="Firebase and Firestore" />
                         </div>
                         <div class="setting-row"><span>Firebase project</span>
-                          <input type="text" class="setting-input" style="width:220px" value={app.settings.firebaseProjectId || "based-hardware"} oninput={(e) => { app.settings.firebaseProjectId = (e.target as HTMLInputElement).value; debouncedSave(); }} />
+                          <input type="text" class="setting-input" style="width:220px" placeholder="your-firebase-project-id" value={app.settings.firebaseProjectId || ""} oninput={(e) => { app.settings.firebaseProjectId = (e.target as HTMLInputElement).value; void saveFirebaseProjectId(); }} />
                           <button type="button" class="ghost sm" onclick={() => void testFirestore("users")}>Test</button>
                         </div>
 

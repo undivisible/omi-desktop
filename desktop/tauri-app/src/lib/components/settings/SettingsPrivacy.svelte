@@ -31,7 +31,7 @@
   });
   async function grantPerm(kind: string) { try { app.settings.permissions = await requestPermissionPrompt(kind); showToast(kind + " permission requested"); } catch(e) { showToast(e instanceof Error ? e.message : "Failed"); } }
   async function requestScreenAccess() { try { await requestScreenPermission(); showToast("Screen permission requested"); } catch(e) { showToast(e instanceof Error ? e.message : "Failed"); } }
-  async function testFirestore(path: string) { try { const r = await firestoreGet(path, app.settings.firebaseProjectId || "based-hardware"); showToast("Firestore OK: " + JSON.stringify(r).slice(0,200)); } catch(e) { showToast("Firestore: " + (e instanceof Error ? e.message : "error")); } }
+  async function testFirestore(path: string) { try { const r = await firestoreGet(path, app.settings.firebaseProjectId || ""); showToast("Firestore OK: " + JSON.stringify(r).slice(0,200)); } catch(e) { showToast("Firestore: " + (e instanceof Error ? e.message : "error")); } }
 </script>
 
 <div class="settings-section">
