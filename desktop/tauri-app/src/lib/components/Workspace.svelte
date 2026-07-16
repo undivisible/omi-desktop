@@ -40,6 +40,7 @@
     createProject,
     linkProjectChat,
     setProjectInstructions,
+    setProjectItemContextMode,
     addProjectFiles,
     readChatAttachment,
     getMemoryGraph,
@@ -457,6 +458,19 @@
     }
   }
 
+  async function setProjectSourceMode(id: string, contextMode: "automatic" | "always" | "exclude") {
+    try {
+      await setProjectItemContextMode(id, contextMode);
+      app.projects = app.projects.map((project) => ({
+        ...project,
+        files: project.files.map((item) => item.id === id ? { ...item, context_mode: contextMode } : item),
+        sources: project.sources.map((item) => item.id === id ? { ...item, context_mode: contextMode } : item),
+      }));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update source context");
+    }
+  }
+
   async function addFilesToProject() {
     if (!activeProject || projectSaving) return;
     const selected = await open({ multiple: true, title: "Add project files" });
@@ -465,7 +479,7 @@
     try {
       const files = await Promise.all((Array.isArray(selected) ? selected : [selected]).map(async (path) => ({ id: `${activeProject.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, name: path.split(/[/\\]/).at(-1) || path, content: await readChatAttachment(path) })));
       await addProjectFiles(activeProject.id, files);
-      app.projects = app.projects.map((project) => project.id === activeProject.id ? { ...project, files: [...project.files, ...files.map((file) => ({ ...file, project_id: activeProject.id, title: file.name, source_type: "file", created_at: "", updated_at: "" }))] } : project);
+      app.projects = app.projects.map((project) => project.id === activeProject.id ? { ...project, files: [...project.files, ...files.map((file) => ({ ...file, project_id: activeProject.id, title: file.name, source_type: "file", context_mode: "automatic" as const, created_at: "", updated_at: "" }))] } : project);
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Could not add files");
     } finally {
@@ -657,7 +671,7 @@
                       <label for="project-instructions">Project instructions</label>
                       <textarea id="project-instructions" bind:value={projectInstructions} placeholder="How should Omi use this project’s context?"></textarea>
                       <div class="project-instructions-footer"><span>Applied before project context.</span><button type="button" class="project-save" onclick={() => void saveProjectInstructions()} disabled={projectSaving}>Save</button></div>
-                      <section class="project-context" aria-label="Project sources"><h3>Context</h3><div class="project-source-list"><div class="project-source automatic"><MaterialIcon name="psychology" size={16} /><div><strong>Omi context</strong><span>Automatically available to this project</span></div></div>{#each activeProject.files as file (file.id)}<div class="project-source"><MaterialIcon name="attach_file" size={16} /><div><strong>{file.title}</strong><span>File</span></div></div>{/each}{#each activeProject.sources as source (source.id)}<div class="project-source"><MaterialIcon name="chat" size={16} /><div><strong>{source.title}</strong><span>Chat</span></div></div>{/each}</div></section>
+                      <section class="project-context" aria-label="Project sources"><h3>Context</h3><div class="project-source-list"><div class="project-source automatic"><MaterialIcon name="psychology" size={16} /><div><strong>Omi context</strong><span>Automatically available to this project</span></div></div>{#each activeProject.files as file (file.id)}<div class="project-source"><MaterialIcon name="attach_file" size={16} /><div><strong>{file.title}</strong><span>File</span></div><select value={file.context_mode} onchange={(event) => void setProjectSourceMode(file.id, (event.currentTarget as HTMLSelectElement).value as "automatic" | "always" | "exclude")} aria-label={`Context mode for ${file.title}`}><option value="automatic">Automatic</option><option value="always">Always include</option><option value="exclude">Exclude</option></select></div>{/each}{#each activeProject.sources as source (source.id)}<div class="project-source"><MaterialIcon name="chat" size={16} /><div><strong>{source.title}</strong><span>Chat</span></div><select value={source.context_mode} onchange={(event) => void setProjectSourceMode(source.id, (event.currentTarget as HTMLSelectElement).value as "automatic" | "always" | "exclude")} aria-label={`Context mode for ${source.title}`}><option value="automatic">Automatic</option><option value="always">Always include</option><option value="exclude">Exclude</option></select></div>{/each}</div></section>
                     </section>
                   {:else}<div class="project-empty">Create or select a project to set its context.</div>{/if}
                 </div>
@@ -842,6 +856,7 @@
   .project-source { display: flex; align-items: flex-start; gap: 10px; padding: 11px 4px; border-bottom: 1px solid var(--border-subtle); color: var(--text-muted); }
   .project-source.automatic { color: var(--text); }
   .project-source div { min-width: 0; display: grid; gap: 2px; }
+  .project-source select { margin-left: auto; border: 1px solid var(--border-subtle); background: var(--bg-elevated); color: var(--text); font: inherit; font-size: 11px; padding: 4px 6px; }
   .project-source strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; font-weight: 500; }
   .project-source span { color: var(--text-muted); font-size: 11px; }
   .project-empty { color: var(--text-muted); padding: 18px 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }

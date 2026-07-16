@@ -158,6 +158,12 @@ mod tests {
             .unwrap();
         assert!(context.contains("Use the project instructions"));
         assert!(context.contains("Thursday"));
+        db.set_project_item_context_mode("i-test", "exclude")
+            .unwrap();
+        let context = db
+            .chat_context("t-project", None, "When is launch?")
+            .unwrap();
+        assert!(!context.contains("Thursday"));
 
         db.create_chat_thread("t-general", "General").unwrap();
         db.brain()

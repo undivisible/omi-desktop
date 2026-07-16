@@ -9,6 +9,7 @@ desktop/tauri-app/node_modules/
 desktop/tauri-app/.svelte-kit/
 desktop/tauri-app/build/
 desktop/tauri-app/src-tauri/target/
+desktop/tauri-app/src-tauri/.fastembed_cache/
 desktop/tauri-app/src-tauri/gen/android/.gradle/
 desktop/tauri-app/src-tauri/gen/android/app/build/
 desktop/tauri-app/src-tauri/gen/android/app/src/main/assets/

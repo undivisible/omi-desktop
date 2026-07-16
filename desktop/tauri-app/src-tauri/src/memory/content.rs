@@ -373,7 +373,7 @@ impl MemoryDb {
 
     pub fn list_project_items(&self, project_id: &str) -> Result<Vec<ProjectItem>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let mut stmt = conn.prepare("SELECT id, project_id, title, content, source_type, created_at, updated_at FROM project_items WHERE project_id = ?1 ORDER BY updated_at DESC, id DESC").map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare("SELECT id, project_id, title, content, source_type, context_mode, created_at, updated_at FROM project_items WHERE project_id = ?1 ORDER BY updated_at DESC, id DESC").map_err(|e| e.to_string())?;
         let items = stmt
             .query_map(params![project_id], |row| {
                 Ok(ProjectItem {
@@ -382,14 +382,30 @@ impl MemoryDb {
                     title: row.get(2)?,
                     content: row.get(3)?,
                     source_type: row.get(4)?,
-                    created_at: row.get(5)?,
-                    updated_at: row.get(6)?,
+                    context_mode: row.get(5)?,
+                    created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
                 })
             })
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
         Ok(items)
+    }
+
+    pub fn set_project_item_context_mode(
+        &self,
+        id: &str,
+        context_mode: &str,
+    ) -> Result<(), String> {
+        if !matches!(context_mode, "automatic" | "always" | "exclude") {
+            return Err("invalid project source context mode".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        if conn.execute("UPDATE project_items SET context_mode = ?1, updated_at = datetime('now') WHERE id = ?2", params![context_mode, id]).map_err(|e| e.to_string())? == 0 {
+            return Err("project source not found".to_string());
+        }
+        Ok(())
     }
 
     pub fn add_project_item(
@@ -521,7 +537,7 @@ impl MemoryDb {
                     instructions.trim()
                 ));
             }
-            let mut items = conn.prepare("SELECT id, title, content, source_type FROM project_items WHERE project_id = ?1 ORDER BY updated_at DESC").map_err(|e| e.to_string())?;
+            let mut items = conn.prepare("SELECT id, title, content, source_type, context_mode FROM project_items WHERE project_id = ?1 ORDER BY updated_at DESC").map_err(|e| e.to_string())?;
             let terms = query.to_lowercase();
             let rows = items
                 .query_map(params![id], |row| {
@@ -530,6 +546,7 @@ impl MemoryDb {
                         row.get::<_, String>(1)?,
                         row.get::<_, String>(2)?,
                         row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
                     ))
                 })
                 .map_err(|e| e.to_string())?;
@@ -537,10 +554,14 @@ impl MemoryDb {
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| e.to_string())?
             {
+                if item.4 == "exclude" {
+                    continue;
+                }
                 if context.len() >= MAX_CONTEXT_CHARS {
                     break;
                 }
-                let relevant = item.2.len() <= MAX_ITEM_CHARS
+                let relevant = item.4 == "always"
+                    || item.2.len() <= MAX_ITEM_CHARS
                     || retrieved.contains(&item.0)
                     || terms
                         .split_whitespace()
@@ -565,6 +586,20 @@ impl MemoryDb {
                 break;
             }
             let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let excluded = slug.strip_prefix("project-item-").is_some_and(|id| {
+                conn.query_row(
+                    "SELECT context_mode FROM project_items WHERE id = ?1",
+                    params![id],
+                    |row| row.get::<_, String>(0),
+                )
+                .ok()
+                .as_deref()
+                    == Some("exclude")
+            });
+            if excluded {
+                drop(conn);
+                continue;
+            }
             let body = conn.query_row("SELECT body FROM pages WHERE tenant_id = 'default' AND slug = ?1 AND deleted = 0", params![slug], |row| row.get::<_, String>(0)).unwrap_or_default();
             drop(conn);
             let excerpt = body.chars().take(700).collect::<String>();

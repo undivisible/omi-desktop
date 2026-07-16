@@ -109,6 +109,7 @@ pub struct ProjectItem {
     pub title: String,
     pub content: String,
     pub source_type: String,
+    pub context_mode: String,
     pub created_at: String,
     pub updated_at: String,
 }

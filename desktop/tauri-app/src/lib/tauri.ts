@@ -24,6 +24,7 @@ export type ProjectItem = {
   title: string;
   content: string;
   source_type: string;
+  context_mode: "automatic" | "always" | "exclude";
   created_at: string;
   updated_at: string;
 };
@@ -543,6 +544,10 @@ export async function linkProjectChat(projectId: string, threadId: string): Prom
 
 export async function setProjectInstructions(projectId: string, instructions: string): Promise<void> {
   await invoke("set_project_instructions", { projectId, instructions });
+}
+
+export async function setProjectItemContextMode(id: string, contextMode: ProjectItem["context_mode"]): Promise<void> {
+  await invoke("set_project_item_context_mode", { id, contextMode });
 }
 
 export async function addProjectFiles(projectId: string, files: Array<{ id: string; name: string; content: string }>): Promise<void> {

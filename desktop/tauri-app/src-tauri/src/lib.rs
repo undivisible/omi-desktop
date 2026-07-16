@@ -144,7 +144,7 @@ use commands::conversations::{
     list_chat_drafts, list_conversations, list_notes_tree, list_projects, load_chat_draft,
     propose_note_overwrite, rename_chat_thread, rename_conversation_speaker, save_chat_draft,
     search_conversations, search_notes, set_chat_thread_pinned, set_project_instructions,
-    start_new_conversation, update_conversation_segment,
+    set_project_item_context_mode, start_new_conversation, update_conversation_segment,
 };
 use memory::{FocusSession, LiveNote, MeetingBrief, MemoryDb, MemorySearchHit, StoredInsight};
 
@@ -3887,6 +3887,7 @@ pub fn run() {
             list_projects,
             create_project,
             set_project_instructions,
+            set_project_item_context_mode,
             link_project_chat,
             add_project_files,
             add_project_sources,

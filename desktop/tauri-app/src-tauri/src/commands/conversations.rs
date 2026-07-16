@@ -90,6 +90,17 @@ pub fn set_project_instructions(
 }
 
 #[tauri::command]
+pub fn set_project_item_context_mode(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    context_mode: String,
+) -> Result<(), String> {
+    state
+        .memory
+        .set_project_item_context_mode(&id, &context_mode)
+}
+
+#[tauri::command]
 pub fn link_project_chat(
     state: tauri::State<'_, AppState>,
     project_id: String,

@@ -190,6 +190,7 @@ impl MemoryDb {
                 title TEXT NOT NULL,
                 content TEXT NOT NULL,
                 source_type TEXT NOT NULL DEFAULT 'note',
+                context_mode TEXT NOT NULL DEFAULT 'automatic',
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
                 FOREIGN KEY (project_id) REFERENCES projects(id)
@@ -257,6 +258,22 @@ impl MemoryDb {
             );",
         )
         .map_err(|e| format!("conversations tables: {e}"))?;
+        let has_project_context_mode = conn
+            .prepare("PRAGMA table_info(project_items)")
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get::<_, String>(1))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| format!("project items schema: {e}"))?
+            .iter()
+            .any(|column| column == "context_mode");
+        if !has_project_context_mode {
+            conn.execute(
+                "ALTER TABLE project_items ADD COLUMN context_mode TEXT NOT NULL DEFAULT 'automatic'",
+                [],
+            )
+            .map_err(|e| format!("project items migration: {e}"))?;
+        }
         // 3. Migrate legacy nodes/edges → gbrain pages/links if pages empty
         let page_count: i64 = conn
             .query_row(
