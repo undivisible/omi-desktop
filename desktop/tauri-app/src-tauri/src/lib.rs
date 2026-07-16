@@ -2083,11 +2083,41 @@ async fn chat_completion(
         .collect();
 
     let latest_user_message = latest_user_message(&messages);
-    let project_context = state.memory.chat_context(
-        &thread_id,
-        project_id.as_deref(),
-        latest_user_message.as_deref().unwrap_or_default(),
-    )?;
+    let xai_oauth = uses_xai_oauth_chat(endpoint.as_deref(), state.oauth.verified_status("grok"));
+    let api_key = if xai_oauth {
+        fresh_xai_access_token(&state.oauth).await?
+    } else {
+        api_key
+    };
+    let query = latest_user_message.as_deref().unwrap_or_default();
+    let mut project_context =
+        state
+            .memory
+            .chat_context(&thread_id, project_id.as_deref(), query)?;
+    let semantic_query = if query.to_lowercase().contains("about me")
+        || query.to_lowercase().contains("know about me")
+        || query.to_lowercase().contains("who am i")
+    {
+        "personal profile goals work projects preferences"
+    } else {
+        query
+    };
+    let semantic_hits = embeddings::search_workspace(
+        &state.memory,
+        semantic_query,
+        if xai_oauth { "grok" } else { "" },
+        xai_oauth.then_some(api_key.as_str()),
+        xai_oauth.then_some("https://api.x.ai/v1"),
+        xai_oauth.then_some("grok-embedding-small"),
+    )
+    .await
+    .unwrap_or_default();
+    if !semantic_hits.is_empty() {
+        project_context.push_str("Use these related workspace passages to understand the user's work and answer from their combined meaning, not as a filename list:\n");
+        for hit in semantic_hits.into_iter().take(6) {
+            project_context.push_str(&format!("{}\n{}\n\n", hit.path, hit.snippet));
+        }
+    }
     if !project_context.is_empty() {
         msgs.insert(
             0,
@@ -2125,13 +2155,6 @@ async fn chat_completion(
             history,
         );
     }
-    let xai_oauth = uses_xai_oauth_chat(endpoint.as_deref(), state.oauth.verified_status("grok"));
-    let api_key = if xai_oauth {
-        fresh_xai_access_token(&state.oauth).await?
-    } else {
-        api_key
-    };
-
     let use_stream = stream.unwrap_or(false);
     if use_stream {
         return chat_completion_stream(

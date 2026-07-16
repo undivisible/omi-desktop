@@ -62,6 +62,7 @@
   let unlistenBriefing: (() => void) | undefined;
   let capturingShortcut = $state(false);
   let threadMenu = $state<string | null>(null);
+  let suppressThreadOpen = false;
   let currentsHintOpen = $state(false);
   let projectName = $state("");
   let projectInstructions = $state("");
@@ -330,6 +331,19 @@
     app.screen = "dashboard";
   }
 
+  function openThreadFromList(event: MouseEvent, id: string) {
+    if (suppressThreadOpen || event.button !== 0 || event.ctrlKey) return;
+    openThread(id);
+  }
+
+  function openThreadMenu(event: MouseEvent, id: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    suppressThreadOpen = true;
+    threadMenu = id;
+    window.setTimeout(() => (suppressThreadOpen = false));
+  }
+
   function closeThreadMenu(event?: MouseEvent) {
     if (event?.target instanceof Element && event.target.closest(".thread-row")) return;
     threadMenu = null;
@@ -563,8 +577,8 @@
                 type="button"
                 class="thread"
                 class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
-                onclick={() => openThread(t.id)}
-                oncontextmenu={(event) => { event.preventDefault(); event.stopPropagation(); threadMenu = t.id; }}
+                onclick={(event) => openThreadFromList(event, t.id)}
+                oncontextmenu={(event) => openThreadMenu(event, t.id)}
                 aria-haspopup="menu"
                 aria-expanded={threadMenu === t.id}
               >
@@ -868,7 +882,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 0 8px 8px;
+    padding: 8px 8px;
     display: flex;
     flex-direction: column;
     gap: 2px;

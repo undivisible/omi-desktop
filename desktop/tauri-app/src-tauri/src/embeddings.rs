@@ -36,14 +36,46 @@ pub fn workspace_context(memory: &MemoryDb, query: &str, limit: usize) -> String
     let Ok(conn) = memory.conn() else {
         return String::new();
     };
-    let Ok(hits) = lexical_search(&conn, query) else {
-        return String::new();
+    let hits = if is_self_query(query) {
+        let Ok(mut statement) = conn.prepare("SELECT path, content FROM workspace_files") else {
+            return String::new();
+        };
+        let Ok(rows) = statement.query_map([], |row| {
+            Ok(SemanticSearchHit {
+                path: row.get(0)?,
+                snippet: row.get::<_, String>(1)?.chars().take(900).collect(),
+                score: 0.0,
+            })
+        }) else {
+            return String::new();
+        };
+        let mut hits = rows
+            .filter_map(Result::ok)
+            .filter(|hit| document_is_indexable(Path::new(&hit.path)))
+            .collect::<Vec<_>>();
+        hits.sort_by_key(|hit| workspace_file_priority(&hit.path));
+        hits
+    } else {
+        lexical_search(&conn, query).unwrap_or_default()
     };
     hits.into_iter()
         .take(limit)
         .map(|hit| format!("Workspace file: {}\n{}", hit.path, hit.snippet))
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+fn is_self_query(query: &str) -> bool {
+    let query = query.to_lowercase();
+    query.contains("about me") || query.contains("know about me") || query.contains("who am i")
+}
+
+fn workspace_file_priority(path: &str) -> usize {
+    let path = path.to_lowercase();
+    ["about", "profile", "bio", "goal", "idea", "note", "readme"]
+        .iter()
+        .position(|term| path.contains(term))
+        .unwrap_or(7)
 }
 
 pub async fn index_workspace(
@@ -450,10 +482,29 @@ fn embedding_vectors(value: &serde_json::Value, gemini: bool) -> Result<Vec<Vec<
 }
 
 pub fn document_is_indexable(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|extension| extension.to_str()),
-        Some("md" | "markdown" | "txt" | "org" | "rst" | "pdf")
-    )
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    ![
+        "secret",
+        "token",
+        "credential",
+        "recovery",
+        "private_key",
+        "apikey",
+        "api-key",
+    ]
+    .iter()
+    .any(|term| filename.contains(term))
+        && matches!(
+            path.extension()
+                .and_then(|extension| extension.to_str())
+                .map(str::to_lowercase)
+                .as_deref(),
+            Some("md" | "markdown" | "txt" | "org" | "rst" | "pdf")
+        )
 }
 
 pub fn read_indexable_content(path: &Path) -> Result<String, String> {
@@ -466,10 +517,11 @@ pub fn read_indexable_content(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        cosine, embedding_request, embedding_vectors, lexical_search, local_model_for_cpus,
-        vector_search, write_index, WorkspaceDocument,
+        cosine, document_is_indexable, embedding_request, embedding_vectors, lexical_search,
+        local_model_for_cpus, vector_search, write_index, WorkspaceDocument,
     };
     use serde_json::json;
+    use std::path::Path;
 
     #[test]
     fn builds_gemini_embedding_requests_from_the_selected_provider() {
@@ -486,6 +538,12 @@ mod tests {
             embedding_vectors(&json!({ "data": [{ "embedding": [0.5, 0.25] }] }), false).unwrap(),
             vec![vec![0.5, 0.25]]
         );
+    }
+
+    #[test]
+    fn excludes_sensitive_documents_from_the_workspace_index() {
+        assert!(document_is_indexable(Path::new("profile.md")));
+        assert!(!document_is_indexable(Path::new("recovery-key.txt")));
     }
 
     #[test]

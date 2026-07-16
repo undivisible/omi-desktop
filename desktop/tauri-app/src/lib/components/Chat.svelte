@@ -79,6 +79,8 @@
   const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
   const chatProviders = $derived(connectedProviders(app.settings, app.providerKeys));
   const activeProject = $derived(app.projects.find((project) => project.id === app.activeProjectId));
+  const streamingText = $derived(app.busy && app.chat.at(-1)?.sender === "assistant" ? app.chat.at(-1)?.text || "" : "");
+  const streamingLine = $derived(streamingText.trim().split(/\n+/).filter(Boolean).at(-1) || "Thinking through your context…");
 
   async function refreshModels(provider: string) {
     const credential = app.providerKeys[provider];
@@ -429,8 +431,13 @@
       {@render children?.()}
     {:else}
       {#each app.chat as msg, i (i + msg.sender + msg.text)}
-        <div class="bubble" class:user={msg.sender === "user"} class:agent={msg.sender !== "user"}>
-          <div class="who">{msg.sender === "user" ? "You" : "Omi"}</div>
+        <div class="bubble" class:user={msg.sender === "user"} class:agent={msg.sender !== "user"} class:streaming={msg.sender === "assistant" && app.busy && i === app.chat.length - 1}>
+          <div class="bubble-meta">
+            <div class="who">{msg.sender === "user" ? "You" : "Omi"}</div>
+            {#if msg.sender === "assistant" && app.busy && i === app.chat.length - 1}
+              <div class="stream-marquee" aria-live="polite"><span>{streamingLine}</span></div>
+            {/if}
+          </div>
           <div class="text">{#if msg.sender === "assistant"}{@html renderMarkdown(msg.text)}{:else}{msg.text}{/if}</div>
         </div>
       {/each}
@@ -596,10 +603,38 @@
     color: var(--text-muted);
     margin-bottom: 4px;
   }
+  .bubble-meta {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+  }
+  .stream-marquee {
+    min-width: 0;
+    max-width: 52%;
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--text-muted);
+    font-size: 10px;
+    letter-spacing: 0.03em;
+  }
+  .stream-marquee span {
+    display: inline-block;
+    min-width: 100%;
+    animation: stream-marquee 7s linear infinite;
+  }
   .text {
     font-size: 14px;
     line-height: 1.5;
     color: var(--text);
+  }
+  .streaming .text {
+    background: linear-gradient(110deg, var(--text-muted) 25%, var(--text) 45%, var(--text-muted) 65%);
+    background-size: 220% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer-text 1.5s linear infinite;
   }
   .text :global(p), .text :global(ul), .text :global(ol), .text :global(blockquote), .text :global(pre) {
     margin: 0 0 0.75em;
@@ -654,5 +689,10 @@
   }
   .chat.mobile .text {
     font-size: 13px;
+  }
+  @keyframes shimmer-text { to { background-position: -220% 0; } }
+  @keyframes stream-marquee { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(-100%); } }
+  @media (prefers-reduced-motion: reduce) {
+    .stream-marquee span, .streaming .text { animation: none; }
   }
 </style>

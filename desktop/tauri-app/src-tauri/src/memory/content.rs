@@ -556,14 +556,10 @@ impl MemoryDb {
             context.push_str(&self.note_context(query, 4)?);
         }
         let lower_query = query.to_lowercase();
-        let memory_query = if lower_query.contains("about me")
+        let about_user = lower_query.contains("about me")
             || lower_query.contains("know about me")
-            || lower_query.contains("who am i")
-        {
-            "Workspace Scan"
-        } else {
-            query
-        };
+            || lower_query.contains("who am i");
+        let memory_query = if about_user { "Workspace Scan" } else { query };
         for (slug, title, _) in self.search_memories(memory_query, 4)? {
             if context.len() >= MAX_CONTEXT_CHARS {
                 break;
@@ -575,9 +571,15 @@ impl MemoryDb {
             context.push_str(&format!("Relevant Omi memory: {title}\n{}\n\n", excerpt));
         }
         if context.len() < MAX_CONTEXT_CHARS {
-            let files = crate::embeddings::workspace_context(self, query, 3);
+            let files =
+                crate::embeddings::workspace_context(self, query, if about_user { 6 } else { 3 });
             if !files.is_empty() {
-                context.push_str(&format!("Relevant workspace files:\n{files}\n\n"));
+                let label = if about_user {
+                    "Indexed files that may describe the user"
+                } else {
+                    "Relevant workspace files"
+                };
+                context.push_str(&format!("{label}:\n{files}\n\n"));
             }
         }
         Ok(context.chars().take(MAX_CONTEXT_CHARS).collect())
