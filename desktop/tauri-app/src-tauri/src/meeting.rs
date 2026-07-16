@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::local_inference;
+
 static ACTIVE: LazyLock<Mutex<bool>> = LazyLock::new(|| Mutex::new(false));
 static LAST_PROMPT: LazyLock<Mutex<Option<Instant>>> = LazyLock::new(|| Mutex::new(None));
 static TITLE: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
@@ -128,22 +130,15 @@ fn select_insight(local: Option<LiveInsight>, transcript: &str) -> Option<LiveIn
     local.or_else(|| predict_insight(transcript))
 }
 
-#[cfg(target_os = "macos")]
 async fn foundation_models_insight(transcript: &str) -> Option<LiveInsight> {
-    use rs_ai_local::foundationmodels::{is_available, respond};
-
-    if !is_available() {
+    if !local_inference::is_available() {
         return None;
     }
     let prompt = format!(
         "Classify this meeting utterance. Reply with exactly one word: decision for an agreed choice, action for a concrete commitment, response for a question needing an answer, or none. Utterance: {transcript}"
     );
-    local_insight(&respond(&prompt).await.ok()?, transcript)
-}
-
-#[cfg(not(target_os = "macos"))]
-async fn foundation_models_insight(_: &str) -> Option<LiveInsight> {
-    None
+    let response = local_inference::respond(&prompt).await.ok()?;
+    local_insight(&response, transcript)
 }
 
 fn rate_limit(insight: LiveInsight) -> Option<LiveInsight> {

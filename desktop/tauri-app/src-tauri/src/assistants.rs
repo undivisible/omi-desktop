@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 use crate::insight_engine;
+use crate::local_inference;
 use crate::memory::{db_path, proactive_briefing_in, MemoryDb};
 use crate::scan;
 
@@ -284,44 +285,29 @@ fn local_extractions(response: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-#[cfg(target_os = "macos")]
 async fn model_extraction(name: &str, text: &str) -> Option<String> {
-    use rs_ai_local::foundationmodels::{is_available, respond};
-
-    if !is_available() {
+    if !local_inference::is_available() {
         return None;
     }
     let prompt = format!(
         "Extract one explicit {name} from this note if present. A task is a concrete commitment, memory is a durable preference or fact, and goal is an intended outcome. Return exactly JSON {{\"kind\":\"{name}\",\"text\":\"...\"}} only when the requested kind is explicit; otherwise return {{\"kind\":\"none\",\"text\":\"\"}}. Note: {text}"
     );
-    local_extraction(name, &respond(&prompt).await.ok()?)
+    let response = local_inference::respond(&prompt).await.ok()?;
+    local_extraction(name, &response)
 }
 
-#[cfg(target_os = "macos")]
 async fn model_extractions(text: &str) -> Vec<(String, String)> {
-    use rs_ai_local::foundationmodels::{is_available, respond};
-
-    if !is_available() {
+    if !local_inference::is_available() {
         return Vec::new();
     }
     let prompt = format!(
         "Extract up to one explicit task, memory, and goal from this note. A task is a concrete commitment, memory is a durable preference or fact, and goal is an intended outcome. Return exactly a JSON array of objects with kind task, memory, or goal and a concise text field. Return [] when none are explicit. Note: {text}"
     );
-    respond(&prompt)
+    local_inference::respond(&prompt)
         .await
         .ok()
         .map(|response| local_extractions(&response))
         .unwrap_or_default()
-}
-
-#[cfg(not(target_os = "macos"))]
-async fn model_extraction(_: &str, _: &str) -> Option<String> {
-    None
-}
-
-#[cfg(not(target_os = "macos"))]
-async fn model_extractions(_: &str) -> Vec<(String, String)> {
-    Vec::new()
 }
 
 fn execute_insight_assistant(memory: &MemoryDb) -> Result<String, String> {

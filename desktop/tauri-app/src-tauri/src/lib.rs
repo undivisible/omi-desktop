@@ -16,6 +16,7 @@ mod gmail;
 mod insight_engine;
 mod keychain;
 mod listening;
+mod local_inference;
 mod meeting;
 mod meeting_detector;
 mod meeting_overlay;
@@ -3439,6 +3440,10 @@ pub fn run() {
             start_scheduler(app.handle().clone());
             #[cfg(desktop)]
             setup_desktop_tray(app)?;
+            #[cfg(target_os = "android")]
+            {
+                local_inference::init_android();
+            }
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             #[cfg(desktop)]
             {

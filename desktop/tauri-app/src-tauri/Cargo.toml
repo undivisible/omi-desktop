@@ -56,7 +56,16 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSGeometry", "objc2-core-foundation"] }
 apple-vision = { version = "0.16.7", default-features = false, features = ["recognize_text"] }
 corti-coreaudio = "=0.5.1"
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 rs_ai_local = { git = "https://github.com/undivisible/rs_ai", rev = "db2f1342b68214d2d2abe52276d28dd943638ecf", features = ["foundationmodels"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+rs_ai_local = { git = "https://github.com/undivisible/rs_ai", rev = "db2f1342b68214d2d2abe52276d28dd943638ecf", features = ["phi-silica"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+rs_ai_local = { git = "https://github.com/undivisible/rs_ai", rev = "db2f1342b68214d2d2abe52276d28dd943638ecf", features = ["gemini-nano"] }
+jni = "0.21"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 tauri-plugin-autostart = "2.5.1"
