@@ -34,6 +34,7 @@ mod rewind_core;
 #[cfg(target_os = "macos")]
 mod rewind_ocr;
 mod rewind_scheduler;
+pub mod rotary_engine;
 mod scan;
 mod speech_profile;
 mod stt;
