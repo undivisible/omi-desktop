@@ -29,6 +29,7 @@ This fork ships Omi Desktop through `desktop/tauri-app`: Svelte 5 renders the UI
 - The `skill_review` and `skill_curator` proactive assistants depend on rx4's `BackgroundReviewer` and `SkillCurator`. Changes to those rx4 modules require updating `assistants.rs`.
 - Skills persist in `~/.agents/skills/` as JSON and `SKILL.md` files. Do not change the skill directory or format without coordinating with the rotary crate.
 - The `engine` setting (`"direct"` default, `"rotary"` optional) controls whether chat routes through `backend_bridge` or `RotaryEngine`.
+- **Dual AI path:** The `"direct"` path uses `rs_ai` / `rs_ai_core` for role-preserving BYOK provider routing; the `"rotary"` path uses `rx4` for the full agent loop with tools, sessions, and skills. The consolidation direction is toward `rx4` — new agent capabilities land in rotary first. The `rs_ai` direct path remains the default for simple chat until feature parity is reached.
 
 ## Meeting AI
 
