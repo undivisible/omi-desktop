@@ -55,6 +55,10 @@ Local model inference is centralized in `src-tauri/src/local_inference.rs` and u
 
 The app does not include a managed gateway, service authorization, metering, or unattended external tool execution.
 
+The rotary engine (`src-tauri/src/rotary_engine.rs`) wraps rx4's `Agent` for prompt/response, session persistence, memory extraction, insight generation, and skill creation. It is exposed through `rotary_prompt` and `rotary_tools` Tauri commands.
+
+Computer use (`src-tauri/src/computer_use.rs`) wraps the `rs_peekaboo` crate for screen capture, UI tree inspection, click/type/scroll/drag, clipboard, and app/window enumeration. It is gated by the `computerUseEnabled` setting (default: false) in the Advanced settings section. When disabled, the Tauri commands remain registered but the UI does not expose them.
+
 ## Memory and context
 
 ```mermaid
@@ -71,7 +75,7 @@ flowchart TD
   Auth -- no --> UI
 ```
 
-The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. The rendered force simulation is bounded to 64 nodes and excludes edges outside that visible set, so large imported graphs cannot lock the desktop UI. It is not a bidirectional reconciliation system. Focus is local session tracking and records the foreground app only while a session is active, excluding Omi and known sensitive apps; it is not yet a task-linked productivity model or distracted/focused classifier. Automation UI is intentionally absent, while deterministic local task, insight, briefing, and goal helpers remain available through the command layer.
+The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. The rendered force simulation is bounded to 64 nodes and excludes edges outside that visible set, so large imported graphs cannot lock the desktop UI. It is not a bidirectional reconciliation system. Focus is local session tracking and records the foreground app only while a session is active, excluding Omi and known sensitive apps; it is not yet a task-linked productivity model or distracted/focused classifier. Computer use automation is available behind an opt-in toggle in Advanced settings (disabled by default), while deterministic local task, insight, briefing, and goal helpers remain available through the command layer.
 
 Semantic file indexing is explicit: the selected provider embeds bounded text files from the configured scan roots when it supports the Gemini or OpenAI-compatible embedding route; otherwise the same files remain searchable through local SQLite FTS without a network request. Index profiles prevent mixing vectors from different embedding backends.
 

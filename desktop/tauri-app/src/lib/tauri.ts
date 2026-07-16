@@ -133,6 +133,7 @@ export type Settings = {
   rewindExcludedApps?: string;
   rewindRetentionDays?: number;
   systemAudioCaptureMode?: "always" | "onlyDuringMeetings" | "never";
+  computerUseEnabled?: boolean;
 };
 
 export const defaultSettings = (): Settings => ({
@@ -180,6 +181,7 @@ export const defaultSettings = (): Settings => ({
   customScanRoots: [] as string[],
   rewindCaptureInterval: 3,
   systemAudioCaptureMode: "onlyDuringMeetings",
+  computerUseEnabled: false,
   oauth: {
     openai: "idle",
     grok: "idle",
@@ -1033,6 +1035,84 @@ export async function stopBrowserExtensionRelay(): Promise<void> {
 
 export async function browserExtensionRelayStatus(): Promise<boolean> {
   return invoke("browser_extension_relay_status");
+}
+
+// --- Computer use (rs_peekaboo) ---
+
+export type ScreenshotResult = { path: string; bytes: number; mime_type: string; mode: string };
+
+export async function computerUseScreenshot(mode?: string, path?: string): Promise<ScreenshotResult> {
+  return invoke<ScreenshotResult>("computer_use_screenshot", { mode: mode ?? "screen", path });
+}
+
+export async function computerUseSee(app?: string, mode?: string): Promise<unknown> {
+  return invoke("computer_use_see", { app, mode: mode ?? "screen" });
+}
+
+export async function computerUseClick(target: string, button?: string, count?: number): Promise<unknown> {
+  return invoke("computer_use_click", { target, button: button ?? "left", count });
+}
+
+export async function computerUseType(text: string): Promise<unknown> {
+  return invoke("computer_use_type", { text });
+}
+
+export async function computerUsePress(key: string, count?: number): Promise<unknown> {
+  return invoke("computer_use_press", { key, count });
+}
+
+export async function computerUseHotkey(keys: string): Promise<unknown> {
+  return invoke("computer_use_hotkey", { keys });
+}
+
+export async function computerUseScroll(direction?: string, amount?: number): Promise<unknown> {
+  return invoke("computer_use_scroll", { direction: direction ?? "down", amount });
+}
+
+export async function computerUseMove(target: string): Promise<unknown> {
+  return invoke("computer_use_move", { target });
+}
+
+export async function computerUseDrag(from: string, to: string, durationMs?: number): Promise<unknown> {
+  return invoke("computer_use_drag", { from, to, durationMs });
+}
+
+export async function computerUseDoctor(): Promise<unknown> {
+  return invoke("computer_use_doctor");
+}
+
+export async function computerUseListApps(): Promise<unknown> {
+  return invoke("computer_use_list_apps");
+}
+
+export async function computerUseListWindows(): Promise<unknown> {
+  return invoke("computer_use_list_windows");
+}
+
+export async function computerUsePermissions(): Promise<unknown> {
+  return invoke("computer_use_permissions");
+}
+
+export async function computerUseOpen(pathOrUrl: string, app?: string): Promise<unknown> {
+  return invoke("computer_use_open", { pathOrUrl, app });
+}
+
+export async function computerUseClipboardRead(): Promise<string> {
+  return invoke("computer_use_clipboard_read");
+}
+
+export async function computerUseClipboardWrite(text: string): Promise<unknown> {
+  return invoke("computer_use_clipboard_write", { text });
+}
+
+// --- Rotary (rx4) ---
+
+export async function rotaryPrompt(apiKey: string, model: string, prompt: string): Promise<string> {
+  return invoke("rotary_prompt", { apiKey, model, prompt });
+}
+
+export async function rotaryTools(): Promise<unknown> {
+  return invoke("rotary_tools");
 }
 
 export type ExtractionReport = { entities_added: number; relationships_added: number; skipped: number };

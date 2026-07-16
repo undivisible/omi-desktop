@@ -256,7 +256,7 @@ fn parse_extraction_response(content: &str) -> Option<ExtractionResult> {
 
 fn extract_json_block(text: &str) -> Option<String> {
     // Direct JSON parse
-    if let Ok(_) = serde_json::from_str::<ExtractionResult>(text) {
+    if serde_json::from_str::<ExtractionResult>(text).is_ok() {
         return Some(text.to_string());
     }
     // Find first { and last }

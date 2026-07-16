@@ -33,12 +33,13 @@ pub enum RotaryError {
 }
 
 /// The LLM backend that rx4 routes prompts through.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ProviderType {
     OpenAI,
     Anthropic,
     Local,
+    #[default]
     Rotary,
 }
 
@@ -60,12 +61,6 @@ impl ProviderType {
             Self::Local => "local",
             Self::Rotary => "rotary",
         }
-    }
-}
-
-impl Default for ProviderType {
-    fn default() -> Self {
-        Self::Rotary
     }
 }
 
