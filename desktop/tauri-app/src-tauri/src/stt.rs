@@ -121,6 +121,20 @@ pub fn stop_streaming() {
     STOP_REQUESTED.store(true, Ordering::Release);
 }
 
+/// Clear all buffered audio and transcript state without touching the stream
+/// reservation. Used by emergency erase to wipe sensitive data instantly.
+pub fn clear_transcript() {
+    if let Ok(mut buffer) = AUDIO_BUF.lock() {
+        buffer.clear();
+    }
+    if let Ok(mut transcript) = FINAL_TRANSCRIPT.lock() {
+        transcript.clear();
+    }
+    if let Ok(mut transcript) = INTERIM_TRANSCRIPT.lock() {
+        transcript.clear();
+    }
+}
+
 pub fn reserve_stream() -> Result<(), String> {
     if STREAMING.swap(true, Ordering::AcqRel) {
         return Err(if STOP_REQUESTED.load(Ordering::Acquire) {

@@ -287,6 +287,18 @@ export async function moveMeetingOverlay(dx: number, dy: number): Promise<void> 
   await invoke("move_meeting_overlay", { dx, dy });
 }
 
+export async function emergencyErase(quit = false): Promise<void> {
+  await invoke("emergency_erase", { quit });
+}
+
+export async function getMeetingProfile(): Promise<string> {
+  return invoke<string>("get_meeting_profile");
+}
+
+export async function setMeetingProfile(profile: string): Promise<string> {
+  return invoke<string>("set_meeting_profile", { profile });
+}
+
 export async function getPermissionStatus(fallback?: PermissionStatus): Promise<PermissionStatus> {
   if (isMobileUserAgent()) {
     const microphone = await microphonePermissionGranted();
@@ -1052,6 +1064,48 @@ export async function computerUseScreenshot(mode?: string, path?: string): Promi
 
 export async function computerUseDoctor(): Promise<unknown> {
   return invoke("computer_use_doctor");
+}
+
+// --- Meeting screen capture (vision) ---
+
+export type CapturableWindow = {
+  id: number;
+  owner: string;
+  title: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type ScreenInsight = { kind: string; text: string };
+
+export async function captureMeetingScreen(): Promise<string> {
+  return invoke<string>("capture_meeting_screen");
+}
+
+export async function captureWindowById(windowId: number): Promise<string> {
+  return invoke<string>("capture_window_by_id", { windowId });
+}
+
+export async function listCapturableWindows(): Promise<CapturableWindow[]> {
+  return invoke<CapturableWindow[]>("list_capturable_windows");
+}
+
+export async function analyzeMeetingScreen(base64: string, profile: string): Promise<ScreenInsight[]> {
+  return invoke<ScreenInsight[]>("analyze_meeting_screen", { base64, profile });
+}
+
+export async function startMeetingScreenCapture(intervalSecs?: number, profile?: string): Promise<void> {
+  await invoke("start_meeting_screen_capture", { intervalSecs: intervalSecs ?? null, profile: profile ?? null });
+}
+
+export async function stopMeetingScreenCapture(): Promise<void> {
+  await invoke("stop_meeting_screen_capture");
+}
+
+export async function meetingScreenCaptureStatus(): Promise<boolean> {
+  return invoke<boolean>("meeting_screen_capture_status");
 }
 
 // --- Rotary (rx4) ---

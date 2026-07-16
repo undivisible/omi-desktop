@@ -3,15 +3,18 @@
   import { listen } from "@tauri-apps/api/event";
   import { app } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import MeetingProfileSelector from "$lib/components/meeting/MeetingProfileSelector.svelte";
   import {
     hideMeetingOverlay,
     toggleMeetingOverlayClickThrough,
     moveMeetingOverlay,
+    emergencyErase,
   } from "$lib/tauri";
 
   let clickThrough = $state(false);
   let transcript = $state("");
   let suggestions = $state<{ id: string; text: string; kind: "note" | "decision" | "action" }[]>([]);
+  let screenInsight = $state<string | null>(null);
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey) {
@@ -34,6 +37,9 @@
       } else if (e.key === "\\") {
         e.preventDefault();
         void hideMeetingOverlay();
+      } else if (e.shiftKey && (e.key === "e" || e.key === "E")) {
+        e.preventDefault();
+        void emergencyErase();
       }
     }
   }
@@ -46,6 +52,18 @@
     }).then((u) => unlisteners.push(u));
     void listen<{ id: string; text: string; kind: "note" | "decision" | "action" }>("meeting-overlay-suggestion", ({ payload }) => {
       suggestions = [...suggestions, payload].slice(-8);
+    }).then((u) => unlisteners.push(u));
+    void listen<{ insights?: { text: string }[]; error?: string }>("meeting-overlay-screen-analysis", ({ payload }) => {
+      if (payload?.error) {
+        screenInsight = null;
+        return;
+      }
+      const first = payload?.insights?.[0]?.text;
+      screenInsight = first ?? null;
+    }).then((u) => unlisteners.push(u));
+    void listen("clear-sensitive-data", () => {
+      transcript = "";
+      suggestions = [];
     }).then((u) => unlisteners.push(u));
     return () => {
       document.documentElement.classList.remove("meeting-overlay-window");
@@ -82,11 +100,18 @@
     </button>
   </div>
 
+  <div class="profile">
+    <MeetingProfileSelector />
+  </div>
+
   <div class="transcript">
     {#if transcript}
       <p class="transcript-text">{transcript}</p>
     {:else}
       <p class="transcript-empty">Waiting for transcript…</p>
+    {/if}
+    {#if screenInsight}
+      <p class="screen-insight"><span class="screen-insight-tag">screen</span>{screenInsight}</p>
     {/if}
   </div>
 
@@ -100,7 +125,7 @@
   </div>
 
   <div class="footer">
-    <span class="hint">⌘M click-through · ⌘←→↑↓ move · ⌘\ close</span>
+    <span class="hint">⌘M click-through · ⌘←→↑↓ move · ⌘\ close · ⌘⇧E erase</span>
   </div>
 </div>
 
@@ -126,6 +151,10 @@
     padding: 8px 10px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     -webkit-app-region: drag;
+  }
+  .profile {
+    padding: 8px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   }
   .status {
     display: flex;
@@ -179,6 +208,28 @@
     margin: 0;
     color: rgba(255, 255, 255, 0.3);
     font-size: 12px;
+  }
+  .screen-insight {
+    margin: 8px 0 0;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(103, 232, 249, 0.08);
+    border-left: 2px solid #67e8f9;
+    font-size: 12px;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.82);
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .screen-insight-tag {
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #67e8f9;
+    flex-shrink: 0;
+    padding-top: 2px;
   }
   .suggestions {
     max-height: 40%;

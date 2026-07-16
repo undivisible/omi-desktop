@@ -1,4 +1,5 @@
 mod assistants;
+mod audio_capture;
 pub mod auth_session;
 mod auth_storage_canary;
 mod backend_bridge;
@@ -21,6 +22,7 @@ mod local_inference;
 mod meeting;
 mod meeting_detector;
 mod meeting_overlay;
+mod meeting_profiles;
 mod memory;
 mod notch;
 mod oauth;
@@ -37,6 +39,7 @@ mod rewind_ocr;
 mod rewind_scheduler;
 pub mod rotary_engine;
 mod scan;
+mod screen_capture;
 mod speech_profile;
 mod stt;
 
@@ -53,7 +56,7 @@ use ble::{
     ble_stop_wifi_status_stream, ble_stop_wifi_sync, ble_write_storage_command,
 };
 use meeting_overlay::{
-    hide_meeting_overlay, move_meeting_overlay, show_meeting_overlay,
+    emergency_erase, hide_meeting_overlay, move_meeting_overlay, show_meeting_overlay,
     toggle_meeting_overlay_click_through,
 };
 use notch::*;
@@ -1572,6 +1575,43 @@ fn meeting_capture_frame(
 #[tauri::command]
 fn meeting_brief(state: tauri::State<'_, AppState>, title: String) -> Result<MeetingBrief, String> {
     state.memory.meeting_brief(&title)
+}
+
+#[tauri::command]
+fn start_meeting_audio(app: tauri::AppHandle) -> Result<(), String> {
+    audio_capture::start_session()?;
+    tauri::async_runtime::spawn(audio_capture::run_transcription_loop(app));
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_meeting_audio() {
+    audio_capture::stop_session();
+}
+
+#[tauri::command]
+fn get_meeting_transcript() -> String {
+    audio_capture::current_transcript()
+}
+
+#[tauri::command]
+async fn transcribe_meeting_audio(audio_base64: String) -> Result<String, String> {
+    let transcript = audio_capture::transcribe_audio(&audio_base64).await?;
+    audio_capture::append_transcript(&transcript);
+    Ok(transcript)
+}
+
+#[tauri::command]
+fn get_meeting_profile() -> String {
+    meeting_profiles::current().id().to_string()
+}
+
+#[tauri::command]
+fn set_meeting_profile(profile: String) -> Result<String, String> {
+    let parsed = meeting_profiles::MeetingProfile::from_id(&profile)
+        .ok_or_else(|| format!("Unknown meeting profile: {profile}"))?;
+    meeting_profiles::set_current(parsed);
+    Ok(parsed.id().to_string())
 }
 
 #[tauri::command]
@@ -3491,6 +3531,53 @@ fn computer_use_doctor() -> Result<String, String> {
 }
 
 #[tauri::command]
+fn capture_meeting_screen() -> Result<String, String> {
+    screen_capture::capture_screen()
+}
+
+#[tauri::command]
+fn capture_window_by_id(window_id: u32) -> Result<String, String> {
+    screen_capture::capture_window(window_id)
+}
+
+#[tauri::command]
+fn list_capturable_windows() -> Result<String, String> {
+    let windows = screen_capture::list_windows();
+    serde_json::to_string(&windows).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn analyze_meeting_screen(base64: String, profile: String) -> Result<String, String> {
+    let insights = screen_capture::analyze_frame(&base64, &profile).await?;
+    serde_json::to_string(&insights).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn start_meeting_screen_capture(
+    app: tauri::AppHandle,
+    interval_secs: Option<u64>,
+    profile: Option<String>,
+) -> Result<(), String> {
+    screen_capture::start_periodic_capture(
+        app,
+        interval_secs.unwrap_or_else(screen_capture::default_capture_interval),
+        profile.unwrap_or_default(),
+    );
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_meeting_screen_capture() -> Result<(), String> {
+    screen_capture::stop_periodic_capture();
+    Ok(())
+}
+
+#[tauri::command]
+fn meeting_screen_capture_status() -> bool {
+    screen_capture::periodic_capture_running()
+}
+
+#[tauri::command]
 async fn rotary_prompt(api_key: String, model: String, prompt: String) -> Result<String, String> {
     let mut engine =
         rotary_engine::RotaryEngine::new(Some(api_key), Some(model)).map_err(|e| e.to_string())?;
@@ -3625,6 +3712,9 @@ pub fn run() {
             hide_meeting_overlay,
             toggle_meeting_overlay_click_through,
             move_meeting_overlay,
+            emergency_erase,
+            get_meeting_profile,
+            set_meeting_profile,
             get_permission_status,
             open_permission_pane,
             verify_api_key,
@@ -3752,6 +3842,10 @@ pub fn run() {
             meeting_stop,
             meeting_capture_frame,
             meeting_brief,
+            start_meeting_audio,
+            stop_meeting_audio,
+            get_meeting_transcript,
+            transcribe_meeting_audio,
             search_memories,
             create_active_meeting_record,
             create_active_meeting_action,
@@ -3813,6 +3907,13 @@ pub fn run() {
             desktop_automation_action,
             computer_use_screenshot,
             computer_use_doctor,
+            capture_meeting_screen,
+            capture_window_by_id,
+            list_capturable_windows,
+            analyze_meeting_screen,
+            start_meeting_screen_capture,
+            stop_meeting_screen_capture,
+            meeting_screen_capture_status,
             rotary_prompt,
             rotary_tools
         ])

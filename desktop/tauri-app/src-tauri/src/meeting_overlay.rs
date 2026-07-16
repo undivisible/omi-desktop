@@ -27,6 +27,57 @@ fn position_overlay_top_right(window: &tauri::WebviewWindow) {
 }
 
 #[cfg(target_os = "macos")]
+fn apply_stealth(window: &tauri::WebviewWindow) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{
+        NSApplication, NSApplicationActivationPolicy, NSWindow, NSWindowCollectionBehavior,
+        NSWindowSharingType,
+    };
+
+    let raw_window = match window.ns_window() {
+        Ok(ptr) if !ptr.is_null() => ptr as usize,
+        _ => return,
+    };
+    let app_handle = window.app_handle().clone();
+    let _ = window.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        // Content protection: make the window invisible to screen recording,
+        // screen sharing, and other process captures.
+        let ns_window = unsafe { &*(raw_window as *mut NSWindow) };
+        ns_window.setSharingType(NSWindowSharingType::None);
+        // Hide from Mission Control and Spaces switching while still joining the
+        // active space. Notably we do NOT set MoveToActiveSpace so the overlay
+        // never pops into a newly activated space on its own.
+        ns_window.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary,
+        );
+        // Hide the app from the Dock while the overlay is active.
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+        let _ = app_handle.emit("meeting-overlay-stealth", true);
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn restore_dock(window: &tauri::WebviewWindow) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+
+    let app_handle = window.app_handle().clone();
+    let _ = window.run_on_main_thread(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let app = NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+        let _ = app_handle.emit("meeting-overlay-stealth", false);
+    });
+}
+
+#[cfg(target_os = "macos")]
 #[tauri::command]
 pub fn show_meeting_overlay(app: tauri::AppHandle) -> Result<(), String> {
     let overlay = app
@@ -41,6 +92,7 @@ pub fn show_meeting_overlay(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     position_overlay_top_right(&overlay);
     overlay.show().map_err(|e| e.to_string())?;
+    apply_stealth(&overlay);
     OVERLAY_VISIBLE.store(true, Ordering::Relaxed);
     app.emit("meeting-overlay-visibility", true)
         .map_err(|e| e.to_string())?;
@@ -52,6 +104,7 @@ pub fn show_meeting_overlay(app: tauri::AppHandle) -> Result<(), String> {
 pub fn hide_meeting_overlay(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(overlay) = app.get_webview_window("meeting-overlay") {
         overlay.hide().map_err(|e| e.to_string())?;
+        restore_dock(&overlay);
     }
     OVERLAY_VISIBLE.store(false, Ordering::Relaxed);
     app.emit("meeting-overlay-visibility", false)
@@ -89,6 +142,28 @@ pub fn move_meeting_overlay(app: tauri::AppHandle, dx: i32, dy: i32) -> Result<(
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn emergency_erase(app: tauri::AppHandle, quit: Option<bool>) -> Result<(), String> {
+    // Hide the overlay first so sensitive content leaves the screen instantly.
+    if let Some(overlay) = app.get_webview_window("meeting-overlay") {
+        let _ = overlay.hide();
+        restore_dock(&overlay);
+    }
+    OVERLAY_VISIBLE.store(false, Ordering::Relaxed);
+    let _ = app.emit("meeting-overlay-visibility", false);
+    let _ = app.emit("clear-sensitive-data", ());
+    // Close any active meeting session and wipe buffered transcript/audio.
+    crate::meeting::stop();
+    crate::stt::stop_streaming();
+    crate::stt::clear_transcript();
+    crate::capture::stop_capture();
+    if quit.unwrap_or(false) {
+        app.exit(0);
+    }
+    Ok(())
+}
+
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 pub fn show_meeting_overlay(_: tauri::AppHandle) -> Result<(), String> {
@@ -111,4 +186,18 @@ pub fn toggle_meeting_overlay_click_through(_: tauri::AppHandle, _: bool) -> Res
 #[tauri::command]
 pub fn move_meeting_overlay(_: tauri::AppHandle, _: i32, _: i32) -> Result<(), String> {
     Err("Meeting overlay is only available on macOS.".into())
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub fn emergency_erase(app: tauri::AppHandle, quit: Option<bool>) -> Result<(), String> {
+    crate::meeting::stop();
+    crate::stt::stop_streaming();
+    crate::stt::clear_transcript();
+    crate::capture::stop_capture();
+    let _ = app.emit("clear-sensitive-data", ());
+    if quit.unwrap_or(false) {
+        app.exit(0);
+    }
+    Ok(())
 }

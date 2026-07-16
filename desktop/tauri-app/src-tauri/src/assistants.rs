@@ -196,6 +196,106 @@ fn execute_scan_assistant(app: &AppHandle) -> Result<String, String> {
     Ok(output.to_string())
 }
 
+/// Run rotary's background review on recent chat history to extract
+/// learning signals (user corrections, techniques, skill gaps) and
+/// apply them to the skill engine.
+fn execute_skill_review_assistant(app: &AppHandle) -> Result<String, String> {
+    use rx4::background_review::BackgroundReviewer;
+    use rx4::skill_engine::{ConversationTurn, SkillEngine, SkillOutcome};
+
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let skills_dir = home.join(".agents").join("skills");
+    let mut engine = SkillEngine::new(skills_dir);
+    engine.load().ok();
+
+    let memory = MemoryDb::open().map_err(|e| format!("skill_review: memory: {e}"))?;
+    let messages = memory
+        .list_chat()
+        .map_err(|e| format!("skill_review: list_chat: {e}"))?;
+    if messages.is_empty() {
+        return Ok(
+            serde_json::json!({"kind":"skill_review","reviews":0,"reason":"no recent conversation"})
+                .to_string(),
+        );
+    }
+
+    let turns: Vec<ConversationTurn> = messages
+        .iter()
+        .map(|msg| ConversationTurn {
+            role: msg.sender.clone(),
+            content: msg.text.clone(),
+            tool_calls: Vec::new(),
+        })
+        .collect();
+
+    let mut reviewer = BackgroundReviewer::new(&mut engine);
+    let reviews = reviewer
+        .review_conversation(&turns, SkillOutcome::Success)
+        .map_err(|e| format!("skill_review: {e}"))?;
+
+    let signals: Vec<String> = reviews.iter().map(|r| format!("{:?}", r.signal)).collect();
+    reviewer
+        .apply_review(&reviews)
+        .map_err(|e| format!("skill_review apply: {e}"))?;
+
+    let _ = engine.save();
+    let _ = app.emit(
+        "skills-updated",
+        serde_json::json!({"source":"skill_review"}),
+    );
+
+    Ok(serde_json::json!({
+        "kind": "skill_review",
+        "reviews": reviews.len(),
+        "signals": signals,
+    })
+    .to_string())
+}
+
+/// Run rotary's skill curator to audit skill lifecycle and apply
+/// suggestions (archive stale skills, mark old ones stale, consolidate).
+fn execute_skill_curator_assistant(app: &AppHandle) -> Result<String, String> {
+    use rx4::skill_curator::{CuratorConfig, SkillCurator};
+    use rx4::skill_engine::SkillEngine;
+
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let skills_dir = home.join(".agents").join("skills");
+    let mut engine = SkillEngine::new(skills_dir);
+    engine.load().ok();
+
+    let curator = SkillCurator::new(CuratorConfig::default());
+    let suggestions = curator.audit(&engine);
+    let count = suggestions.len();
+    curator
+        .apply_suggestions(&mut engine, &suggestions)
+        .map_err(|e| format!("skill_curator apply: {e}"))?;
+
+    let _ = engine.save();
+    let _ = app.emit(
+        "skills-updated",
+        serde_json::json!({"source":"skill_curator"}),
+    );
+
+    Ok(serde_json::json!({
+        "kind": "skill_curator",
+        "suggestions": count,
+        "details": suggestions.iter().map(|s| {
+            serde_json::json!({
+                "skill": s.skill_name,
+                "kind": format!("{:?}", s.kind),
+                "reason": s.reason,
+            })
+        }).collect::<Vec<_>>(),
+    })
+    .to_string())
+}
+
 fn execute_local_assistant(
     name: &str,
     missed: bool,
@@ -206,6 +306,8 @@ fn execute_local_assistant(
         "morning_briefing" => Some(execute_morning_briefing(app)),
         "dream" => Some(execute_dream_cycle(app)),
         "scan" => Some(execute_scan_assistant(app)),
+        "skill_review" => Some(execute_skill_review_assistant(app)),
+        "skill_curator" => Some(execute_skill_curator_assistant(app)),
         _ => None,
     }
 }
@@ -504,7 +606,9 @@ fn db() -> &'static Mutex<Connection> {
                 ('insight', 1, NULL),
                 ('morning_briefing', 1, 86400),
                 ('dream', 1, 14400),
-                ('scan', 1, 1800);
+                ('scan', 1, 1800),
+                ('skill_review', 1, 7200),
+                ('skill_curator', 1, 21600);
             UPDATE assistants SET schedule_seconds = 86400 WHERE name = 'morning_briefing' AND schedule_seconds IS NULL;",
         )
         .expect("assistants schema");

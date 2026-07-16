@@ -1,0 +1,567 @@
+//! Dedicated system-audio capture for meetings.
+//!
+//! Captures what is being said in a meeting (system output) via a CoreAudio
+//! process tap, resamples to 16 kHz mono 16-bit PCM, and exposes the stream
+//! through an [`AudioCapture`] struct plus a channel for live consumers.
+//! Transcription is handled by [`transcribe_audio`], which sends WAV bytes to
+//! the OpenAI Whisper API and returns the transcript text. The transcript is
+//! fed into the existing [`crate::meeting`] insight pipeline so live insights
+//! continue to fire during a meeting.
+//!
+//! On macOS the tap is created with `corti_coreaudio` (already a dependency and
+//! proven by [`crate::capture`]); `coreaudio-rs` is intentionally not added to
+//! avoid a redundant CoreAudio binding. Other platforms get a stub that reports
+//! the feature as unsupported.
+
+use base64::Engine;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    LazyLock, Mutex,
+};
+use std::time::Duration;
+
+use tauri::Emitter;
+
+/// Target sample rate for the captured PCM (16 kHz mono 16-bit — the Whisper
+/// contract).
+pub const TARGET_SAMPLE_RATE: u32 = 16_000;
+
+/// Accumulated transcript for the active meeting-audio session.
+static TRANSCRIPT: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
+
+/// Whether a meeting-audio session is active.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// The global capture handle. Held in a singleton so the Tauri commands can
+/// reach it without threading state through `AppState`.
+static CAPTURE: LazyLock<Mutex<Option<AudioCapture>>> = LazyLock::new(|| Mutex::new(None));
+
+// ---------------------------------------------------------------------------
+// Platform capture
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use super::{pcm_to_mono_i16, resample_to_target, TARGET_SAMPLE_RATE};
+    use corti_coreaudio::{CaptureSession, OutputLayout, TapTarget};
+    use std::fs::File;
+    use std::io::{Read, Seek, SeekFrom};
+    use std::path::PathBuf;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    };
+    use std::thread::JoinHandle;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    /// A running system-audio capture. Dropping it stops the tap.
+    pub struct AudioCapture {
+        thread: Option<JoinHandle<()>>,
+        buffer: Arc<std::sync::Mutex<Vec<i16>>>,
+        running: Arc<AtomicBool>,
+    }
+
+    impl AudioCapture {
+        /// Begin capturing system audio. Returns once the tap has started and
+        /// the reader thread is draining PCM into the buffer.
+        pub fn start() -> Result<Self, String> {
+            let path = capture_path();
+            let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+            let buffer: Arc<std::sync::Mutex<Vec<i16>>> =
+                Arc::new(std::sync::Mutex::new(Vec::new()));
+            let running = Arc::new(AtomicBool::new(true));
+
+            let thread = std::thread::Builder::new()
+                .name("omi-meeting-audio".into())
+                .spawn({
+                    let buffer = buffer.clone();
+                    let running = running.clone();
+                    let path = path.clone();
+                    move || {
+                        let session = match CaptureSession::start_tap_only_recording(
+                            TapTarget::Global,
+                            path.clone(),
+                            OutputLayout::TapOnlyMono,
+                        ) {
+                            Ok(session) => session,
+                            Err(error) => {
+                                let _ = ready_tx.send(Err(format!(
+                                    "Unable to start the system audio tap: {error}"
+                                )));
+                                return;
+                            }
+                        };
+                        let sample_rate = match wait_for_wav_sample_rate(&path) {
+                            Ok(rate) => rate,
+                            Err(error) => {
+                                let _ = session.stop();
+                                let _ = std::fs::remove_file(&path);
+                                let _ = ready_tx.send(Err(error));
+                                return;
+                            }
+                        };
+                        let _ = ready_tx.send(Ok(sample_rate));
+                        stream_pcm(path.clone(), sample_rate, buffer, running);
+                        let _ = session.stop();
+                        let _ = std::fs::remove_file(&path);
+                    }
+                })
+                .map_err(|error| error.to_string())?;
+
+            let _ = ready_rx
+                .recv()
+                .map_err(|_| "System audio capture exited before it started".to_string())??;
+
+            Ok(Self {
+                thread: Some(thread),
+                buffer,
+                running,
+            })
+        }
+
+        /// Stop capturing and join the reader thread.
+        pub fn stop(&mut self) {
+            self.running.store(false, Ordering::Release);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+
+        /// Drain and return the accumulated 16 kHz mono 16-bit PCM samples.
+        pub fn get_buffer(&self) -> Vec<i16> {
+            self.buffer
+                .lock()
+                .map(|mut buffer| {
+                    let mut out = Vec::new();
+                    std::mem::swap(&mut out, &mut *buffer);
+                    out
+                })
+                .unwrap_or_default()
+        }
+    }
+
+    impl Drop for AudioCapture {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+
+    fn capture_path() -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "omi-meeting-audio-{}-{stamp}.wav",
+            std::process::id()
+        ))
+    }
+
+    fn wav_sample_rate(path: &PathBuf) -> Result<u32, String> {
+        let mut header = [0u8; 28];
+        let mut file = File::open(path).map_err(|error| error.to_string())?;
+        file.read_exact(&mut header)
+            .map_err(|error| error.to_string())?;
+        if &header[0..4] != b"RIFF" || &header[8..12] != b"WAVE" {
+            return Err("System audio stream has an invalid WAV header".to_string());
+        }
+        Ok(u32::from_le_bytes(
+            header[24..28].try_into().unwrap_or_default(),
+        ))
+    }
+
+    fn wait_for_wav_sample_rate(path: &PathBuf) -> Result<u32, String> {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Ok(sample_rate) = wav_sample_rate(path) {
+                if sample_rate > 0 {
+                    return Ok(sample_rate);
+                }
+            }
+            if Instant::now() >= deadline {
+                return Err(
+                    "System audio permission was not granted or the audio tap did not start"
+                        .to_string(),
+                );
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Read 16-bit PCM frames from the WAV (past the 44-byte header), resample
+    /// to 16 kHz mono, and append to the shared buffer.
+    fn stream_pcm(
+        path: PathBuf,
+        source_rate: u32,
+        buffer: Arc<std::sync::Mutex<Vec<i16>>>,
+        running: Arc<AtomicBool>,
+    ) {
+        let Ok(mut file) = File::open(path) else {
+            return;
+        };
+        if file.seek(SeekFrom::Start(44)).is_err() {
+            return;
+        }
+        let mut bytes = [0u8; 16_384];
+        while running.load(Ordering::Acquire) {
+            match file.read(&mut bytes) {
+                Ok(0) => std::thread::sleep(Duration::from_millis(20)),
+                Ok(read) => {
+                    let mono = pcm_to_mono_i16(&bytes[..read]);
+                    let resampled = resample_to_target(&mono, source_rate, TARGET_SAMPLE_RATE);
+                    if let Ok(mut buf) = buffer.lock() {
+                        buf.extend_from_slice(&resampled);
+                        // Bound the buffer so a forgotten session can't grow
+                        // without limit (≈10 min at 16 kHz mono).
+                        const MAX_SAMPLES: usize = 16_000 * 60 * 10;
+                        if buf.len() > MAX_SAMPLES {
+                            let excess = buf.len() - MAX_SAMPLES;
+                            buf.drain(..excess);
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod platform {
+    use super::TARGET_SAMPLE_RATE;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+
+    pub struct AudioCapture {
+        buffer: Arc<std::sync::Mutex<Vec<i16>>>,
+        running: Arc<AtomicBool>,
+    }
+
+    impl AudioCapture {
+        pub fn start() -> Result<Self, String> {
+            Err("System audio capture is only supported on macOS".to_string())
+        }
+
+        pub fn stop(&mut self) {
+            self.running.store(false, Ordering::Release);
+        }
+
+        pub fn get_buffer(&self) -> Vec<i16> {
+            self.buffer
+                .lock()
+                .map(|mut buffer| {
+                    let mut out = Vec::new();
+                    std::mem::swap(&mut out, &mut *buffer);
+                    out
+                })
+                .unwrap_or_default()
+        }
+    }
+}
+
+pub use platform::AudioCapture;
+
+// ---------------------------------------------------------------------------
+// DSP helpers
+// ---------------------------------------------------------------------------
+
+/// Decode a run of little-endian 16-bit PCM bytes into mono `i16` samples.
+fn pcm_to_mono_i16(bytes: &[u8]) -> Vec<i16> {
+    bytes
+        .chunks_exact(2)
+        .map(|frame| i16::from_le_bytes([frame[0], frame[1]]))
+        .collect()
+}
+
+/// Linear-interpolate `source` (at `source_rate`) to `target_rate`. Mono.
+fn resample_to_target(source: &[i16], source_rate: u32, target_rate: u32) -> Vec<i16> {
+    if source.is_empty() || source_rate == 0 {
+        return Vec::new();
+    }
+    if source_rate == target_rate {
+        return source.to_vec();
+    }
+    let ratio = source_rate as f64 / target_rate as f64;
+    let out_len = (source.len() as f64 / ratio).floor() as usize;
+    let mut out = Vec::with_capacity(out_len);
+    for index in 0..out_len {
+        let position = index as f64 * ratio;
+        let low = position.floor() as usize;
+        let high = (low + 1).min(source.len() - 1);
+        let fraction = position - low as f64;
+        let sample = source[low] as f64 * (1.0 - fraction) + source[high] as f64 * fraction;
+        out.push(sample.round().clamp(i16::MIN as f64, i16::MAX as f64) as i16);
+    }
+    out
+}
+
+/// Wrap raw 16-bit mono PCM bytes in a minimal WAV header at `sample_rate`.
+fn wav_header(data_len: usize, sample_rate: u32, channels: u16, bit_depth: u16) -> Vec<u8> {
+    let byte_rate = sample_rate * channels as u32 * (bit_depth / 8) as u32;
+    let block_align = channels * (bit_depth / 8);
+    let mut header = Vec::with_capacity(44);
+    header.extend_from_slice(b"RIFF");
+    header.extend_from_slice(&(36 + data_len as u32).to_le_bytes());
+    header.extend_from_slice(b"WAVE");
+    header.extend_from_slice(b"fmt ");
+    header.extend_from_slice(&16u32.to_le_bytes());
+    header.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    header.extend_from_slice(&channels.to_le_bytes());
+    header.extend_from_slice(&sample_rate.to_le_bytes());
+    header.extend_from_slice(&byte_rate.to_le_bytes());
+    header.extend_from_slice(&block_align.to_le_bytes());
+    header.extend_from_slice(&bit_depth.to_le_bytes());
+    header.extend_from_slice(b"data");
+    header.extend_from_slice(&(data_len as u32).to_le_bytes());
+    header
+}
+
+/// Build a complete WAV (header + PCM) from raw little-endian 16-bit mono
+/// samples at `sample_rate`.
+pub fn wav_from_pcm(pcm_bytes: &[u8], sample_rate: u32) -> Vec<u8> {
+    let mut wav = wav_header(pcm_bytes.len(), sample_rate, 1, 16);
+    wav.extend_from_slice(pcm_bytes);
+    wav
+}
+
+fn has_wav_header(bytes: &[u8]) -> bool {
+    bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE"
+}
+
+// ---------------------------------------------------------------------------
+// Transcription
+// ---------------------------------------------------------------------------
+
+/// Transcribe base64-encoded audio via the OpenAI Whisper API.
+///
+/// `audio_base64` may be a complete WAV file or raw little-endian 16-bit mono
+/// PCM (which is wrapped in a WAV header at 16 kHz before upload). The OpenAI
+/// API key is read from the keychain (`openai` provider).
+pub async fn transcribe_audio(audio_base64: &str) -> Result<String, String> {
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(audio_base64.trim().as_bytes())
+        .map_err(|error| format!("Audio payload is not valid base64: {error}"))?;
+    let wav = if has_wav_header(&decoded) {
+        decoded
+    } else {
+        wav_from_pcm(&decoded, TARGET_SAMPLE_RATE)
+    };
+    let api_key = crate::keychain::get(crate::TAURI_PROVIDER_SERVICE, "openai")?
+        .filter(|key| !key.trim().is_empty())
+        .ok_or_else(|| "Connect OpenAI to transcribe meeting audio".to_string())?;
+    let form = reqwest::multipart::Form::new()
+        .text("model", "whisper-1")
+        .text("response_format", "text")
+        .part(
+            "file",
+            reqwest::multipart::Part::bytes(wav)
+                .file_name("meeting.wav")
+                .mime_str("audio/wav")
+                .map_err(|error| error.to_string())?,
+        );
+    let response = reqwest::Client::new()
+        .post("https://api.openai.com/v1/audio/transcriptions")
+        .bearer_auth(api_key)
+        .multipart(form)
+        .timeout(Duration::from_secs(60))
+        .send()
+        .await
+        .map_err(|error| format!("Whisper request failed: {error}"))?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("Whisper transcription failed ({status}): {body}"));
+    }
+    let text = response
+        .text()
+        .await
+        .map_err(|error| format!("Whisper response was not readable: {error}"))?;
+    Ok(text.trim().to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Session helpers (used by the Tauri commands in lib.rs)
+// ---------------------------------------------------------------------------
+
+/// Begin a meeting-audio capture session.
+pub fn start_session() -> Result<(), String> {
+    if ACTIVE.load(Ordering::Acquire) {
+        return Err("Meeting audio capture is already active".into());
+    }
+    let capture = AudioCapture::start()?;
+    if let Ok(mut slot) = CAPTURE.lock() {
+        *slot = Some(capture);
+    }
+    ACTIVE.store(true, Ordering::Release);
+    if let Ok(mut transcript) = TRANSCRIPT.lock() {
+        transcript.clear();
+    }
+    Ok(())
+}
+
+/// Stop the active meeting-audio capture session.
+pub fn stop_session() {
+    ACTIVE.store(false, Ordering::Release);
+    if let Ok(mut slot) = CAPTURE.lock() {
+        if let Some(mut capture) = slot.take() {
+            capture.stop();
+        }
+    }
+}
+
+/// Drain and return the accumulated 16 kHz mono 16-bit PCM samples.
+pub fn drain_buffer() -> Vec<i16> {
+    CAPTURE
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|capture| capture.get_buffer()))
+        .unwrap_or_default()
+}
+
+/// Append a finalized transcript chunk to the session transcript.
+pub fn append_transcript(chunk: &str) {
+    if chunk.trim().is_empty() {
+        return;
+    }
+    if let Ok(mut transcript) = TRANSCRIPT.lock() {
+        if !transcript.is_empty() {
+            transcript.push(' ');
+        }
+        transcript.push_str(chunk.trim());
+    }
+}
+
+/// The full transcript for the active (or most recent) session.
+pub fn current_transcript() -> String {
+    TRANSCRIPT.lock().map(|t| t.clone()).unwrap_or_default()
+}
+
+/// Whether a meeting-audio session is active.
+pub fn is_active() -> bool {
+    ACTIVE.load(Ordering::Acquire)
+}
+
+/// Minimum PCM samples (≈30 s at 16 kHz) before a transcription batch is sent.
+const TRANSCRIPTION_BATCH_SAMPLES: usize = 16_000 * 30;
+
+/// Background loop: drain the capture buffer in batches, transcribe each batch,
+/// feed the transcript into the meeting insight pipeline, and emit events.
+pub async fn run_transcription_loop(app: tauri::AppHandle) {
+    while is_active() {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let samples = drain_buffer();
+        if samples.len() < TRANSCRIPTION_BATCH_SAMPLES {
+            continue;
+        }
+        let bytes: Vec<u8> = samples
+            .iter()
+            .flat_map(|sample| sample.to_le_bytes())
+            .collect();
+        let wav = wav_from_pcm(&bytes, TARGET_SAMPLE_RATE);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&wav);
+        match transcribe_audio(&encoded).await {
+            Ok(transcript) => {
+                append_transcript(&transcript);
+                let _ = app.emit(
+                    "meeting-audio-transcript",
+                    serde_json::json!({ "transcript": transcript }),
+                );
+                if crate::meeting::is_active() {
+                    if let Some(insight) =
+                        crate::meeting::next_insight_with_local_inference(&transcript).await
+                    {
+                        if crate::meeting::is_active() {
+                            let _ = app.emit("meeting-insight", insight);
+                        }
+                    }
+                }
+            }
+            Err(error) => {
+                let _ = app.emit("meeting-audio-error", error);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        append_transcript, current_transcript, has_wav_header, pcm_to_mono_i16, resample_to_target,
+        wav_from_pcm, wav_header, TARGET_SAMPLE_RATE,
+    };
+
+    #[test]
+    fn decodes_little_endian_pcm_samples() {
+        assert_eq!(pcm_to_mono_i16(&[0, 0, 1, 0, 0, 1]), vec![0, 1, 256]);
+    }
+
+    #[test]
+    fn resample_is_identity_when_rates_match() {
+        let samples = vec![100, -100, 50, -50];
+        assert_eq!(
+            resample_to_target(&samples, TARGET_SAMPLE_RATE, TARGET_SAMPLE_RATE),
+            samples
+        );
+    }
+
+    #[test]
+    fn resample_halves_a_stream_at_half_the_target_rate() {
+        // 8 kHz -> 16 kHz doubles the samples; verify length and endpoints.
+        let source = vec![0, 100, 200];
+        let out = resample_to_target(&source, 8_000, 16_000);
+        assert!(out.len() >= source.len());
+        assert_eq!(out.first(), Some(&0));
+    }
+
+    #[test]
+    fn resample_downsamples_to_target_rate() {
+        // 48 kHz -> 16 kHz keeps one third of the samples.
+        let source: Vec<i16> = (0..48).map(|value| value as i16).collect();
+        let out = resample_to_target(&source, 48_000, 16_000);
+        assert_eq!(out.len(), 16);
+    }
+
+    #[test]
+    fn wav_header_has_valid_riff_chunks() {
+        let header = wav_header(100, 16_000, 1, 16);
+        assert_eq!(&header[0..4], b"RIFF");
+        assert_eq!(&header[8..12], b"WAVE");
+        assert_eq!(&header[12..16], b"fmt ");
+        assert_eq!(&header[36..40], b"data");
+    }
+
+    #[test]
+    fn wav_from_pcm_wraps_raw_samples() {
+        let pcm: Vec<u8> = vec![0x00, 0x01, 0x64, 0xFF];
+        let wav = wav_from_pcm(&pcm, 16_000);
+        assert!(has_wav_header(&wav));
+        assert_eq!(wav.len(), 44 + pcm.len());
+        assert_eq!(&wav[44..], &pcm[..]);
+    }
+
+    #[test]
+    fn detects_wav_header_only_for_riff_wave() {
+        assert!(has_wav_header(b"RIFF\x00\x00\x00\x00WAVEfmt "));
+        assert!(!has_wav_header(b"NOTRIFF\x00\x00\x00\x00WAVE"));
+        assert!(!has_wav_header(b"short"));
+    }
+
+    #[test]
+    fn append_transcript_joins_chunks_with_spaces() {
+        // Use a fresh transcript by clearing first.
+        if let Ok(mut transcript) = super::TRANSCRIPT.lock() {
+            transcript.clear();
+        }
+        append_transcript("hello");
+        append_transcript("world");
+        assert_eq!(current_transcript(), "hello world");
+        append_transcript("");
+        assert_eq!(current_transcript(), "hello world");
+    }
+}
