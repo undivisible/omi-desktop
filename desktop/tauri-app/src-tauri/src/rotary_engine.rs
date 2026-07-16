@@ -97,7 +97,7 @@ impl Default for RotaryConfig {
             api_key: None,
             model: "gpt-4o".to_string(),
             scope: "coding".to_string(),
-            data_dir: home.join(".omi").join("rotary"),
+            data_dir: home.join(".agents"),
             enable_tools: true,
             enable_memory: true,
             enable_graph_memory: false,
