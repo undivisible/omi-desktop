@@ -11,6 +11,7 @@
     getNote,
     listNotesTree,
     proposeNoteOverwrite,
+    renameNote,
     searchNotes,
     type NoteOverwriteProposal,
     type NoteTreeItem,
@@ -21,6 +22,7 @@
   type TreeEntry = { name: string; path: string; isDir: boolean; children?: TreeEntry[] };
   type NoteChatMessage = { role: "user" | "assistant"; text: string };
   type NoteHeading = { text: string; level: number; offset: number };
+  type NoteMenu = { path: string; x: number; y: number };
 
   let notes = $state<NoteTreeItem[]>([]);
   let tree = $derived(buildTree(notes));
@@ -30,18 +32,24 @@
   let results = $state<VaultNote[]>([]);
   let proposal = $state<NoteOverwriteProposal | null>(null);
   let newPath = $state("");
+  let renamePath = $state("");
+  let renameTitle = $state("");
+  let noteMenu = $state<NoteMenu | null>(null);
+  let pendingPath = $state("");
   let creating = $state(false);
   let loading = $state(true);
   let saving = $state(false);
-  let preview = $state(false);
   let error = $state("");
   let draftStatus = $state("");
+  let sidebarCollapsed = $state(false);
+  let contextCollapsed = $state(false);
   let draftTimer: number | undefined;
   let notePrompt = $state("");
   let noteChat = $state<NoteChatMessage[]>([]);
   let asking = $state(false);
   let chatScroller = $state<HTMLDivElement>();
   let noteEditor = $state<HTMLTextAreaElement>();
+  let renameInput = $state<HTMLInputElement>();
   let wordCount = $derived(content.trim() ? content.trim().split(/\s+/).length : 0);
   let lineCount = $derived(content ? content.split("\n").length : 0);
   let changed = $derived(Boolean(selected && content !== selected.body));
@@ -70,11 +78,21 @@
       results = [];
       notePrompt = "";
       noteChat = [];
-      preview = false;
-      draftStatus = content === selected.body ? "Saved" : "Local draft restored";
+      draftStatus = content === selected.body ? "Saved locally" : "Local draft restored";
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Could not open note.";
     }
+  }
+
+  function requestSelect(path: string) {
+    noteMenu = null;
+    if (path === selected?.path) return;
+    if (changed) {
+      pendingPath = path;
+      void review();
+      return;
+    }
+    void select(path);
   }
 
   async function runSearch() {
@@ -94,11 +112,12 @@
     error = "";
     try {
       const title = titleFor(path);
-      selected = await createNote(path, title, "# " + title + "\n");
+      selected = await createNote(path, title, `# ${title}\n`);
       content = selected.body;
       newPath = "";
-      draftStatus = "Saved";
+      draftStatus = "Saved locally";
       await refresh();
+      queueMicrotask(() => noteEditor?.focus());
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Could not create note.";
     } finally {
@@ -114,6 +133,7 @@
       proposal = await proposeNoteOverwrite(selected.path, content);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Could not prepare this change for review.";
+      pendingPath = "";
     } finally {
       saving = false;
     }
@@ -126,13 +146,98 @@
       selected = await applyNoteOverwrite(proposal.path, proposal.expected_old_body, proposal.proposed_body, proposal.summary);
       content = selected.body;
       localStorage.removeItem(draftKey(selected.path));
-      draftStatus = "Saved";
+      draftStatus = "Saved locally";
       proposal = null;
       await refresh();
+      const nextPath = pendingPath;
+      pendingPath = "";
+      if (nextPath) await select(nextPath);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Could not save note.";
     } finally {
       saving = false;
+    }
+  }
+
+  function cancelReview() {
+    proposal = null;
+    pendingPath = "";
+  }
+
+  async function beginRename(path: string) {
+    const note = notes.find((item) => item.path === path);
+    noteMenu = null;
+    if (!note) return;
+    if (selected?.path !== path) await select(path);
+    renamePath = path;
+    renameTitle = note.title || titleFor(path);
+    queueMicrotask(() => renameInput?.focus());
+  }
+
+  async function commitRename() {
+    const title = renameTitle.trim();
+    if (!renamePath || !title) {
+      renamePath = "";
+      return;
+    }
+    try {
+      const renamed = await renameNote(renamePath, title);
+      if (selected?.path === renamed.path) selected = renamed;
+      renamePath = "";
+      await refresh();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "Could not rename note.";
+    }
+  }
+
+  function cancelRename() {
+    renamePath = "";
+    renameTitle = "";
+  }
+
+  function openNoteMenu(event: MouseEvent, path: string) {
+    event.preventDefault();
+    noteMenu = { path, x: event.clientX, y: event.clientY };
+  }
+
+  function formatSelection(before: string, after = before, placeholder = "text") {
+    const editor = noteEditor;
+    if (!editor) return;
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    const selectedText = content.slice(start, end) || placeholder;
+    content = `${content.slice(0, start)}${before}${selectedText}${after}${content.slice(end)}`;
+    queueMicrotask(() => {
+      editor.focus();
+      editor.setSelectionRange(start + before.length, start + before.length + selectedText.length);
+    });
+  }
+
+  function insertLine(prefix: string) {
+    const editor = noteEditor;
+    if (!editor) return;
+    const start = editor.selectionStart;
+    const lineStart = content.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
+    content = `${content.slice(0, lineStart)}${prefix}${content.slice(lineStart)}`;
+    queueMicrotask(() => {
+      editor.focus();
+      editor.setSelectionRange(start + prefix.length, start + prefix.length);
+    });
+  }
+
+  function handleEditorKeydown(event: KeyboardEvent) {
+    if (!(event.metaKey || event.ctrlKey)) return;
+    if (event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      void review();
+    }
+    if (event.key.toLowerCase() === "b") {
+      event.preventDefault();
+      formatSelection("**");
+    }
+    if (event.key.toLowerCase() === "i") {
+      event.preventDefault();
+      formatSelection("_");
     }
   }
 
@@ -172,10 +277,6 @@
   }
 
   function titleFor(path: string) { return path.split("/").at(-1)?.replace(/\.md$/i, "") || "Untitled"; }
-  function summaryFor(note: VaultNote) {
-    const text = note.summary || note.body.replace(/^#{1,6}\s.*$/gm, "").replace(/\s+/g, " ").trim();
-    return text || "This note is ready for your local context.";
-  }
   function headingRows(body: string): NoteHeading[] {
     const headings: NoteHeading[] = [];
     let offset = 0;
@@ -221,64 +322,87 @@
     draftTimer = window.setTimeout(() => {
       localStorage.setItem(draftKey(path), body);
       draftStatus = "Local draft saved";
-    }, 350);
+    }, 500);
   });
 
   onMount(() => { void refresh(); return () => { if (draftTimer) clearTimeout(draftTimer); }; });
 </script>
 
-<div class="notes-shell">
+<svelte:window onclick={() => { noteMenu = null; }} onkeydown={(event) => { if (event.key === "Escape") { noteMenu = null; cancelRename(); } }} />
+
+<div class:tree-collapsed={sidebarCollapsed} class:context-collapsed={contextCollapsed} class="notes-shell">
   <aside class="notes-tree" aria-label="Note files">
-    <div class="notes-heading"><span>Notes</span><button type="button" aria-label="New note" onclick={() => { newPath = "Untitled.md"; }}><MaterialIcon name="note_add" size={17} /></button></div>
-    <div class="notes-search"><MaterialIcon name="search" size={15} /><input bind:value={search} oninput={() => void runSearch()} placeholder="Search notes" aria-label="Search notes" /></div>
-    {#if newPath}<form class="new-note" onsubmit={(event) => { event.preventDefault(); void create(); }}><input bind:value={newPath} aria-label="New note path" /><button type="submit" disabled={creating}>Create</button></form>{/if}
-    <div class="tree-list">
-      {#if search.trim()}{#each results as note (note.path)}<button type="button" class:active={selected?.path === note.path} onclick={() => void select(note.path)}><MaterialIcon name="description" size={15} />{note.title || titleFor(note.path)}</button>{/each}
-      {:else if loading}<div class="empty">Loading notes…</div>
-      {:else}{#each tree as item (item.path)}{@render TreeItem(item, selected?.path, select)}{/each}{#if !tree.length}<div class="empty">Create your first note.</div>{/if}{/if}
+    <div class="notes-heading">
+      {#if !sidebarCollapsed}<span>Notes</span>{/if}
+      <div><button type="button" aria-label={sidebarCollapsed ? "Expand notes" : "Collapse notes"} onclick={() => { sidebarCollapsed = !sidebarCollapsed; }}><MaterialIcon name={sidebarCollapsed ? "right_panel_open" : "left_panel_close"} size={17} /></button>{#if !sidebarCollapsed}<button type="button" aria-label="New note" onclick={() => { newPath = "Untitled.md"; }}><MaterialIcon name="note_add" size={17} /></button>{/if}</div>
     </div>
+    {#if !sidebarCollapsed}
+      <div class="notes-search"><MaterialIcon name="search" size={15} /><input bind:value={search} oninput={() => void runSearch()} placeholder="Search notes" aria-label="Search notes" /></div>
+      {#if newPath}<form class="new-note" onsubmit={(event) => { event.preventDefault(); void create(); }}><input bind:value={newPath} aria-label="New note path" /><button type="submit" disabled={creating}>Create</button></form>{/if}
+      <div class="tree-list">
+        {#if search.trim()}{#each results as note (note.path)}<button type="button" class:active={selected?.path === note.path} onclick={() => requestSelect(note.path)} oncontextmenu={(event) => openNoteMenu(event, note.path)}><MaterialIcon name="description" size={15} />{note.title || titleFor(note.path)}</button>{/each}
+        {:else if loading}<div class="empty">Loading notes…</div>
+        {:else}{#each tree as item (item.path)}{@render TreeItem(item, selected?.path)}{/each}{#if !tree.length}<div class="empty">Create your first note.</div>{/if}{/if}
+      </div>
+    {:else}
+      <button class="collapsed-new" type="button" aria-label="New note" onclick={() => { sidebarCollapsed = false; newPath = "Untitled.md"; }}><MaterialIcon name="note_add" size={18} /></button>
+    {/if}
   </aside>
 
   <main class="note-editor">
     {#if selected}
-      <header class="editor-header"><div class="title"><h1>{selected.title || titleFor(selected.path)}</h1><span>{selected.path}</span></div><div class="editor-actions"><span class="draft-status">{draftStatus}</span><button type="button" class:active={preview} onclick={() => { preview = !preview; }}>{preview ? "Edit" : "Preview"}</button><button type="button" class="save" onclick={() => void review()} disabled={saving || !changed}>Review changes</button></div></header>
-      <section class="summary"><MaterialIcon name="auto_awesome" size={15} /><p>{summaryFor(selected)}</p></section>
-      {#if preview}<article class="markdown-preview">{@html renderMarkdown(content)}</article>{:else}<textarea bind:this={noteEditor} bind:value={content} aria-label={`Edit ${selected.title || titleFor(selected.path)}`} placeholder="Start writing…" spellcheck="true"></textarea>{/if}
-      <footer class="editor-stats"><span>{wordCount} words</span><span>{lineCount} lines</span><span>{content.length} characters</span><span>Markdown</span></footer>
+      <header class="editor-header">
+        <div class="breadcrumb"><MaterialIcon name="description" size={15} /><span>{selected.path}</span></div>
+        <div class="editor-controls"><span class="draft-status">{draftStatus}</span><button type="button" aria-label={contextCollapsed ? "Show note chat" : "Hide note chat"} onclick={() => { contextCollapsed = !contextCollapsed; }}><MaterialIcon name={contextCollapsed ? "left_panel_open" : "right_panel_close"} size={17} /></button></div>
+      </header>
+      <div class="document-canvas">
+        {#if renamePath === selected.path}<input class="document-title" bind:this={renameInput} bind:value={renameTitle} aria-label="Note title" onkeydown={(event) => { if (event.key === "Enter") void commitRename(); if (event.key === "Escape") cancelRename(); }} onblur={() => void commitRename()} />
+        {:else}<h1 class="document-title" ondblclick={() => void beginRename(selected!.path)}>{selected.title || titleFor(selected.path)}</h1>{/if}
+        <div class="markdown-tools" aria-label="Formatting tools"><button type="button" onclick={() => insertLine("# ")}>H1</button><button type="button" onclick={() => insertLine("## ")}>H2</button><button type="button" onclick={() => formatSelection("**")}>Bold</button><button type="button" onclick={() => formatSelection("_")}>Italic</button><button type="button" onclick={() => insertLine("- ")}>List</button><button type="button" onclick={() => insertLine("> ")}>Quote</button><button type="button" onclick={() => formatSelection("`")}>Code</button></div>
+        <textarea bind:this={noteEditor} bind:value={content} onkeydown={handleEditorKeydown} aria-label={`Edit ${selected.title || titleFor(selected.path)}`} placeholder="Start writing… or type /" spellcheck="true"></textarea>
+      </div>
+      <footer class="editor-stats"><span>{wordCount} words</span><span>{lineCount} lines</span><span>Markdown</span><span>⌘S reviews changes</span></footer>
     {:else}<div class="empty-editor"><MaterialIcon name="sticky_note_2" size={30} /><h1>Your local vault</h1><p>Open a note or create one to start writing.</p></div>{/if}
     {#if error}<p class="notes-error" role="alert">{error}</p>{/if}
   </main>
 
-  <aside class="note-context">
-    <div class="context-heading"><div><MaterialIcon name="forum" size={18} /><h2>Chat with note</h2></div>{#if selected}<span>{selected.title || titleFor(selected.path)}</span>{/if}</div>
-    {#if selected}
-      {#if headings.length}<section class="note-outline" aria-label="Note outline"><span>Outline</span>{#each headings as heading (`${heading.offset}-${heading.text}`)}<button type="button" style={`padding-left:${6 + (heading.level - 1) * 10}px`} onclick={() => focusHeading(heading)}>{heading.text}</button>{/each}</section>{/if}
-      <div class="note-chat" bind:this={chatScroller}>{#if !noteChat.length}<p class="chat-empty">Ask about this note, brainstorm it, or request a change. Changes always stay in review.</p>{/if}{#each noteChat as message, index (`${message.role}-${index}`)}<div class="note-message" class:user={message.role === "user"}>{#if message.role === "assistant"}{@html renderMarkdown(message.text)}{:else}{message.text}{/if}</div>{/each}</div>
-      <form class="note-composer" onsubmit={(event) => { event.preventDefault(); void askNote(); }}><textarea bind:value={notePrompt} onkeydown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void askNote(); } }} placeholder="Ask about this note…" aria-label="Ask Omi about this note" disabled={asking}></textarea><button type="submit" disabled={asking || !notePrompt.trim()} aria-label="Send note chat"><MaterialIcon name={asking ? "progress_activity" : "arrow_upward"} size={16} /></button></form>
-    {:else}<p class="chat-empty">Open a note to use it as private local chat context.</p>{/if}
+  <aside class="note-context" aria-label="Chat with note">
+    <div class="context-heading"><div><MaterialIcon name="forum" size={18} />{#if !contextCollapsed}<h2>Chat with note</h2>{/if}</div><button type="button" aria-label={contextCollapsed ? "Show note chat" : "Hide note chat"} onclick={() => { contextCollapsed = !contextCollapsed; }}><MaterialIcon name={contextCollapsed ? "left_panel_open" : "right_panel_close"} size={17} /></button></div>
+    {#if !contextCollapsed}
+      {#if selected}
+        {#if headings.length}<section class="note-outline" aria-label="Note outline"><span>Outline</span>{#each headings as heading (`${heading.offset}-${heading.text}`)}<button type="button" style={`padding-left:${8 + (heading.level - 1) * 11}px`} onclick={() => focusHeading(heading)}>{heading.text}</button>{/each}</section>{/if}
+        <div class="note-chat" bind:this={chatScroller}>{#if !noteChat.length}<div class="chat-empty"><span class="chat-orb"><MaterialIcon name="auto_awesome" size={15} /></span><p>Ask Omi to understand this note, develop an idea, or draft a change.</p></div>{/if}{#each noteChat as message, index (`${message.role}-${index}`)}<article class="note-message" class:user={message.role === "user"}><span>{message.role === "user" ? "You" : "Omi"}</span>{#if message.role === "assistant"}<div>{@html renderMarkdown(message.text)}</div>{:else}<p>{message.text}</p>{/if}</article>{/each}</div>
+        <form class="note-composer" onsubmit={(event) => { event.preventDefault(); void askNote(); }}><textarea bind:value={notePrompt} onkeydown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void askNote(); } }} placeholder="Message Omi about this note" aria-label="Ask Omi about this note" disabled={asking}></textarea><button type="submit" disabled={asking || !notePrompt.trim()} aria-label="Send note chat"><MaterialIcon name={asking ? "progress_activity" : "arrow_upward"} size={16} /></button></form>
+      {:else}<p class="chat-empty">Open a note to use it as private local chat context.</p>{/if}
+    {/if}
   </aside>
 </div>
 
-{#if proposal}
-  <div class="modal-backdrop" role="presentation"><div class="review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title"><header><div><h2 id="review-title">Review note changes</h2><p>{proposal.path}</p></div><button type="button" aria-label="Close review" onclick={() => { proposal = null; }}><MaterialIcon name="close" size={18} /></button></header><div class="diff"><div><h3>Current</h3><pre>{proposal.expected_old_body}</pre></div><div><h3>Proposed</h3><pre>{proposal.proposed_body}</pre></div></div><footer><button type="button" onclick={() => { proposal = null; }}>Cancel</button><button type="button" class="save" onclick={() => void apply()} disabled={saving}>Apply changes</button></footer></div></div>
+{#if noteMenu}
+  <div class="note-menu" role="presentation" style={`left:${noteMenu.x}px;top:${noteMenu.y}px`} onpointerdown={(event) => event.stopPropagation()}><button type="button" onclick={() => void beginRename(noteMenu!.path)}><MaterialIcon name="edit" size={15} />Rename note</button><button type="button" onclick={() => { newPath = "Untitled.md"; noteMenu = null; }}><MaterialIcon name="note_add" size={15} />New note</button></div>
 {/if}
 
-{#snippet TreeItem(item: TreeEntry, activePath: string | undefined, onselect: (path: string) => Promise<void>)}
-  {#if item.isDir}<details open><summary><MaterialIcon name="folder" size={15} />{item.name}</summary><div class="tree-children">{#each item.children ?? [] as child (child.path)}{@render TreeItem(child, activePath, onselect)}{/each}</div></details>
-  {:else}<button type="button" class:active={activePath === item.path} onclick={() => void onselect(item.path)}><MaterialIcon name="description" size={15} />{item.name}</button>{/if}
+{#if proposal}
+  <div class="modal-backdrop" role="presentation"><div class="review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title"><header><div><h2 id="review-title">Review note changes</h2><p>{proposal.path}</p></div><button type="button" aria-label="Close review" onclick={cancelReview}><MaterialIcon name="close" size={18} /></button></header><div class="diff"><div><h3>Current</h3><pre>{proposal.expected_old_body}</pre></div><div><h3>Proposed</h3><pre>{proposal.proposed_body}</pre></div></div><footer><button type="button" onclick={cancelReview}>Cancel</button><button type="button" class="apply" onclick={() => void apply()} disabled={saving}>Apply changes</button></footer></div></div>
+{/if}
+
+{#snippet TreeItem(item: TreeEntry, activePath: string | undefined)}
+  {#if item.isDir}<details open><summary><MaterialIcon name="folder" size={15} />{item.name}</summary><div class="tree-children">{#each item.children ?? [] as child (child.path)}{@render TreeItem(child, activePath)}{/each}</div></details>
+  {:else}<button type="button" class:active={activePath === item.path} onclick={() => requestSelect(item.path)} oncontextmenu={(event) => openNoteMenu(event, item.path)}><MaterialIcon name="description" size={15} />{item.name}</button>{/if}
 {/snippet}
 
 <style>
-  .notes-shell { display:grid; grid-template-columns:220px minmax(0,1fr) 300px; height:100%; min-height:0; background:var(--bg); color:var(--text); }
-  .notes-tree,.note-context { min-width:0; background:var(--bg-sidebar); padding:14px 10px; overflow:auto; }.notes-tree { border-right:1px solid var(--border-subtle); }.note-context { border-left:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:12px; }
-  .notes-heading,.notes-heading button,.notes-search,.editor-header,.editor-actions,.context-heading > div,.review-modal header,.review-modal footer { display:flex; align-items:center; }.notes-heading { justify-content:space-between; padding:0 5px 12px; font-size:14px; font-weight:650; }.notes-heading button,.review-modal button { border:0; background:transparent; color:var(--text-muted); cursor:pointer; }
-  .notes-search { gap:6px; padding:7px 8px; background:var(--bg-element); color:var(--text-muted); }.notes-search input,.new-note input { width:100%; border:0; outline:0; background:transparent; color:var(--text); font-size:12px; }.new-note { display:flex; gap:4px; margin:8px 2px; padding:5px 7px; background:var(--bg-element); }.new-note button,.note-context button,.editor-actions button { border:0; background:var(--bg-hover); color:var(--text); font-size:11px; padding:5px 8px; cursor:pointer; }.editor-actions button.active { background:var(--bg-active); }
-  .tree-list { margin-top:10px; font-size:12px; }.tree-list button,summary { display:flex; align-items:center; gap:6px; width:100%; border:0; padding:6px; background:transparent; color:var(--text-muted); text-align:left; cursor:pointer; }summary { list-style:none; }summary::-webkit-details-marker { display:none; }.tree-list button:hover,.tree-list button.active { background:var(--bg-hover); color:var(--text); }.tree-children { margin-left:10px; }
-  .note-editor { min-width:0; display:flex; flex-direction:column; padding:24px min(8vw,84px) 16px; overflow:hidden; }.editor-header { justify-content:space-between; gap:16px; max-width:820px; width:100%; margin:0 auto; }.title h1 { margin:0; font-size:23px; letter-spacing:-.02em; }.title span,.draft-status { color:var(--text-muted); font-size:11px; }.editor-actions { gap:7px; }.editor-actions .save,.save { background:var(--accent); color:#fff; }.save:disabled { opacity:.45; cursor:default; }
-  .summary { display:flex; gap:7px; max-width:820px; width:100%; margin:18px auto 14px; padding:9px 10px; background:var(--bg-element); color:var(--text-muted); font-size:12px; }.summary p { margin:0; line-height:1.45; }.note-editor textarea { flex:1; width:100%; max-width:820px; align-self:center; resize:none; border:0; outline:0; background:transparent; color:var(--text); font:15px/1.75 ui-monospace,SFMono-Regular,Menlo,monospace; }.markdown-preview { flex:1; width:100%; max-width:820px; align-self:center; overflow:auto; font:15px/1.7 system-ui,sans-serif; }.markdown-preview :global(h1),.markdown-preview :global(h2),.markdown-preview :global(h3) { margin:1.4em 0 .5em; }.markdown-preview :global(p) { margin:.7em 0; }.markdown-preview :global(pre) { overflow:auto; padding:12px; background:var(--bg-element); }.markdown-preview :global(code) { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }.markdown-preview :global(blockquote) { margin:.8em 0; padding-left:12px; border-left:2px solid var(--border-strong); color:var(--text-muted); }.markdown-preview :global(a) { color:var(--accent); }.editor-stats { display:flex; gap:12px; max-width:820px; width:100%; margin:10px auto 0; color:var(--text-muted); font-size:11px; }
-  .context-heading { display:grid; gap:3px; }.context-heading > div { gap:7px; }.context-heading h2 { margin:0; font-size:13px; }.context-heading > span { color:var(--text-muted); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.note-chat { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:9px; }.note-message { align-self:flex-start; max-width:94%; padding:8px 9px; background:var(--bg-element); color:var(--text); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }.note-message.user { align-self:flex-end; background:var(--bg-hover); }.note-message :global(p) { margin:0 0 6px; }.note-message :global(p:last-child) { margin-bottom:0; }.note-message :global(pre) { overflow:auto; }.chat-empty,.empty,.empty-editor { color:var(--text-muted); font-size:12px; }.chat-empty { line-height:1.55; }.note-composer { display:flex; gap:7px; padding-top:10px; border-top:1px solid var(--border-subtle); }.note-composer textarea { min-height:44px; flex:1; resize:none; border:0; outline:0; background:var(--bg-element); color:var(--text); padding:8px; font:12px/1.4 system-ui,sans-serif; }.note-composer button { display:grid; place-items:center; align-self:flex-end; padding:8px; }.empty { padding:12px 6px; }.empty-editor { display:grid; place-content:center; justify-items:center; flex:1; text-align:center; }.empty-editor h1 { margin:10px 0 4px; }.empty-editor p { margin:0; }.notes-error { margin:8px 0 0; color:var(--danger); font-size:12px; }
-  .note-outline { display:grid; gap:1px; max-height:150px; overflow:auto; padding:8px 0; border-top:1px solid var(--border-subtle); border-bottom:1px solid var(--border-subtle); }.note-outline > span { padding:0 6px 4px; color:var(--text-muted); font-size:10px; font-weight:650; text-transform:uppercase; }.note-outline button { display:block; overflow:hidden; padding:4px 6px; border:0; background:transparent; color:var(--text-muted); font-size:11px; line-height:1.35; text-align:left; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }.note-outline button:hover { background:var(--bg-hover); color:var(--text); }
-  .modal-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:24px; background:rgba(0,0,0,.45); }.review-modal { width:min(920px,100%); max-height:min(700px,calc(100vh - 48px)); display:flex; flex-direction:column; border:1px solid var(--border-strong); background:var(--bg); box-shadow:0 16px 48px rgba(0,0,0,.3); }.review-modal header,.review-modal footer { justify-content:space-between; padding:15px 18px; border-bottom:1px solid var(--border-subtle); }.review-modal h2,.review-modal p { margin:0; }.review-modal h2 { font-size:16px; }.review-modal header p { margin-top:3px; color:var(--text-muted); font-size:11px; }.review-modal footer { border-bottom:0; border-top:1px solid var(--border-subtle); }.diff { display:grid; grid-template-columns:1fr 1fr; min-height:0; overflow:auto; }.diff > div { min-width:0; padding:14px; }.diff > div + div { border-left:1px solid var(--border-subtle); }.diff h3 { margin:0 0 8px; color:var(--text-muted); font-size:12px; }.diff pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; }
-  @media (max-width:1000px) { .notes-shell { grid-template-columns:200px minmax(0,1fr); }.note-context { display:none; } }
-  @media (max-width:560px) { .notes-shell { grid-template-columns:1fr; }.notes-tree { display:none; }.note-editor { padding:16px; }.editor-header { align-items:flex-start; flex-direction:column; }.diff { grid-template-columns:1fr; }.diff > div + div { border-left:0; border-top:1px solid var(--border-subtle); } }
+  .notes-shell { display:grid; grid-template-columns:250px minmax(0,1fr) 330px; height:100%; min-height:0; background:var(--bg); color:var(--text); transition:grid-template-columns .18s ease; }.notes-shell.tree-collapsed { grid-template-columns:46px minmax(0,1fr) 330px; }.notes-shell.context-collapsed { grid-template-columns:250px minmax(0,1fr) 46px; }.notes-shell.tree-collapsed.context-collapsed { grid-template-columns:46px minmax(0,1fr) 46px; }
+  .notes-tree,.note-context { min-width:0; background:var(--bg-sidebar); padding:12px 10px; overflow:auto; }.notes-tree { border-right:1px solid var(--border-subtle); }.note-context { border-left:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:13px; }
+  .notes-heading,.notes-heading div,.notes-heading button,.notes-search,.editor-header,.editor-controls,.context-heading,.context-heading > div,.review-modal header,.review-modal footer { display:flex; align-items:center; }.notes-heading { justify-content:space-between; min-height:28px; padding:0 3px 10px; font-size:13px; font-weight:700; }.notes-heading div,.editor-controls { gap:4px; }.notes-heading button,.context-heading button,.review-modal button { display:grid; place-items:center; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.notes-heading button,.context-heading button { width:27px; height:27px; }.notes-heading button:hover,.context-heading button:hover { background:var(--bg-hover); color:var(--text); }
+  .notes-search { gap:6px; padding:8px 9px; background:var(--bg-element); color:var(--text-muted); }.notes-search input,.new-note input { width:100%; border:0; outline:0; background:transparent; color:var(--text); font-size:12px; }.new-note { display:flex; gap:4px; margin:8px 0; padding:5px 7px; background:var(--bg-element); }.new-note button,.note-menu button { border:0; background:transparent; color:var(--text); font-size:12px; cursor:pointer; }.new-note button { padding:3px 5px; }.tree-list { margin-top:10px; font-size:12px; }.tree-list button,summary { display:flex; align-items:center; gap:7px; width:100%; border:0; padding:6px; background:transparent; color:var(--text-muted); text-align:left; cursor:pointer; }summary { list-style:none; }summary::-webkit-details-marker { display:none; }.tree-list button:hover,.tree-list button.active { background:var(--bg-hover); color:var(--text); }.tree-children { margin-left:10px; }.collapsed-new { display:grid; place-items:center; width:26px; height:26px; margin:4px 0 0; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.collapsed-new:hover { color:var(--text); }
+  .note-editor { min-width:0; display:flex; flex-direction:column; padding:19px clamp(26px,7vw,112px) 14px; overflow:hidden; }.editor-header { justify-content:space-between; max-width:768px; width:100%; margin:0 auto; color:var(--text-muted); font-size:11px; }.breadcrumb { display:flex; align-items:center; gap:6px; min-width:0; }.breadcrumb span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.editor-controls button { display:grid; place-items:center; width:27px; height:27px; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.editor-controls button:hover { background:var(--bg-hover); color:var(--text); }.draft-status { font-size:11px; }
+  .document-canvas { display:flex; flex:1; flex-direction:column; width:100%; max-width:768px; min-height:0; margin:28px auto 0; }.document-title { width:100%; margin:0 0 18px; border:0; outline:0; background:transparent; color:var(--text); font:700 clamp(30px,4vw,42px)/1.15 system-ui,sans-serif; letter-spacing:-.04em; }.markdown-tools { display:flex; align-items:center; gap:2px; width:max-content; max-width:100%; margin:0 0 14px; padding:3px; overflow:auto; background:var(--bg-element); }.markdown-tools button { flex:0 0 auto; border:0; background:transparent; color:var(--text-muted); padding:5px 8px; font-size:11px; cursor:pointer; }.markdown-tools button:hover { background:var(--bg-hover); color:var(--text); }.document-canvas textarea { flex:1; min-height:0; width:100%; resize:none; border:0; outline:0; background:transparent; color:var(--text); font:16px/1.82 system-ui,sans-serif; tab-size:2; }.document-canvas textarea::placeholder { color:var(--text-muted); }.editor-stats { display:flex; gap:12px; max-width:768px; width:100%; margin:10px auto 0; color:var(--text-muted); font-size:11px; }
+  .context-heading { justify-content:space-between; gap:8px; min-height:28px; }.context-heading > div { gap:7px; }.context-heading h2 { margin:0; font-size:13px; }.note-outline { display:grid; gap:1px; max-height:158px; overflow:auto; padding:8px 0; border-top:1px solid var(--border-subtle); border-bottom:1px solid var(--border-subtle); }.note-outline > span { padding:0 7px 4px; color:var(--text-muted); font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }.note-outline button { display:block; overflow:hidden; padding:5px 7px; border:0; background:transparent; color:var(--text-muted); font-size:11px; line-height:1.35; text-align:left; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }.note-outline button:hover { background:var(--bg-hover); color:var(--text); }
+  .note-chat { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:14px; padding:3px 1px; }.chat-empty { display:grid; place-items:center; gap:10px; min-height:100%; margin:0; color:var(--text-muted); text-align:center; font-size:12px; line-height:1.6; }.chat-empty p { margin:0; }.chat-orb { display:grid; place-items:center; width:30px; height:30px; background:var(--bg-element); color:var(--text); }.note-message { align-self:flex-start; max-width:94%; color:var(--text); font-size:13px; line-height:1.6; overflow-wrap:anywhere; }.note-message.user { align-self:flex-end; padding:9px 11px; background:var(--bg-element); }.note-message > span { display:block; margin-bottom:5px; color:var(--text-muted); font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }.note-message p,.note-message :global(p) { margin:0 0 8px; }.note-message :global(p:last-child) { margin-bottom:0; }.note-message :global(pre) { overflow:auto; padding:9px; background:var(--bg-element); }.note-message :global(code) { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }.note-composer { display:flex; gap:7px; padding:9px; background:var(--bg-element); }.note-composer textarea { min-height:42px; flex:1; resize:none; border:0; outline:0; background:transparent; color:var(--text); font:12px/1.45 system-ui,sans-serif; }.note-composer button { display:grid; place-items:center; align-self:flex-end; width:28px; height:28px; border:0; background:var(--text); color:var(--bg); cursor:pointer; }.note-composer button:disabled { opacity:.35; cursor:default; }
+  .empty { padding:12px 6px; color:var(--text-muted); font-size:12px; }.empty-editor { display:grid; place-content:center; justify-items:center; flex:1; text-align:center; }.empty-editor h1 { margin:10px 0 4px; }.empty-editor p,.notes-error { color:var(--text-muted); font-size:12px; }.empty-editor p { margin:0; }.notes-error { margin:8px 0 0; color:var(--danger); }
+  .note-menu { position:fixed; z-index:90; min-width:152px; padding:4px; border:1px solid var(--border-strong); background:var(--bg-sidebar); box-shadow:0 12px 32px rgba(0,0,0,.28); }.note-menu button { display:flex; align-items:center; gap:7px; width:100%; padding:7px 8px; text-align:left; }.note-menu button:hover { background:var(--bg-hover); }
+  .modal-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:24px; background:rgba(0,0,0,.48); }.review-modal { width:min(920px,100%); max-height:min(700px,calc(100vh - 48px)); display:flex; flex-direction:column; border:1px solid var(--border-strong); background:var(--bg); box-shadow:0 16px 48px rgba(0,0,0,.3); }.review-modal header,.review-modal footer { justify-content:space-between; padding:15px 18px; border-bottom:1px solid var(--border-subtle); }.review-modal h2,.review-modal p { margin:0; }.review-modal h2 { font-size:16px; }.review-modal header p { margin-top:3px; color:var(--text-muted); font-size:11px; }.review-modal footer { border-bottom:0; border-top:1px solid var(--border-subtle); }.review-modal footer button { padding:7px 10px; }.review-modal .apply { background:var(--accent); color:#fff; }.diff { display:grid; grid-template-columns:1fr 1fr; min-height:0; overflow:auto; }.diff > div { min-width:0; padding:14px; }.diff > div + div { border-left:1px solid var(--border-subtle); }.diff h3 { margin:0 0 8px; color:var(--text-muted); font-size:12px; }.diff pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  @media (max-width:1080px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:230px minmax(0,1fr); }.notes-shell.context-collapsed,.notes-shell.tree-collapsed.context-collapsed { grid-template-columns:230px minmax(0,1fr); }.note-context { display:none; } }
+  @media (max-width:620px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:1fr; }.notes-tree { display:none; }.note-editor { padding:16px; }.document-canvas { margin-top:20px; }.editor-stats span:nth-last-child(-n+2) { display:none; }.diff { grid-template-columns:1fr; }.diff > div + div { border-left:0; border-top:1px solid var(--border-subtle); } }
 </style>

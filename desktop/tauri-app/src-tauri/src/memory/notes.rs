@@ -175,6 +175,31 @@ impl MemoryDb {
         }
     }
 
+    pub fn rename_note(&self, path: &str, title: &str) -> Result<Note, String> {
+        let path = normalize_note_path(path)?;
+        let title = title.trim();
+        if title.is_empty() {
+            return Err("note title is required".to_string());
+        }
+        let updated_at = chrono::Utc::now().to_rfc3339();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE notes SET title = ?1, updated_at = ?2 WHERE path = ?3",
+                params![title, updated_at, path],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("note not found".to_string());
+        }
+        conn.query_row(
+            "SELECT path, title, body, summary, source, created_at, updated_at FROM notes WHERE path = ?1",
+            [path],
+            row_note,
+        )
+        .map_err(|e| e.to_string())
+    }
+
     pub fn propose_note_overwrite(
         &self,
         path: &str,
@@ -326,5 +351,25 @@ mod tests {
             .create_note("../outside.md", "No", "", None, "manual")
             .is_err());
         assert!(db.get_note("/absolute.md").is_err());
+    }
+
+    #[test]
+    fn note_titles_can_be_renamed_without_moving_the_file() {
+        let dir = TempDir::new().expect("temp dir");
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).expect("db");
+        db.create_note(
+            "people/ada.md",
+            "Ada",
+            "Ada plans the launch.",
+            None,
+            "manual",
+        )
+        .expect("create");
+        let note = db
+            .rename_note("people/ada.md", "Ada Lovelace")
+            .expect("rename");
+        assert_eq!(note.path, "people/ada.md");
+        assert_eq!(note.title, "Ada Lovelace");
+        assert!(db.rename_note("people/ada.md", " ").is_err());
     }
 }

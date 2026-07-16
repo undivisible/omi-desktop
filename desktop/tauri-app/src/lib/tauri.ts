@@ -968,6 +968,10 @@ export async function createNote(path: string, title: string, body = "", summary
   return invoke<VaultNote>("create_note", { path, title, body, summary, source: "manual" });
 }
 
+export async function renameNote(path: string, title: string): Promise<VaultNote> {
+  return invoke<VaultNote>("rename_note", { path, title });
+}
+
 export async function proposeNoteOverwrite(path: string, body: string, summary?: string): Promise<NoteOverwriteProposal> {
   return invoke<NoteOverwriteProposal>("propose_note_overwrite", { path, body, summary });
 }

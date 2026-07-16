@@ -142,9 +142,10 @@ use commands::conversations::{
     delete_conversation, finalize_conversation, get_chat_threads, get_conversation,
     get_conversation_segments, get_memory_graph, get_memory_path, get_note, link_project_chat,
     list_chat_drafts, list_conversations, list_notes_tree, list_projects, load_chat_draft,
-    propose_note_overwrite, rename_chat_thread, rename_conversation_speaker, save_chat_draft,
-    search_conversations, search_notes, set_chat_thread_pinned, set_project_instructions,
-    set_project_item_context_mode, start_new_conversation, update_conversation_segment,
+    propose_note_overwrite, rename_chat_thread, rename_conversation_speaker, rename_note,
+    save_chat_draft, search_conversations, search_notes, set_chat_thread_pinned,
+    set_project_instructions, set_project_item_context_mode, start_new_conversation,
+    update_conversation_segment,
 };
 use memory::{FocusSession, LiveNote, MeetingBrief, MemoryDb, MemorySearchHit, StoredInsight};
 
@@ -3894,6 +3895,7 @@ pub fn run() {
             list_notes_tree,
             get_note,
             create_note,
+            rename_note,
             propose_note_overwrite,
             apply_note_overwrite,
             search_notes,

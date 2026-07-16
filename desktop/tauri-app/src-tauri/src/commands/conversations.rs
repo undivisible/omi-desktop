@@ -211,6 +211,15 @@ pub fn create_note(
 }
 
 #[tauri::command]
+pub fn rename_note(
+    state: tauri::State<'_, AppState>,
+    path: String,
+    title: String,
+) -> Result<Note, String> {
+    state.memory.rename_note(&path, &title)
+}
+
+#[tauri::command]
 pub fn propose_note_overwrite(
     state: tauri::State<'_, AppState>,
     path: String,
