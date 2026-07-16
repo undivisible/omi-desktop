@@ -37,7 +37,6 @@ jobs:
         working-directory: desktop/tauri-app/src-tauri
       - run: bun run tauri android build --debug
         working-directory: desktop/tauri-app
-        continue-on-error: true
 
   ios:
     runs-on: macos-latest
@@ -51,4 +50,3 @@ jobs:
         working-directory: desktop/tauri-app/src-tauri
       - run: bun run tauri ios build --debug
         working-directory: desktop/tauri-app
-        continue-on-error: true

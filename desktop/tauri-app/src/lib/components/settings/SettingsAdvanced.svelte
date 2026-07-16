@@ -120,7 +120,7 @@
       <span>
         Computer use
         <span class="text-[11px] text-[var(--text-muted)]">
-          · rs_peekaboo
+          · rs_peekaboo · agent tools via rotary
         </span>
       </span>
       <Switch

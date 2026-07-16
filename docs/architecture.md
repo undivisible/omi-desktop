@@ -27,13 +27,17 @@ sequenceDiagram
   participant T as tauri.ts
   participant R as Rust command
   participant P as rs_ai provider SDK
+  participant RX as rotary (rx4 agent loop)
   participant L as local_inference / rs_ai_local
   participant M as Local memory
-  UI->>T: messages and selected model
+  UI->>T: messages, model, engine
   T->>R: Tauri invoke
-  alt Cloud BYOK / OAuth
+  alt engine = direct (default)
     R->>P: provider request
     P-->>R: response or stream
+  else engine = rotary
+    R->>RX: RotaryEngine agent loop with tools + cu_*
+    RX-->>R: streamed deltas + tool calls
   else On-device when available
     R->>L: Foundation Models / Phi Silica / Gemini Nano
     L-->>R: local text
@@ -123,4 +127,4 @@ BLE uses `btleplug` on all desktop targets. Local inference and capture degrade 
 
 Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, tasks, goals, insights, focus sessions with active-session foreground-app tracking, Rewind, capture controls, settings, provider configuration, native BLE workflows, cross-platform local inference hooks, and the macOS notch. Permission probes and workspace scans run off the UI command path; provider selectors refresh their authenticated catalog on activation.
 
-Run `bun run check`, `bun run check:contracts`, `bun test`, and `bun run build` in `desktop/tauri-app`, then `cargo check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` in `desktop/tauri-app/src-tauri`. Those checks prove the local build and contracts; they do not prove hardware, production permissions, release signing, or provider credentials.
+Run `bun run check`, `bun run check:contracts`, `bun test`, and `bun run build` in `desktop/tauri-app`, then `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` in `desktop/tauri-app/src-tauri`. Those checks prove the local build and contracts; they do not prove hardware, production permissions, release signing, or provider credentials.

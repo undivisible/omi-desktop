@@ -8,14 +8,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use tauri::Emitter;
 use thiserror::Error;
-use tokio::sync::mpsc;
 
+use rx4::computer_use;
 use rx4::graph_memory::{ConversationExtractor, ExtractionResult, GraphMemory};
 use rx4::provider::OpenAIProvider;
 use rx4::skill_engine::{SkillEngine, SkillOutcome};
 use rx4::{
-    register_builtin_tools, Agent, Provider, Scope, Session as Rx4Session,
+    register_builtin_tools, Agent, Event, Provider, Scope, Session as Rx4Session,
     ToolRegistry as Rx4ToolRegistry,
 };
 
@@ -82,6 +83,8 @@ pub struct RotaryConfig {
     pub enable_memory: bool,
     pub enable_graph_memory: bool,
     pub provider_type: ProviderType,
+    pub endpoint: Option<String>,
+    pub computer_use: bool,
 }
 
 impl Default for RotaryConfig {
@@ -99,6 +102,8 @@ impl Default for RotaryConfig {
             enable_memory: true,
             enable_graph_memory: false,
             provider_type: ProviderType::Rotary,
+            endpoint: None,
+            computer_use: false,
         }
     }
 }
@@ -129,23 +134,43 @@ impl RotaryEngine {
         let mut agent = Agent::new();
         agent.set_model(&config.model);
 
-        let scope = Scope::parse_scope(&config.scope).unwrap_or(Scope::Coding);
+        let scope = if config.computer_use {
+            Scope::ComputerUse
+        } else {
+            Scope::parse_scope(&config.scope).unwrap_or(Scope::Coding)
+        };
         agent.set_scope(scope);
 
         if config.enable_tools {
             let mut tools = Rx4ToolRegistry::new();
             register_builtin_tools(&mut tools);
+            if config.computer_use {
+                computer_use::register_tools(&mut tools);
+            }
             agent.set_tools(tools);
         }
 
         if let Some(key) = &config.api_key {
             let provider: Arc<dyn Provider> = match config.provider_type {
-                ProviderType::OpenAI => Arc::new(OpenAIProvider::new(key)),
+                ProviderType::OpenAI => {
+                    if let Some(ep) = &config.endpoint {
+                        Arc::new(OpenAIProvider::with_base_url(ep, key, "openai", "OpenAI"))
+                    } else {
+                        Arc::new(OpenAIProvider::new(key))
+                    }
+                }
                 ProviderType::Anthropic => Arc::new(OpenAIProvider::anthropic(key)),
                 ProviderType::Local => Arc::new(OpenAIProvider::ollama()),
                 ProviderType::Rotary => {
                     if key.is_empty() {
                         Arc::new(OpenAIProvider::ollama())
+                    } else if let Some(ep) = &config.endpoint {
+                        Arc::new(OpenAIProvider::with_base_url(
+                            ep,
+                            key,
+                            "openai",
+                            "OpenAI-compatible",
+                        ))
                     } else {
                         Arc::new(OpenAIProvider::new(key))
                     }
@@ -181,11 +206,39 @@ impl RotaryEngine {
     pub async fn prompt_stream(
         &mut self,
         text: &str,
-    ) -> Result<mpsc::Receiver<String>, RotaryError> {
-        let (tx, rx) = mpsc::channel(128);
-        let collected = self.prompt(text).await?;
-        let _ = tx.send(collected).await;
-        Ok(rx)
+        app: &tauri::AppHandle,
+        thread_id: &str,
+    ) -> Result<String, RotaryError> {
+        let app = app.clone();
+        let thread_id = thread_id.to_string();
+        self.agent.subscribe(move |event: &Event| match event {
+            Event::MessageDelta { delta } => {
+                let payload = serde_json::json!({ "thread_id": &thread_id, "delta": delta });
+                let _ = app.emit("chat-stream", payload);
+            }
+            Event::ToolCall(call) => {
+                let payload = serde_json::json!({
+                    "thread_id": &thread_id,
+                    "tool_call": { "id": &call.id, "name": &call.name, "arguments": &call.arguments }
+                });
+                let _ = app.emit("chat-stream", payload);
+            }
+            _ => {}
+        });
+
+        self.agent
+            .prompt(text)
+            .await
+            .map_err(|e| RotaryError::Agent(e.to_string()))?;
+
+        let messages = self.agent.messages.read();
+        let full: String = messages
+            .iter()
+            .filter(|m| m.role == rx4::provider::Role::Assistant)
+            .map(|m| m.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Ok(full)
     }
 
     pub fn set_model(&mut self, model: &str) -> Result<(), RotaryError> {

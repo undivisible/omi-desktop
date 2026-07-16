@@ -49,7 +49,7 @@ tauri-plugin-notification = "2"
 rs_ai = "0.2"
 rs_ai_core = "0.2"
 fastembed = { version = "5.17.3", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"] }
-rx4 = { version = "0.3", features = ["providers", "builtin-tools"] }
+rx4 = { version = "0.3", features = ["providers", "builtin-tools", "computer-use"] }
 rs_peekaboo = "0.3"
 thiserror = "2"
 
@@ -61,13 +61,13 @@ apple-vision = { version = "0.16.7", default-features = false, features = ["reco
 corti-coreaudio = "=0.5.1"
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
-rs_ai_local = { git = "https://github.com/undivisible/rs_ai", rev = "db2f1342b68214d2d2abe52276d28dd943638ecf", features = ["foundationmodels"] }
+rs_ai_local = { version = "0.2", features = ["foundationmodels"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-rs_ai_local = { git = "https://github.com/undivisible/rs_ai", rev = "db2f1342b68214d2d2abe52276d28dd943638ecf", features = ["phi-silica"] }
+rs_ai_local = { version = "0.2", features = ["phi-silica"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-rs_ai_local = { git = "https://github.com/undivisible/rs_ai", rev = "db2f1342b68214d2d2abe52276d28dd943638ecf", features = ["gemini-nano"] }
+rs_ai_local = { version = "0.2", features = ["gemini-nano"] }
 jni = "0.21"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]

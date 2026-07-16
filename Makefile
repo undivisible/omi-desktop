@@ -19,6 +19,7 @@ build:
 
 rust-check:
 	cargo fmt --manifest-path $(TAURI_DIR)/src-tauri/Cargo.toml --check
+	cargo clippy --manifest-path $(TAURI_DIR)/src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
 	cargo test --manifest-path $(TAURI_DIR)/src-tauri/Cargo.toml
 
 preflight: check contracts test build rust-check

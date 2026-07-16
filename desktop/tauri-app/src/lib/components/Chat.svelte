@@ -265,6 +265,9 @@
         apiKey: key,
         endpoint,
         stream: true,
+        engine: app.settings.engine ?? "direct",
+        computerUse: app.settings.computerUseEnabled ?? false,
+        systemPrompt: app.settings.systemPrompt,
       });
       if (!streamingThreads.delete(threadId)) {
         const currentMessages = app.threads.find((thread) => thread.id === threadId)?.messages || threadMessages;

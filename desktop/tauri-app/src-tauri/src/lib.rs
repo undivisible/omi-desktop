@@ -1929,6 +1929,9 @@ struct ChatCompletionInput {
     api_key: String,
     endpoint: Option<String>,
     stream: Option<bool>,
+    engine: Option<String>,
+    computer_use: Option<bool>,
+    system_prompt: Option<String>,
 }
 
 struct ChatStreamInput {
@@ -1954,7 +1957,27 @@ async fn chat_completion(
         api_key,
         endpoint,
         stream,
+        engine,
+        computer_use,
+        system_prompt,
     } = input;
+
+    if engine.as_deref() == Some("rotary") {
+        return chat_completion_rotary(
+            app,
+            state,
+            thread_id,
+            messages,
+            model,
+            api_key,
+            endpoint,
+            stream.unwrap_or(false),
+            computer_use.unwrap_or(false),
+            system_prompt,
+        )
+        .await;
+    }
+
     let msgs: Vec<backend_bridge::ChatMsg> = messages
         .iter()
         .filter_map(|m| {
@@ -2040,6 +2063,99 @@ async fn chat_completion(
     Ok(serde_json::json!({
         "content": resp.content,
         "model": resp.model,
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn chat_completion_rotary(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    thread_id: String,
+    messages: Vec<serde_json::Value>,
+    model: String,
+    api_key: String,
+    endpoint: Option<String>,
+    stream: bool,
+    computer_use: bool,
+    system_prompt: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let latest_user_message = latest_user_message(&messages);
+    let prompt_text = messages
+        .iter()
+        .rfind(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+        .and_then(|m| m.get("content").or_else(|| m.get("text"))?.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let config = rotary_engine::RotaryConfig {
+        api_key: Some(api_key),
+        model: model.clone(),
+        endpoint,
+        computer_use,
+        scope: if system_prompt.is_some() {
+            "ask".to_string()
+        } else {
+            rotary_engine::RotaryConfig::default().scope
+        },
+        ..Default::default()
+    };
+
+    let mut engine = rotary_engine::RotaryEngine::with_config(config).map_err(|e| e.to_string())?;
+
+    if let Some(text) = latest_user_message.as_ref() {
+        let _ = state.memory.append_chat(
+            &thread_id,
+            &crate::memory::ChatMessage {
+                sender: "user".into(),
+                text: text.clone(),
+                timestamp: String::new(),
+            },
+        );
+    }
+
+    let content = if stream {
+        let full = engine
+            .prompt_stream(&prompt_text, &app, &thread_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        let _ = app.emit(
+            "chat-stream",
+            serde_json::json!({
+                "thread_id": &thread_id,
+                "delta": "",
+                "content": &full,
+                "done": true,
+            }),
+        );
+        full
+    } else {
+        engine
+            .prompt(&prompt_text)
+            .await
+            .map_err(|e| e.to_string())?
+    };
+
+    let _ = state.memory.append_chat(
+        &thread_id,
+        &crate::memory::ChatMessage {
+            sender: "assistant".into(),
+            text: content.clone(),
+            timestamp: String::new(),
+        },
+    );
+
+    if let Some(user_text) = latest_user_message.as_ref() {
+        spawn_background_extraction(
+            state.inner().memory.clone(),
+            app.clone(),
+            user_text.clone(),
+            content.clone(),
+        );
+    }
+
+    Ok(serde_json::json!({
+        "content": content,
+        "model": model,
     }))
 }
 
@@ -3369,104 +3485,16 @@ fn computer_use_screenshot(mode: String, path: Option<String>) -> Result<String,
 }
 
 #[tauri::command]
-fn computer_use_see(app: Option<String>, mode: String) -> Result<String, String> {
-    let result = computer_use::see(app.as_deref(), &mode)?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_click(
-    target: String,
-    button: String,
-    count: Option<u32>,
-) -> Result<String, String> {
-    let result = computer_use::click(&target, &button, count.unwrap_or(1))?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_type(text: String) -> Result<String, String> {
-    let result = computer_use::type_text(&text)?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_press(key: String, count: Option<u32>) -> Result<String, String> {
-    let result = computer_use::press(&key, count.unwrap_or(1))?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_hotkey(keys: String) -> Result<String, String> {
-    let result = computer_use::hotkey(&keys)?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_scroll(direction: String, amount: Option<u32>) -> Result<String, String> {
-    let result = computer_use::scroll(&direction, amount.unwrap_or(3))?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_move(target: String) -> Result<String, String> {
-    let result = computer_use::move_cursor(&target)?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_drag(from: String, to: String, duration_ms: Option<u64>) -> Result<String, String> {
-    let result = computer_use::drag(&from, &to, duration_ms.unwrap_or(500))?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 fn computer_use_doctor() -> Result<String, String> {
     let result = computer_use::doctor()?;
     serde_json::to_string(&result).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn computer_use_list_apps() -> Result<String, String> {
-    let result = computer_use::list_apps()?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_list_windows() -> Result<String, String> {
-    let result = computer_use::list_windows()?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_permissions() -> Result<String, String> {
-    let result = computer_use::permissions();
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_open(path_or_url: String, app: Option<String>) -> Result<String, String> {
-    let result = computer_use::open(&path_or_url, app.as_deref())?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn computer_use_clipboard_read() -> Result<String, String> {
-    computer_use::clipboard_read()
-}
-
-#[tauri::command]
-fn computer_use_clipboard_write(text: String) -> Result<String, String> {
-    let result = computer_use::clipboard_write(&text)?;
-    serde_json::to_string(&result).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn rotary_prompt(api_key: String, model: String, prompt: String) -> Result<String, String> {
+async fn rotary_prompt(api_key: String, model: String, prompt: String) -> Result<String, String> {
     let mut engine =
         rotary_engine::RotaryEngine::new(Some(api_key), Some(model)).map_err(|e| e.to_string())?;
-    let response = tauri::async_runtime::block_on(async move { engine.prompt(&prompt).await })
-        .map_err(|e| e.to_string())?;
+    let response = engine.prompt(&prompt).await.map_err(|e| e.to_string())?;
     Ok(response)
 }
 
@@ -3784,21 +3812,7 @@ pub fn run() {
             wipe_tauri_data,
             desktop_automation_action,
             computer_use_screenshot,
-            computer_use_see,
-            computer_use_click,
-            computer_use_type,
-            computer_use_press,
-            computer_use_hotkey,
-            computer_use_scroll,
-            computer_use_move,
-            computer_use_drag,
             computer_use_doctor,
-            computer_use_list_apps,
-            computer_use_list_windows,
-            computer_use_permissions,
-            computer_use_open,
-            computer_use_clipboard_read,
-            computer_use_clipboard_write,
             rotary_prompt,
             rotary_tools
         ])

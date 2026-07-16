@@ -134,6 +134,7 @@ export type Settings = {
   rewindRetentionDays?: number;
   systemAudioCaptureMode?: "always" | "onlyDuringMeetings" | "never";
   computerUseEnabled?: boolean;
+  engine?: "direct" | "rotary";
 };
 
 export const defaultSettings = (): Settings => ({
@@ -182,6 +183,7 @@ export const defaultSettings = (): Settings => ({
   rewindCaptureInterval: 3,
   systemAudioCaptureMode: "onlyDuringMeetings",
   computerUseEnabled: false,
+  engine: "direct",
   oauth: {
     openai: "idle",
     grok: "idle",
@@ -534,6 +536,9 @@ export type ChatCompletionRequest = {
   apiKey: string;
   endpoint?: string;
   stream?: boolean;
+  engine?: "direct" | "rotary";
+  computerUse?: boolean;
+  systemPrompt?: string;
 };
 
 export async function chatCompletion(req: ChatCompletionRequest): Promise<{ content: string; model: string }> {
@@ -1045,64 +1050,8 @@ export async function computerUseScreenshot(mode?: string, path?: string): Promi
   return invoke<ScreenshotResult>("computer_use_screenshot", { mode: mode ?? "screen", path });
 }
 
-export async function computerUseSee(app?: string, mode?: string): Promise<unknown> {
-  return invoke("computer_use_see", { app, mode: mode ?? "screen" });
-}
-
-export async function computerUseClick(target: string, button?: string, count?: number): Promise<unknown> {
-  return invoke("computer_use_click", { target, button: button ?? "left", count });
-}
-
-export async function computerUseType(text: string): Promise<unknown> {
-  return invoke("computer_use_type", { text });
-}
-
-export async function computerUsePress(key: string, count?: number): Promise<unknown> {
-  return invoke("computer_use_press", { key, count });
-}
-
-export async function computerUseHotkey(keys: string): Promise<unknown> {
-  return invoke("computer_use_hotkey", { keys });
-}
-
-export async function computerUseScroll(direction?: string, amount?: number): Promise<unknown> {
-  return invoke("computer_use_scroll", { direction: direction ?? "down", amount });
-}
-
-export async function computerUseMove(target: string): Promise<unknown> {
-  return invoke("computer_use_move", { target });
-}
-
-export async function computerUseDrag(from: string, to: string, durationMs?: number): Promise<unknown> {
-  return invoke("computer_use_drag", { from, to, durationMs });
-}
-
 export async function computerUseDoctor(): Promise<unknown> {
   return invoke("computer_use_doctor");
-}
-
-export async function computerUseListApps(): Promise<unknown> {
-  return invoke("computer_use_list_apps");
-}
-
-export async function computerUseListWindows(): Promise<unknown> {
-  return invoke("computer_use_list_windows");
-}
-
-export async function computerUsePermissions(): Promise<unknown> {
-  return invoke("computer_use_permissions");
-}
-
-export async function computerUseOpen(pathOrUrl: string, app?: string): Promise<unknown> {
-  return invoke("computer_use_open", { pathOrUrl, app });
-}
-
-export async function computerUseClipboardRead(): Promise<string> {
-  return invoke("computer_use_clipboard_read");
-}
-
-export async function computerUseClipboardWrite(text: string): Promise<unknown> {
-  return invoke("computer_use_clipboard_write", { text });
 }
 
 // --- Rotary (rx4) ---

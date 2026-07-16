@@ -29,13 +29,18 @@ sequenceDiagram
   participant T as tauri.ts
   participant R as Rust chat / assistants / meeting
   participant A as rs_ai provider SDK
+  participant RX as rotary (rx4 agent loop)
   participant L as local_inference
   participant M as local memory
-  UI->>T: model, endpoint, key, messages
+  UI->>T: model, endpoint, key, messages, engine
   T->>R: Tauri invoke
-  alt Cloud path
+  alt engine = direct (default)
     R->>A: role-preserving BYOK request
     A-->>R: response or stream events
+  else engine = rotary
+    R->>RX: RotaryEngine.prompt_stream
+    RX->>RX: agent loop with tools + cu_* if computer use
+    RX-->>R: streamed deltas + tool calls via events
   else Local path
     R->>L: platform on-device model
     L-->>R: extracted text or insight
@@ -55,9 +60,9 @@ Local model inference is centralized in `src-tauri/src/local_inference.rs` and u
 
 The app does not include a managed gateway, service authorization, metering, or unattended external tool execution.
 
-The rotary engine (`src-tauri/src/rotary_engine.rs`) wraps rx4's `Agent` for prompt/response, session persistence, memory extraction, insight generation, and skill creation. It is exposed through `rotary_prompt` and `rotary_tools` Tauri commands.
+The rotary engine (`src-tauri/src/rotary_engine.rs`) wraps rx4's `Agent` as the agent harness for omi. When the `engine` setting is `"rotary"`, `chat_completion` routes through `RotaryEngine` instead of the direct `backend_bridge` path. The rotary agent loop provides tool execution, session persistence, memory extraction, insight generation, and skill creation. Streaming is emitted via `chat-stream` Tauri events (MessageDelta and ToolCall events). When `computerUseEnabled` is true, the rotary agent registers rx4's `cu_*` computer-use tools and switches to `Scope::ComputerUse`, giving the model screen capture, click, type, scroll, clipboard, and app/window control capabilities through the agent loop. The `engine` setting is selectable in Settings → AI Chat (default: `"direct"`).
 
-Computer use (`src-tauri/src/computer_use.rs`) wraps the `rs_peekaboo` crate for screen capture, UI tree inspection, click/type/scroll/drag, clipboard, and app/window enumeration. It is gated by the `computerUseEnabled` setting (default: false) in the Advanced settings section. When disabled, the Tauri commands remain registered but the UI does not expose them.
+Computer use diagnostics (`src-tauri/src/computer_use.rs`) wraps the `rs_peekaboo` crate for the two remaining diagnostic commands: `computer_use_screenshot` and `computer_use_doctor`. The 14 raw computer-use action commands were removed in favor of rx4's `cu_*` agent tools, which are registered on the rotary agent's `ToolRegistry` when the `computer-use` feature is enabled. The `computerUseEnabled` setting (default: false) gates both the diagnostic commands in Advanced settings and the `cu_*` tool registration on the rotary agent.
 
 ## Memory and context
 
@@ -114,4 +119,4 @@ This fork optimizes for a single shared Svelte/Rust core, local authority for me
 
 ## Verification boundary
 
-The local commands `bun run check`, `bun run check:contracts`, `bun test`, `bun run build`, `cargo check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` prove the implemented desktop surfaces. They do not prove physical BLE protocol parity, production permissions, release packaging, provider credentials, or on-device model availability. Track those separately in `COMPARISON.md`.
+The local commands `bun run check`, `bun run check:contracts`, `bun test`, `bun run build`, `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` prove the implemented desktop surfaces. They do not prove physical BLE protocol parity, production permissions, release packaging, provider credentials, or on-device model availability. Track those separately in `COMPARISON.md`.

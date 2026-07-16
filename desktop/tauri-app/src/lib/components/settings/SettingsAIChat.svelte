@@ -32,6 +32,23 @@
 
 <div class="settings-section">
 
+                        <div class="setting-row"><span>Agent engine</span>
+                          <Select size="sm" value={app.settings.engine || "direct"} options={[{ value: "direct", label: "Direct (BYOK)" }, { value: "rotary", label: "Rotary (rx4 agent loop)" }]} onValueChange={(engine) => { app.settings.engine = String(engine) as "direct" | "rotary"; debouncedSave(); }} aria-label="Agent engine" />
+                        </div>
+                        {#if app.settings.engine === "rotary"}
+                          <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:4px">
+                            <div class="setting-row" style="width:100%">
+                              <span>
+                                Computer use scope
+                                <span class="text-[11px] text-[var(--text-muted)]">
+                                  · rs_peekaboo cu_* tools
+                                </span>
+                              </span>
+                              <Switch size="sm" checked={app.settings.computerUseEnabled ?? false} onCheckedChange={(computerUseEnabled) => { app.settings.computerUseEnabled = computerUseEnabled; debouncedSave(); }} aria-label="Computer use scope" />
+                            </div>
+                            <p class="sub">When enabled, the rotary agent gets screen capture, click, type, scroll, and clipboard tools. Requires screen recording permission.</p>
+                          </div>
+                        {/if}
                         <div class="setting-row"><span>Provider mode</span>
                           <Select size="sm" value={app.settings.providerMode || "manual"} options={["manual", "budget-auto"].map((value) => ({ value, label: value }))} onValueChange={(providerMode) => { app.settings.providerMode = String(providerMode); debouncedSave(); }} aria-label="Provider mode" />
                         </div>
