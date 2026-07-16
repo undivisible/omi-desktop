@@ -617,6 +617,15 @@ export async function chatCompletion(req: ChatCompletionRequest): Promise<{ cont
   return invoke("chat_completion", { input: req });
 }
 
+export type LangGraphChatRequest = {
+  messages: { role: string; content: string }[];
+  threadId?: string;
+};
+
+export async function langgraphChat(req: LangGraphChatRequest): Promise<{ status: string }> {
+  return invoke("langgraph_chat", req);
+}
+
 export async function checkScreenPermission(): Promise<boolean> {
   return invoke("check_screen_permission");
 }

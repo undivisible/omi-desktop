@@ -334,12 +334,35 @@ fn has_wav_header(bytes: &[u8]) -> bool {
 // Transcription
 // ---------------------------------------------------------------------------
 
-/// Transcribe base64-encoded audio via the OpenAI Whisper API.
+/// Convert 16-bit mono PCM samples to the f32 range Deepgram expects.
+fn pcm_i16_to_f32(samples: &[i16]) -> Vec<f32> {
+    samples
+        .iter()
+        .map(|sample| *sample as f32 / i16::MAX as f32)
+        .collect()
+}
+
+/// Parse a Deepgram streaming WebSocket response into `(transcript, is_final)`.
+fn parse_deepgram_stream_response(text: &str) -> Option<(String, bool)> {
+    let resp: serde_json::Value = serde_json::from_str(text).ok()?;
+    let is_final = resp["is_final"].as_bool().unwrap_or(false);
+    let transcript = resp["channel"]["alternatives"][0]["transcript"]
+        .as_str()?
+        .to_string();
+    if transcript.is_empty() {
+        return None;
+    }
+    Some((transcript, is_final))
+}
+
+/// Transcribe base64-encoded audio via the Deepgram REST API.
 ///
 /// `audio_base64` may be a complete WAV file or raw little-endian 16-bit mono
-/// PCM (which is wrapped in a WAV header at 16 kHz before upload). The OpenAI
-/// API key is read from the keychain (`openai` provider).
-pub async fn transcribe_audio(audio_base64: &str) -> Result<String, String> {
+/// PCM (which is wrapped in a WAV header at 16 kHz before upload).
+pub async fn transcribe_audio(api_key: &str, audio_base64: &str) -> Result<String, String> {
+    if api_key.trim().is_empty() {
+        return Err("Deepgram API key is required".into());
+    }
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(audio_base64.trim().as_bytes())
         .map_err(|error| format!("Audio payload is not valid base64: {error}"))?;
@@ -348,37 +371,28 @@ pub async fn transcribe_audio(audio_base64: &str) -> Result<String, String> {
     } else {
         wav_from_pcm(&decoded, TARGET_SAMPLE_RATE)
     };
-    let api_key = crate::keychain::get(crate::TAURI_PROVIDER_SERVICE, "openai")?
-        .filter(|key| !key.trim().is_empty())
-        .ok_or_else(|| "Connect OpenAI to transcribe meeting audio".to_string())?;
-    let form = reqwest::multipart::Form::new()
-        .text("model", "whisper-1")
-        .text("response_format", "text")
-        .part(
-            "file",
-            reqwest::multipart::Part::bytes(wav)
-                .file_name("meeting.wav")
-                .mime_str("audio/wav")
-                .map_err(|error| error.to_string())?,
-        );
     let response = reqwest::Client::new()
-        .post("https://api.openai.com/v1/audio/transcriptions")
-        .bearer_auth(api_key)
-        .multipart(form)
+        .post("https://api.deepgram.com/v1/listen?model=nova-3")
+        .header("Authorization", format!("Token {api_key}"))
+        .header("Content-Type", "audio/wav")
+        .body(wav)
         .timeout(Duration::from_secs(60))
         .send()
         .await
-        .map_err(|error| format!("Whisper request failed: {error}"))?;
+        .map_err(|error| format!("Deepgram request failed: {error}"))?;
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
-        return Err(format!("Whisper transcription failed ({status}): {body}"));
+        return Err(format!("Deepgram transcription failed ({status}): {body}"));
     }
-    let text = response
-        .text()
+    let body = response
+        .json::<serde_json::Value>()
         .await
-        .map_err(|error| format!("Whisper response was not readable: {error}"))?;
-    Ok(text.trim().to_string())
+        .map_err(|error| format!("Deepgram response invalid: {error}"))?;
+    body["results"]["channels"][0]["alternatives"][0]["transcript"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "Deepgram response did not contain a transcript".into())
 }
 
 // ---------------------------------------------------------------------------
@@ -443,46 +457,122 @@ pub fn is_active() -> bool {
     ACTIVE.load(Ordering::Acquire)
 }
 
-/// Minimum PCM samples (≈30 s at 16 kHz) before a transcription batch is sent.
-const TRANSCRIPTION_BATCH_SAMPLES: usize = 16_000 * 30;
+/// Background loop: stream captured audio to Deepgram in real time, emit
+/// transcript deltas, and feed finalized chunks into the meeting insight
+/// pipeline.
+pub async fn run_transcription_loop(api_key: String, app: tauri::AppHandle) {
+    if api_key.trim().is_empty() {
+        let _ = app.emit("meeting-audio-error", "Deepgram API key is required");
+        ACTIVE.store(false, Ordering::Release);
+        stop_session();
+        return;
+    }
 
-/// Background loop: drain the capture buffer in batches, transcribe each batch,
-/// feed the transcript into the meeting insight pipeline, and emit events.
-pub async fn run_transcription_loop(app: tauri::AppHandle) {
-    while is_active() {
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        let samples = drain_buffer();
-        if samples.len() < TRANSCRIPTION_BATCH_SAMPLES {
-            continue;
+    let uri = format!(
+        "wss://api.deepgram.com/v1/listen?model=nova-3&encoding=linear16&sample_rate={}&channels=1&interim_results=true",
+        TARGET_SAMPLE_RATE
+    );
+
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = match uri.into_client_request() {
+        Ok(request) => request,
+        Err(error) => {
+            let _ = app.emit("meeting-audio-error", format!("Deepgram request: {error}"));
+            stop_session();
+            return;
         }
-        let bytes: Vec<u8> = samples
-            .iter()
-            .flat_map(|sample| sample.to_le_bytes())
-            .collect();
-        let wav = wav_from_pcm(&bytes, TARGET_SAMPLE_RATE);
-        let encoded = base64::engine::general_purpose::STANDARD.encode(&wav);
-        match transcribe_audio(&encoded).await {
-            Ok(transcript) => {
-                append_transcript(&transcript);
-                let _ = app.emit(
-                    "meeting-audio-transcript",
-                    serde_json::json!({ "transcript": transcript }),
-                );
-                if crate::meeting::is_active() {
-                    if let Some(insight) =
-                        crate::meeting::next_insight_with_local_inference(&transcript).await
-                    {
-                        if crate::meeting::is_active() {
-                            let _ = app.emit("meeting-insight", insight);
-                        }
+    };
+    let authorization = match format!("Token {api_key}")
+        .parse::<tokio_tungstenite::tungstenite::http::HeaderValue>()
+    {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = app.emit(
+                "meeting-audio-error",
+                format!("Deepgram auth header: {error}"),
+            );
+            stop_session();
+            return;
+        }
+    };
+    request.headers_mut().insert("Authorization", authorization);
+
+    let (ws, _) = match tokio_tungstenite::connect_async(request).await {
+        Ok(result) => result,
+        Err(error) => {
+            let _ = app.emit("meeting-audio-error", format!("Deepgram connect: {error}"));
+            stop_session();
+            return;
+        }
+    };
+
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let (mut write, mut read) = ws.split();
+    let send_app = app.clone();
+
+    let send_task = tokio::spawn(async move {
+        while is_active() {
+            let samples = drain_buffer();
+            if samples.is_empty() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            }
+            let f32_samples = pcm_i16_to_f32(&samples);
+            let pcm: Vec<i16> = f32_samples
+                .iter()
+                .map(|sample| (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
+                .collect();
+            let bytes: Vec<u8> = pcm.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+            if let Err(error) = write.send(Message::Binary(bytes)).await {
+                let _ = send_app.emit("meeting-audio-error", format!("Deepgram send: {error}"));
+                return false;
+            }
+        }
+        let _ = write
+            .send(Message::Text(r#"{"type":"CloseStream"}"#.into()))
+            .await;
+        true
+    });
+
+    while is_active() {
+        match tokio::time::timeout(Duration::from_secs(1), read.next()).await {
+            Ok(Some(Ok(Message::Text(text)))) => {
+                if let Some((transcript, is_final)) = parse_deepgram_stream_response(&text) {
+                    if is_final {
+                        append_transcript(&transcript);
+                    }
+                    let _ = app.emit(
+                        "meeting-audio-transcript",
+                        serde_json::json!({ "transcript": transcript, "is_final": is_final }),
+                    );
+                    if is_final && crate::meeting::is_active() {
+                        let insight_app = app.clone();
+                        tokio::spawn(async move {
+                            if let Some(insight) =
+                                crate::meeting::next_insight_with_local_inference(&transcript).await
+                            {
+                                if crate::meeting::is_active() {
+                                    let _ = insight_app.emit("meeting-insight", insight);
+                                }
+                            }
+                        });
                     }
                 }
             }
-            Err(error) => {
-                let _ = app.emit("meeting-audio-error", error);
+            Ok(Some(Ok(Message::Close(_)))) | Ok(None) => break,
+            Ok(Some(Err(error))) => {
+                let _ = app.emit("meeting-audio-error", format!("Deepgram stream: {error}"));
+                break;
             }
+            Ok(Some(Ok(_))) => {}
+            Err(_) => {}
         }
     }
+
+    send_task.abort();
+    stop_session();
 }
 
 // ---------------------------------------------------------------------------

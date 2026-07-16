@@ -28,6 +28,7 @@ sequenceDiagram
   participant R as Rust command
   participant P as rs_ai provider SDK
   participant RX as rotary (rx4 agent loop)
+  participant LG as langgraph adapter
   participant L as local_inference / rs_ai_local
   participant M as Local memory
   UI->>T: messages, model, engine
@@ -38,6 +39,9 @@ sequenceDiagram
   else engine = rotary
     R->>RX: RotaryEngine agent loop with tools + cu_*
     RX-->>R: streamed deltas + tool calls
+  else engine = langgraph
+    R->>LG: LangGraph adapter → service
+    LG-->>R: SSE deltas
   else On-device when available
     R->>L: Foundation Models / Phi Silica / Gemini Nano
     L-->>R: local text
@@ -188,12 +192,13 @@ The `skill_review` assistant loads recent chat messages as `ConversationTurn`s, 
 
 ## Interop between multimodal AI and rotary agent
 
-The fork's AI surface has two complementary engines that share the same provider keychain and local conversation store:
+The fork's AI surface has three complementary engines that share the same provider keychain and local conversation store:
 
 - **Direct path** (`backend_bridge` → `rs_ai`): role-preserving BYOK chat completion with streaming. Used for meeting overlay suggestions, proactive assistant extractions, and the default chat engine.
-- **Rotary path** (`RotaryEngine` → rx4 `Agent`): agent loop with tool execution, skills, and streamed events. Used when `engine = "rotary"` is selected in Settings → AI Chat. A stable rx4 session per Omi thread is not wired yet.
+- **Rotary path** (`RotaryEngine` → rx4 `Agent`): local agent loop with tool execution, skills, and streamed events. Used when `engine = "rotary"` is selected in Settings → AI Chat. A stable rx4 session per Omi thread is not wired yet.
+- **LangGraph path** (`langgraph` adapter): next-gen cloud agent backend that POSTs chat state to a configurable LangGraph ReAct service and streams SSE deltas. Exposed through the `langgraph_chat` command while engine integration is finalized.
 
-Meeting AI uses the direct path for vision analysis (screen capture) and Whisper transcription (audio capture), then feeds results into the local `meeting` insight pipeline. The Rotary path is available for chat threads that benefit from tool use and skill creation. Both paths persist conversation data to the same local gbrain/SQLite store; sharing of Rotary session and graph-memory handles with proactive assistants remains an explicit integration task.
+Meeting AI uses the direct path for vision analysis (screen capture) and Deepgram streaming transcription, then feeds results into the local `meeting` insight pipeline. The Rotary and LangGraph paths are available for chat threads that benefit from tool use and skill creation. All paths persist conversation data to the same local gbrain/SQLite store; sharing of agent session and graph-memory handles with proactive assistants remains an explicit integration task.
 
 ## Local data and context
 
@@ -265,7 +270,7 @@ BLE uses `btleplug` on all desktop targets. Local inference and capture degrade 
 | Runtime | Tauri 2 + Svelte 5 + Rust | Multi-client + cloud services |
 | Memory | Local gbrain/SQLite authority | Cloud account authority |
 | Models | BYOK `rs_ai` + optional on-device | Managed cloud routing |
-| Agent engine | rx4 (rotary) embedded as `RotaryEngine` | LangGraph ReAct agent in Python backend |
+| Agent engine | rx4 (rotary) embedded as `RotaryEngine`; optional `langgraph` adapter to a LangGraph service | LangGraph ReAct agent in Python backend |
 | Skills | rx4 skill engine with SKILL.md, background review, curator | No self-improving skill system |
 | Meeting AI | Native profiles, stealth overlay, screen+audio capture | Cloud transcription + post-hoc processing |
 | Proactive | Local scheduler: focus, briefing, dream, scan, skill_review, skill_curator | Cloud-side action items, goals, candidates |

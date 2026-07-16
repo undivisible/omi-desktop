@@ -153,6 +153,16 @@ pub async fn start_reserved_streaming(
     api_key: &str,
     app_handle: tauri::AppHandle,
 ) -> Result<(), String> {
+    start_reserved_streaming_with_rate(api_key, app_handle, crate::capture::sample_rate()).await
+}
+
+/// Start the Deepgram WebSocket streaming connection with an explicit sample rate.
+/// Spawns a background task that reads audio from the buffer and sends it.
+pub async fn start_reserved_streaming_with_rate(
+    api_key: &str,
+    app_handle: tauri::AppHandle,
+    sample_rate: u32,
+) -> Result<(), String> {
     if api_key.trim().is_empty() {
         STREAMING.store(false, Ordering::Release);
         return Err("Deepgram API key is required".into());
@@ -195,7 +205,6 @@ pub async fn start_reserved_streaming(
         }
     }
     let _streaming_guard = StreamingGuard(app_handle.clone());
-    let sample_rate = crate::capture::sample_rate();
     let uri = format!(
         "wss://api.deepgram.com/v1/listen?model=nova-3&encoding=linear16&sample_rate={sample_rate}&channels=1&interim_results=true"
     );

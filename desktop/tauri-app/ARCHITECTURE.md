@@ -30,6 +30,7 @@ sequenceDiagram
   participant R as Rust chat / assistants / meeting
   participant A as rs_ai provider SDK
   participant RX as rotary (rx4 agent loop)
+  participant LG as langgraph adapter
   participant L as local_inference
   participant M as local memory
   UI->>T: model, endpoint, key, messages, engine
@@ -41,6 +42,9 @@ sequenceDiagram
     R->>RX: RotaryEngine.prompt_stream
     RX->>RX: agent loop with tools + cu_* if computer use
     RX-->>R: streamed deltas + tool calls via events
+  else engine = langgraph
+    R->>LG: POST messages to LangGraph service
+    LG-->>R: SSE deltas via chat-stream events
   else Local path
     R->>L: platform on-device model
     L-->>R: extracted text or insight
@@ -67,6 +71,8 @@ An explicitly selected chat model has priority. Otherwise `chat-provider.ts` res
 Before a direct chat request, the Rust path adds bounded local memory, relevant conversations, project instructions/sources when a project is active, and semantic workspace hits. The source of truth remains local SQLite/gbrain; provider requests receive only the bounded assembled context.
 
 The rotary engine (`src-tauri/src/rotary_engine.rs`) wraps rx4's `Agent` as the agent harness for omi. When the `engine` setting is `"rotary"`, `chat_completion` routes through `RotaryEngine` instead of the direct `backend_bridge` path. The rotary agent loop provides tool execution, session persistence, memory extraction, insight generation, and skill creation. Streaming is emitted via `chat-stream` Tauri events (MessageDelta and ToolCall events). When `computerUseEnabled` is true, the rotary agent registers rx4's `cu_*` computer-use tools and switches to `Scope::ComputerUse`, giving the model screen capture, click, type, scroll, clipboard, and app/window control capabilities through the agent loop. The `engine` setting is selectable in Settings → AI Chat (default: `"direct"`).
+
+A LangGraph adapter (`src-tauri/src/langgraph.rs`) provides a next-gen cloud agent backend: it POSTs chat state to a configurable LangGraph ReAct service and streams SSE deltas through the same `chat-stream` event channel. It is exposed as the `langgraph_chat` command while engine-level integration is finalized.
 
 Computer use diagnostics (`src-tauri/src/computer_use.rs`) wraps the `rs_peekaboo` crate for the two remaining diagnostic commands: `computer_use_screenshot` and `computer_use_doctor`. The 14 raw computer-use action commands were removed in favor of rx4's `cu_*` agent tools, which are registered on the rotary agent's `ToolRegistry` when the `computer-use` feature is enabled. The `computerUseEnabled` setting (default: false) gates both the diagnostic commands in Advanced settings and the `cu_*` tool registration on the rotary agent.
 
@@ -115,7 +121,7 @@ flowchart LR
 | `meeting_profiles.rs` | Six meeting profiles (interview, sales, meeting, presentation, negotiation, exam) with tailored system prompts; process-global current profile |
 | `meeting_overlay.rs` | macOS stealth `NSPanel` overlay: always-on-top, click-through, content protection (`NSWindowSharingType::None`), Dock hiding, all-Spaces, emergency erase |
 | `screen_capture.rs` | Display/window capture via `rs_peekaboo` + `screencapture` CLI; base64 JPEG; vision analysis (Gemini → OpenAI → Ollama); periodic capture loop |
-| `audio_capture.rs` | System audio tap via `corti_coreaudio` (macOS); 16 kHz mono PCM resampling; Whisper transcription; batched transcription loop feeding `meeting::next_insight_with_local_inference` |
+| `audio_capture.rs` | System audio tap via `corti_coreaudio` (macOS); 16 kHz mono PCM resampling; Deepgram WebSocket streaming transcription; REST fallback for ad-hoc audio files; feeds `meeting::next_insight_with_local_inference` |
 | `meeting.rs` | Meeting session state, heuristic + local-inference insight classification (decision/action/response), rate limiting, inference permit |
 
 ### Rotary engine module

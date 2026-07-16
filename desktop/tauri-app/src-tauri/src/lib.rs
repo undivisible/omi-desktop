@@ -19,6 +19,7 @@ mod firestore;
 mod gmail;
 mod insight_engine;
 mod keychain;
+mod langgraph;
 mod listening;
 mod local_inference;
 mod meeting;
@@ -1625,10 +1626,32 @@ fn meeting_brief(state: tauri::State<'_, AppState>, title: String) -> Result<Mee
     state.memory.meeting_brief(&title)
 }
 
+fn deepgram_api_key(app: &tauri::AppHandle) -> Result<String, String> {
+    let settings_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("Settings directory unavailable: {error}"))?
+        .join("settings.json");
+    let raw = fs::read_to_string(settings_path).unwrap_or_default();
+    let settings: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    if let Some(key) = settings
+        .pointer("/providerKeys/deepgram/key")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+    {
+        return Ok(key.to_string());
+    }
+    crate::keychain::get(crate::TAURI_PROVIDER_SERVICE, "deepgram")?
+        .filter(|key| !key.trim().is_empty())
+        .ok_or_else(|| "Add a Deepgram key in Settings → Providers.".into())
+}
+
 #[tauri::command]
 fn start_meeting_audio(app: tauri::AppHandle) -> Result<(), String> {
+    let api_key = deepgram_api_key(&app)?;
     audio_capture::start_session()?;
-    tauri::async_runtime::spawn(audio_capture::run_transcription_loop(app));
+    tauri::async_runtime::spawn(audio_capture::run_transcription_loop(api_key, app));
     Ok(())
 }
 
@@ -1643,8 +1666,12 @@ fn get_meeting_transcript() -> String {
 }
 
 #[tauri::command]
-async fn transcribe_meeting_audio(audio_base64: String) -> Result<String, String> {
-    let transcript = audio_capture::transcribe_audio(&audio_base64).await?;
+async fn transcribe_meeting_audio(
+    audio_base64: String,
+    app: tauri::AppHandle,
+) -> Result<String, String> {
+    let api_key = deepgram_api_key(&app)?;
+    let transcript = audio_capture::transcribe_audio(&api_key, &audio_base64).await?;
     audio_capture::append_transcript(&transcript);
     Ok(transcript)
 }
@@ -2220,6 +2247,42 @@ async fn chat_completion(
         "content": resp.content,
         "model": resp.model,
     }))
+}
+
+#[tauri::command]
+async fn langgraph_chat(
+    messages: Vec<serde_json::Value>,
+    thread_id: Option<String>,
+    app: tauri::AppHandle,
+) -> Result<serde_json::Value, String> {
+    let settings_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("Settings directory unavailable: {error}"))?
+        .join("settings.json");
+    let raw = fs::read_to_string(settings_path).unwrap_or_default();
+    let settings: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    let config = langgraph::LangGraphConfig::from_settings(&settings);
+
+    let request = langgraph::LangGraphRequest {
+        messages: messages
+            .into_iter()
+            .filter_map(|m| {
+                let role = m.get("role")?.as_str()?.to_string();
+                let content = m
+                    .get("content")
+                    .or_else(|| m.get("text"))?
+                    .as_str()?
+                    .to_string();
+                Some(langgraph::LangGraphMessage { role, content })
+            })
+            .collect(),
+        thread_id,
+        tools: Vec::new(),
+    };
+
+    langgraph::stream_chat(&config, &request, app).await?;
+    Ok(serde_json::json!({ "status": "streaming" }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3931,6 +3994,7 @@ pub fn run() {
             get_installed_apps,
             set_launch_at_login,
             chat_completion,
+            langgraph_chat,
             check_screen_permission,
             request_screen_permission,
             get_audio_level,
