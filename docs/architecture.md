@@ -1,6 +1,6 @@
 # Omi Desktop architecture
 
-Omi Desktop is a Tauri application: Svelte 5 renders the product UI and Rust owns local data, native capabilities, and provider requests.
+Omi Desktop is a Tauri application: Svelte 5 renders the product UI and Rust owns local data, native capabilities, and provider requests. This fork is local-first; upstream Omi is cloud- and multi-surface-first. See `desktop/tauri-app/COMPARISON.md` for the full matrix.
 
 ## Product pipeline
 
@@ -11,7 +11,7 @@ flowchart LR
   Bridge --> Commands["Tauri commands"]
   Commands --> Memory["gbrain + SQLite"]
   Commands --> Native["capture, BLE, notch, scan"]
-  Commands --> Providers["rs_ai provider SDK + xAI OAuth"]
+  Commands --> Providers["rs_ai + rs_ai_local"]
   Memory --> UI
   Native --> Memory
   Providers --> Memory
@@ -27,17 +27,31 @@ sequenceDiagram
   participant T as tauri.ts
   participant R as Rust command
   participant P as rs_ai provider SDK
+  participant L as local_inference / rs_ai_local
   participant M as Local memory
   UI->>T: messages and selected model
   T->>R: Tauri invoke
-  R->>P: provider request
-  P-->>R: response or stream
+  alt Cloud BYOK / OAuth
+    R->>P: provider request
+    P-->>R: response or stream
+  else On-device when available
+    R->>L: Foundation Models / Phi Silica / Gemini Nano
+    L-->>R: local text
+  end
   R->>M: persist conversation data
   R-->>T: content and model
   T-->>UI: render response
 ```
 
-Providers are selected from saved desktop settings. `rs_ai` routes OpenAI, Anthropic, Gemini, xAI, and OpenAI-compatible BYOK requests with role-preserving history; xAI OAuth uses its dedicated authenticated transport and SDK-owned model catalog. Keys remain on the local machine. The fork does not include an Omi-managed gateway, billing, provider metering, or unattended external tool execution.
+Providers are selected from saved desktop settings. `rs_ai` routes OpenAI, Anthropic, Gemini, xAI, and OpenAI-compatible BYOK requests with role-preserving history; xAI OAuth uses its dedicated authenticated transport and SDK-owned model catalog. Keys remain on the local machine.
+
+On-device inference is unified in `local_inference`:
+- macOS/iOS: Apple Foundation Models (`rs_ai_local` `foundationmodels`)
+- Windows: Phi Silica (`phi-silica`)
+- Android: Gemini Nano through Tauri's Android JNI hook + Kotlin ML Kit bridge (`gemini-nano`)
+- Linux: unavailable (no native on-device runtime in the current SDK)
+
+The fork does not include an Omi-managed gateway, billing, provider metering, or unattended external tool execution.
 
 ## Local data and context
 
@@ -80,16 +94,33 @@ The provider resolver never sends a chat model to an embedding endpoint. Gemini 
 ```mermaid
 flowchart LR
   Shared["Svelte + Rust"] --> Desktop["Desktop: memory, chat, settings, scan"]
-  Desktop --> Mac["macOS: notch, capture, BLE"]
-  Shared --> Mobile["Generated Tauri iOS and Android targets"]
+  Desktop --> Mac["macOS: notch, CoreAudio, Foundation Models"]
+  Desktop --> Win["Windows: cpal, Phi Silica, WinRT BLE"]
+  Desktop --> Linux["Linux: cpal, BlueZ BLE"]
+  Shared --> Mobile["Tauri iOS + Android targets"]
+  Mobile --> iOS["iOS: Foundation Models"]
+  Mobile --> Android["Android: Gemini Nano JNI + ML Kit"]
 ```
 
 Platform-specific capabilities are gated in Rust. Unsupported capabilities must be hidden or fail clearly rather than being inferred from frontend user-agent checks.
 
 On macOS, notch mode rehosts the Tauri webview in a native `NSPanel` at the floating status level; it is not a normal window positioned below the menu bar. The compact notch reveals its controls and context on pointer hover, then collapses after the pointer leaves.
 
+BLE uses `btleplug` on all desktop targets. Local inference and capture degrade gracefully when the OS runtime or permission is missing.
+
+## How this fork differs from upstream
+
+| Concern | Fork | Upstream |
+|---|---|---|
+| Runtime | Tauri 2 + Svelte 5 + Rust | Multi-client + cloud services |
+| Memory | Local gbrain/SQLite authority | Cloud account authority |
+| Models | BYOK `rs_ai` + optional on-device | Managed cloud routing |
+| Hardware | BLE/capture/notch in-app | Firmware + companion devices |
+| Mobile | Generated Tauri targets sharing core | First-class native mobile trees |
+| Monetization | Local keys only | Hosted billing and metering |
+
 ## Scope and verification
 
-Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, tasks, goals, insights, focus sessions with active-session foreground-app tracking, Rewind, capture controls, settings, provider configuration, native BLE workflows, and the macOS notch. Permission probes and workspace scans run off the UI command path; provider selectors refresh their authenticated catalog on activation.
+Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, tasks, goals, insights, focus sessions with active-session foreground-app tracking, Rewind, capture controls, settings, provider configuration, native BLE workflows, cross-platform local inference hooks, and the macOS notch. Permission probes and workspace scans run off the UI command path; provider selectors refresh their authenticated catalog on activation.
 
 Run `bun run check`, `bun run check:contracts`, `bun test`, and `bun run build` in `desktop/tauri-app`, then `cargo check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` in `desktop/tauri-app/src-tauri`. Those checks prove the local build and contracts; they do not prove hardware, production permissions, release signing, or provider credentials.
