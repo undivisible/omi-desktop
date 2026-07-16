@@ -31,3 +31,13 @@ test("routes tasks through their configured provider tier", () => {
   expect(chatProviderConfig(settings, { grok: { key: "key" } }, {}, "notes").model).toBe("grok-4.5");
   expect(chatProviderConfig(settings, { grok: { key: "key" } }, {}, "conversations").model).toBe("grok-composer-2.5-fast");
 });
+
+test("keeps an explicitly selected chat model over the automatic chat tier", () => {
+  const settings = defaultSettings();
+  settings.provider = "grok";
+  settings.chatModel = "grok-composer-2.5-fast";
+  settings.providerTierModels = { grok: { balanced: "grok-4.5" } };
+  const keys = { grok: { key: "key", model: "grok-composer-2.5-fast" } };
+  expect(chatProviderConfig(settings, keys, {}, "chat").model).toBe("grok-composer-2.5-fast");
+  expect(chatProviderConfig(settings, keys, {}, "notes").model).toBe("grok-4.5");
+});

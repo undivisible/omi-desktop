@@ -357,13 +357,14 @@
   function sidebarActive(id: string) {
     if (id === "chats") return app.screen === "dashboard" && app.chatMode === "general";
     if (id === "companion") return app.screen === "dashboard" && app.chatMode === "companion";
-    if (id === "home") return app.screen === "dashboard";
+    if (id === "home") return app.screen === "dashboard" && app.chatMode === "general";
     return app.screen === sidebarNav.find((item) => item.id === id)?.screen;
   }
 
   function openSidebarItem(id: string) {
     if (id === "chats") return openGeneral();
     if (id === "companion") return void openCompanion();
+    if (id === "home") return openGeneral();
     if (id === "projects") {
       app.chatMode = "general";
       app.screen = "projects";

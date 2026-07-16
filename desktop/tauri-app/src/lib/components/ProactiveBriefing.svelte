@@ -1,10 +1,11 @@
 <script lang="ts">
   import { app } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { hasVisibleBriefing, type ProactiveBriefing as ProactiveBriefingData } from "$lib/proactive-briefing";
+  import { hasVisibleBriefing, shouldShowIdleBriefing, type ProactiveBriefing as ProactiveBriefingData } from "$lib/proactive-briefing";
 
   let { briefing }: { briefing: ProactiveBriefingData | null } = $props();
   const hasBriefing = $derived(hasVisibleBriefing(briefing));
+  const showIdleBriefing = $derived(shouldShowIdleBriefing(app.threads.some((thread) => thread.messages.length > 0)));
 </script>
 
 {#if hasBriefing && briefing}
@@ -15,7 +16,7 @@
       <div class="briefing-highlight"><span>{highlight.title}</span><span>{highlight.detail}</span></div>
     {/each}
   </button>
-{:else}
+{:else if showIdleBriefing}
   <section class="briefing-card idle" aria-label="Proactive assistant status">
     <div class="briefing-label"><MaterialIcon name="auto_awesome" size={16} />Omi is ready</div>
     <div class="briefing-summary">Tasks, calendar events, and high-confidence insights will appear here when they need attention.</div>

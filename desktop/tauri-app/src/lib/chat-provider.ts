@@ -20,11 +20,15 @@ export function chatProviderConfig(
   const provider = settings.provider;
   const credential = keys[provider];
   const tier = (settings.taskModelTiers?.[task] || settings.modelTiers?.[provider] || "balanced") as ModelTier;
+  const preferredModel = task === "chat"
+    ? selectedChatModel(provider, settings.chatModel, credential, models)
+    : "";
   return {
     provider,
     key: credential?.key || settings.apiKey || "",
     endpoint: chatEndpoint(provider, credential?.endpoint || settings.endpoint),
-    model: settings.providerTierModels?.[provider]?.[tier]
+    model: preferredModel
+      || settings.providerTierModels?.[provider]?.[tier]
       || resolveProviderModelTier(tier, provider, credential, models[provider]),
   };
 }

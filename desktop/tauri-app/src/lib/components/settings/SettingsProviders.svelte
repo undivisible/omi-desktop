@@ -52,6 +52,8 @@
   function selectDefaultModel(provider: string, model: string) {
     app.settings.provider = provider;
     app.settings.chatModel = model;
+    app.providerKeys = { ...app.providerKeys, [provider]: { ...app.providerKeys[provider], key: app.providerKeys[provider]?.key || "", model } };
+    app.settings.providerKeys = app.providerKeys;
     modelsOpen = false;
     modelQuery = "";
     debouncedSave();

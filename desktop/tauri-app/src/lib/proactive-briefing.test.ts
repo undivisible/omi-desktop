@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { defaultSettings } from "./tauri";
-import { hasVisibleBriefing, shouldSurfaceBriefing } from "./proactive-briefing";
+import { hasVisibleBriefing, shouldShowIdleBriefing, shouldSurfaceBriefing } from "./proactive-briefing";
 
 const briefing = {
   open_tasks: 1,
@@ -37,4 +37,9 @@ test("shows a home briefing when local work needs attention", () => {
   expect(hasVisibleBriefing({ ...briefing, calendar_events_today: 1 })).toBe(true);
   expect(hasVisibleBriefing({ ...briefing, open_tasks: 0, calendar_events_today: 0 })).toBe(false);
   expect(hasVisibleBriefing(null)).toBe(false);
+});
+
+test("shows the ready state only before the first chat", () => {
+  expect(shouldShowIdleBriefing(false)).toBe(true);
+  expect(shouldShowIdleBriefing(true)).toBe(false);
 });
