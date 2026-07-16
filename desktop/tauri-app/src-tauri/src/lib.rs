@@ -1342,7 +1342,7 @@ async fn extract_knowledge(
     app: tauri::AppHandle,
     text: String,
 ) -> Result<serde_json::Value, String> {
-    let (provider, api_key, endpoint, model) = current_llm_config(&app);
+    let (provider, api_key, endpoint, model) = current_llm_config(&app, "memory");
     if provider.is_empty() || api_key.is_empty() {
         return Err("No LLM provider configured. Set an API key in settings.".into());
     }
@@ -1370,7 +1370,7 @@ async fn extract_from_conversation(
     if segments.is_empty() {
         return Err("Conversation has no segments to extract from".into());
     }
-    let (provider, api_key, endpoint, model) = current_llm_config(&app);
+    let (provider, api_key, endpoint, model) = current_llm_config(&app, "memory");
     if provider.is_empty() || api_key.is_empty() {
         return Err("No LLM provider configured. Set an API key in settings.".into());
     }
@@ -1385,7 +1385,10 @@ async fn extract_from_conversation(
     }))
 }
 
-pub fn current_llm_config(app: &tauri::AppHandle) -> (String, String, Option<String>, String) {
+pub fn current_llm_config(
+    app: &tauri::AppHandle,
+    task: &str,
+) -> (String, String, Option<String>, String) {
     let config_dir = app.path().app_config_dir().unwrap_or_default();
     let settings_path = config_dir.join("settings.json");
     let raw = fs::read_to_string(&settings_path).unwrap_or_default();
@@ -1399,14 +1402,35 @@ pub fn current_llm_config(app: &tauri::AppHandle) -> (String, String, Option<Str
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    let tier = json
+        .get("taskModelTiers")
+        .and_then(|tiers| tiers.get(task))
+        .or_else(|| {
+            json.get("modelTiers")
+                .and_then(|tiers| tiers.get(&provider))
+        })
+        .and_then(|value| value.as_str())
+        .unwrap_or("balanced");
     let model = json
-        .get("model")
-        .and_then(|v| v.as_str())
+        .get("providerTierModels")
+        .and_then(|providers| providers.get(&provider))
+        .and_then(|tiers| tiers.get(tier))
+        .and_then(|value| value.as_str())
+        .or_else(|| json.get("chatModel").and_then(|value| value.as_str()))
+        .or_else(|| {
+            json.get("providerKeys")
+                .and_then(|keys| keys.get(&provider))
+                .and_then(|entry| entry.get("model"))
+                .and_then(|value| value.as_str())
+        })
         .unwrap_or("gpt-4o-mini")
         .to_string();
     let endpoint = json
-        .get("endpoint")
+        .get("providerKeys")
+        .and_then(|keys| keys.get(&provider))
+        .and_then(|entry| entry.get("endpoint"))
         .and_then(|v| v.as_str())
+        .or_else(|| json.get("endpoint").and_then(|v| v.as_str()))
         .map(str::to_string);
     let api_key = json
         .get("providerKeys")
@@ -2289,7 +2313,7 @@ fn spawn_background_extraction(
     if user_message.trim().len() < 20 && assistant_response.trim().len() < 20 {
         return;
     }
-    let (provider, api_key, endpoint, model) = current_llm_config(&app);
+    let (provider, api_key, endpoint, model) = current_llm_config(&app, "memory");
     if provider.is_empty() || api_key.is_empty() {
         return;
     }
@@ -2716,7 +2740,7 @@ async fn analyze_insights_ai(
     state: tauri::State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<usize, String> {
-    let (provider, api_key, endpoint, model) = current_llm_config(&app);
+    let (provider, api_key, endpoint, model) = current_llm_config(&app, "insights");
     if provider.is_empty() || api_key.is_empty() {
         return Err("No LLM provider configured. Set an API key in settings.".into());
     }

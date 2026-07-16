@@ -1,5 +1,6 @@
 import type { Settings } from "./tauri";
 import { availableProviderModels, type ProviderCredential } from "./provider-models";
+import { resolveProviderModelTier, type ModelTier } from "./provider-model-tiers";
 
 export type ChatProviderConfig = {
   provider: string;
@@ -8,18 +9,23 @@ export type ChatProviderConfig = {
   model: string;
 };
 
+export type ModelTask = "chat" | "notes" | "conversations" | "meetings" | "memory" | "insights";
+
 export function chatProviderConfig(
   settings: Settings,
   keys: Record<string, ProviderCredential>,
   models: Record<string, string[]> = {},
+  task: ModelTask = "chat",
 ): ChatProviderConfig {
   const provider = settings.provider;
   const credential = keys[provider];
+  const tier = (settings.taskModelTiers?.[task] || settings.modelTiers?.[provider] || "balanced") as ModelTier;
   return {
     provider,
     key: credential?.key || settings.apiKey || "",
     endpoint: chatEndpoint(provider, credential?.endpoint || settings.endpoint),
-    model: selectedChatModel(provider, settings.chatModel, credential, models),
+    model: settings.providerTierModels?.[provider]?.[tier]
+      || resolveProviderModelTier(tier, provider, credential, models[provider]),
   };
 }
 

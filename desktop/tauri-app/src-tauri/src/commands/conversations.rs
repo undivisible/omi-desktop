@@ -339,7 +339,7 @@ pub async fn finalize_conversation(
         .unwrap_or_default();
     if !segments.is_empty() {
         let memory = state.inner().memory.clone();
-        let (provider, api_key, endpoint, model) = crate::current_llm_config(&app);
+        let (provider, api_key, endpoint, model) = crate::current_llm_config(&app, "memory");
         if !provider.is_empty() && !api_key.is_empty() {
             tauri::async_runtime::spawn(async move {
                 let _ = memory

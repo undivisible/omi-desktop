@@ -63,7 +63,7 @@
   async function generateSearchHints() {
     if (generatedHints || !app.nodes.length) return;
     generatedHints = true;
-    const { provider, key, endpoint, model } = chatProviderConfig(app.settings, app.providerKeys, app.providerModels);
+    const { provider, key, endpoint, model } = chatProviderConfig(app.settings, app.providerKeys, app.providerModels, "conversations");
     if (!provider || !model || (!key && provider !== "grok")) return;
     try {
       const labels = app.nodes.slice(0, 24).map((node) => node.label).join(", ");

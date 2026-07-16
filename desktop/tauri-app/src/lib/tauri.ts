@@ -125,6 +125,9 @@ export type Settings = {
   mobileSystemPrompt?: string;
   /** manual | budget-auto (pick cheapest capable provider) */
   providerMode?: string;
+  modelTiers?: Record<string, "fastest" | "balanced" | "smartest" | "cheapest">;
+  taskModelTiers?: Record<string, "fastest" | "balanced" | "smartest" | "cheapest">;
+  providerTierModels?: Record<string, Partial<Record<"fastest" | "balanced" | "smartest" | "cheapest", string | null>>>;
   batteryOptimization?: boolean;
   retentionDays?: number;
   vadGate?: boolean;

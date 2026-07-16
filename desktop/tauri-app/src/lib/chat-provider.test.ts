@@ -22,3 +22,12 @@ test("does not send a previous provider's model after switching", () => {
 test("requires the authenticated catalog for OAuth-only providers", () => {
   expect(selectedChatModel("grok", undefined, undefined, {})).toBe("");
 });
+
+test("routes tasks through their configured provider tier", () => {
+  const settings = defaultSettings();
+  settings.provider = "grok";
+  settings.taskModelTiers = { notes: "smartest", conversations: "fastest" };
+  settings.providerTierModels = { grok: { fastest: "grok-composer-2.5-fast", smartest: "grok-4.5" } };
+  expect(chatProviderConfig(settings, { grok: { key: "key" } }, {}, "notes").model).toBe("grok-4.5");
+  expect(chatProviderConfig(settings, { grok: { key: "key" } }, {}, "conversations").model).toBe("grok-composer-2.5-fast");
+});

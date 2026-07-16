@@ -1,7 +1,9 @@
 import { app } from "$lib/app.svelte";
 import { chatEndpoint } from "$lib/chat-provider";
+import { fetchModelsDevCatalog } from "$lib/models-dev";
+import { providerModelTiers } from "$lib/provider-model-tiers";
 import type { ProviderCredential } from "$lib/provider-models";
-import { listProviderModels } from "$lib/tauri";
+import { listProviderModels, saveSettings } from "$lib/tauri";
 
 const requests = new Map<string, Promise<string[]>>();
 
@@ -10,11 +12,16 @@ export function refreshProviderModels(provider: string, credential?: ProviderCre
   const requestKey = [provider, endpoint, credential?.key || ""].join("\u0000");
   const pending = requests.get(requestKey);
   if (pending) return pending;
-  const request = listProviderModels(provider, credential?.key, endpoint)
-    .then((models) => {
+  const request = Promise.all([listProviderModels(provider, credential?.key, endpoint), fetchModelsDevCatalog(provider)])
+    .then(([models, catalog]) => {
       const current = app.providerKeys[provider];
       if (current?.key === credential?.key && chatEndpoint(provider, current?.endpoint) === endpoint) {
         app.providerModels = { ...app.providerModels, [provider]: models };
+        app.settings.providerTierModels = {
+          ...app.settings.providerTierModels,
+          [provider]: providerModelTiers(provider, current, models, catalog),
+        };
+        void saveSettings(app.settings);
       }
       return models;
     })
