@@ -861,6 +861,10 @@
   .sidebar-section:first-of-type {
     margin-top: 4px;
   }
+  .sidebar-section {
+    margin-top: 8px;
+    margin-bottom: 8px;
+  }
   .group-label {
     display: flex;
     align-items: center;

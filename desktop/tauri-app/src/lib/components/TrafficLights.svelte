@@ -92,11 +92,7 @@
     aria-label={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
     onclick={toggleSidebar}
   >
-    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <rect x="1" y="2" width="16" height="14" rx="2" stroke="currentColor" stroke-width="1.5"/>
-      <line x1="6" y1="2" y2="16" x2="6" stroke="currentColor" stroke-width="1.5"/>
-      <rect x="2.5" y="3.5" width="2.5" height="11" rx="0.5" fill="currentColor" class="sidebar-tab"/>
-    </svg>
+    <MaterialIcon name={app.sidebarCollapsed ? "right_panel_open" : "left_panel_close"} size={16} />
   </button>
   <button type="button" class="search-trigger" onclick={() => (app.globalSearchOpen = true)} aria-label="Open global search">
     <MaterialIcon name="search" size={14} />
@@ -260,13 +256,5 @@
   }
   .tool.collapse:hover {
     color: var(--text);
-  }
-  .tool.collapse .sidebar-tab {
-    transition: opacity 200ms ease, transform 200ms ease;
-    transform-origin: center;
-  }
-  .tool.collapse.active .sidebar-tab {
-    opacity: 0.35;
-    transform: scaleX(0.5);
   }
 </style>
