@@ -584,15 +584,14 @@
 
 <svelte:window onclick={closeThreadMenu} onkeydown={handleThreadMenuKeydown} />
 
-<div class="workspace" class:mobile={app.mobile}>
+<div class="flex-1 min-h-0 flex bg-bg text-text font-sans" class:flex-col={app.mobile}>
   {#if !app.mobile}
-    <aside class="sidebar" class:collapsed={app.sidebarCollapsed}>
+    <aside class="border-r border-border-subtle bg-bg-elevated flex flex-col min-h-0 transition-[width,flex-basis] duration-200 ease" class:w-[260px]={!app.sidebarCollapsed} class:flex-[0_0_260px]={!app.sidebarCollapsed} class:w-16={app.sidebarCollapsed} class:flex-[0_0_64px]={app.sidebarCollapsed}>
       {#if !app.sidebarCollapsed}
         {#if homeItem}
           <button
             type="button"
-            class="nav-item home"
-            class:on={sidebarActive(homeItem.id)}
+            class="flex items-center gap-2.5 text-text-soft py-2 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease rounded-md my-0.5 mb-1 {sidebarActive(homeItem.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
             draggable="true"
             ondragstart={() => (draggedSidebarItem = homeItem.id)}
             ondragend={() => (draggedSidebarItem = null)}
@@ -605,20 +604,19 @@
           </button>
         {/if}
 
-        <div class="sidebar-divider"></div>
+        <div class="h-px bg-border-subtle"></div>
 
-        <div class="sidebar-section">
-          <button type="button" class="group-label" onclick={toggleWorkspace} aria-expanded={workspaceExpanded}>
-            <MaterialIcon name="chevron_right" size={14} class="chevron" />
+        <div class="flex flex-col mb-2">
+          <button type="button" class="group flex items-center gap-1 w-full py-1.5 px-2.5 text-text-muted text-[11px] font-semibold uppercase tracking-wider text-left cursor-pointer select-none transition-colors duration-100 hover:text-text" onclick={toggleWorkspace} aria-expanded={workspaceExpanded}>
+            <MaterialIcon name="chevron_right" size={14} class={`transition-transform duration-200 ${workspaceExpanded ? 'rotate-90' : ''}`} />
             Workspace
           </button>
           {#if workspaceExpanded}
-            <nav class="side-nav" aria-label="Workspace" transition:slide={{ duration: 150 }}>
+            <nav class="flex flex-col gap-0.5 px-2" aria-label="Workspace" transition:slide={{ duration: 150 }}>
               {#each workspaceItems as item (item.id)}
                 <button
                   type="button"
-                  class="nav-item"
-                  class:on={sidebarActive(item.id)}
+                  class="flex items-center gap-2.5 text-text-soft py-2 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease rounded-md {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
                   draggable="true"
                   ondragstart={() => (draggedSidebarItem = item.id)}
                   ondragend={() => (draggedSidebarItem = null)}
@@ -634,18 +632,17 @@
           {/if}
         </div>
 
-        <div class="sidebar-section">
-          <button type="button" class="group-label" onclick={toggleMemory} aria-expanded={memoryExpanded}>
-            <MaterialIcon name="chevron_right" size={14} class="chevron" />
+        <div class="flex flex-col my-2 border-t border-border-subtle">
+          <button type="button" class="group flex items-center gap-1 w-full py-1.5 px-2.5 text-text-muted text-[11px] font-semibold uppercase tracking-wider text-left cursor-pointer select-none transition-colors duration-100 hover:text-text" onclick={toggleMemory} aria-expanded={memoryExpanded}>
+            <MaterialIcon name="chevron_right" size={14} class={`transition-transform duration-200 ${memoryExpanded ? 'rotate-90' : ''}`} />
             Memory
           </button>
           {#if memoryExpanded}
-            <nav class="side-nav" aria-label="Memory" transition:slide={{ duration: 150 }}>
+            <nav class="flex flex-col gap-0.5 px-2" aria-label="Memory" transition:slide={{ duration: 150 }}>
               {#each memoryItems as item (item.id)}
                 <button
                   type="button"
-                  class="nav-item"
-                  class:on={sidebarActive(item.id)}
+                  class="flex items-center gap-2.5 text-text-soft py-2 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease rounded-md {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
                   draggable="true"
                   ondragstart={() => (draggedSidebarItem = item.id)}
                   ondragend={() => (draggedSidebarItem = null)}
@@ -656,7 +653,7 @@
                   <MaterialIcon name={item.icon} size={18} />
                   <span>{item.label}</span>
                   {#if item.id === "memories"}
-                    <span class="count">{app.nodes.length}</span>
+                    <span class="ml-auto text-[11px] text-text-muted">{app.nodes.length}</span>
                   {/if}
                 </button>
               {/each}
@@ -664,33 +661,32 @@
           {/if}
         </div>
 
-        <div class="sidebar-section chats-section">
-          <div class="thread-block">
-            <label class="search">
+        <div class="flex-1 flex flex-col">
+          <div class="flex-1 min-h-0 flex flex-col">
+            <label class="group flex items-center gap-2 py-1.5 px-2.5 border-b border-border-subtle text-text-muted transition-colors duration-100 hover:bg-white/[0.04] focus-within:bg-white/[0.06]">
               <MaterialIcon name="search" size={15} />
-              <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" />
+              <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" class="flex-1 border-0 outline-none bg-transparent text-text text-xs" />
             </label>
-            <div class="thread-list">
+            <div class="flex-1 min-h-0 overflow-auto flex flex-col">
               {#each threads as t (t.id)}
-                <div class="thread-row" class:menu-open={threadMenu === t.id}>
+                <div class="thread-row relative group">
                   <button
                     type="button"
-                    class="thread"
-                    class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
+                    class="w-full text-left p-2.5 transition-colors duration-150 ease {t.id === app.activeThreadId && app.screen === 'dashboard' ? 'bg-bg-active' : 'hover:bg-bg-element'}"
                     onclick={(event) => openThreadFromList(event, t.id)}
                     oncontextmenu={(event) => openThreadMenu(event, t.id)}
                     aria-haspopup="menu"
                     aria-expanded={threadMenu === t.id}
                   >
-                    <div class="tt">{t.title}</div>
-                    <div class="tp">{t.preview}</div>
+                    <div class="flex items-center gap-0.5 text-xs font-semibold">{t.title}</div>
+                    <div class="text-[11px] text-text-muted mt-0.5 whitespace-nowrap overflow-hidden text-ellipsis">{t.preview}</div>
                   </button>
                   {#if t.pinned}
-                    <span class="thread-pin" aria-label="Pinned"><MaterialIcon name="push_pin" size={14} /></span>
+                    <span class="absolute top-3 right-2.5 grid text-text-muted pointer-events-none transition-opacity duration-100 group-hover:opacity-0 {threadMenu === t.id ? 'opacity-0' : ''}" aria-label="Pinned"><MaterialIcon name="push_pin" size={14} /></span>
                   {/if}
                   <button
                     type="button"
-                    class="thread-archive"
+                    class="absolute top-1/2 right-1.5 grid w-6 h-6 place-items-center -translate-y-1/2 border-0 rounded bg-bg-active text-text-muted cursor-pointer transition-opacity duration-100 hover:text-text hover:bg-bg-element hover:outline-none focus-visible:text-text focus-visible:bg-bg-element focus-visible:outline-none {threadMenu === t.id || false ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}"
                     onclick={(event) => { event.stopPropagation(); void archiveThread(t.id); }}
                     aria-label={`Archive ${t.title}`}
                     title="Archive chat"
@@ -698,28 +694,27 @@
                     <MaterialIcon name="archive" size={15} />
                   </button>
                   {#if threadMenu === t.id}
-                    <div class="thread-menu" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
-                      <button type="button" role="menuitem" onclick={() => void togglePinned(t)}>{t.pinned ? "Unpin" : "Pin"}</button>
-                      <button type="button" role="menuitem" onclick={() => void renameThread(t)}>Rename</button>
-                      <button type="button" role="menuitem" onclick={() => void archiveThread(t.id)}>Archive</button>
-                      <button type="button" role="menuitem" class="danger" onclick={() => void deleteThread(t.id)}>Delete</button>
+                    <div class="absolute z-[2] top-full right-1 min-w-[128px] p-1 border border-border-subtle rounded-[10px] bg-bg-elevated shadow-[0_10px_26px_rgba(0,0,0,0.32)]" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+                      <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-inherit cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void togglePinned(t)}>{t.pinned ? "Unpin" : "Pin"}</button>
+                      <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-inherit cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void renameThread(t)}>Rename</button>
+                      <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-inherit cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void archiveThread(t.id)}>Archive</button>
+                      <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-danger cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void deleteThread(t.id)}>Delete</button>
                     </div>
                   {/if}
                 </div>
               {/each}
               {#if !threads.length}
-                <div class="empty-side">No chats yet</div>
+                <div class="p-3 text-text-muted text-xs">No chats yet</div>
               {/if}
             </div>
           </div>
         </div>
       {:else}
-        <div class="sidebar-collapsed" aria-label="Collapsed sidebar">
+        <div class="flex flex-col items-center py-2 gap-1 flex-1 min-h-0 overflow-auto" aria-label="Collapsed sidebar">
           {#each sidebarNav as item (item.id)}
             <button
               type="button"
-              class="nav-item icon-only"
-              class:on={sidebarActive(item.id)}
+              class="flex items-center justify-center w-12 h-11 p-0 rounded-lg text-text-soft text-[13px] font-medium cursor-pointer transition-colors duration-150 ease {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
               title={item.label}
               onclick={() => openSidebarItem(item.id)}
             >
@@ -731,10 +726,10 @@
     </aside>
   {/if}
 
-  <main class="main" class:mobile={app.mobile}>
-    <div class="stage">
+  <main class={`flex-1 min-w-0 min-h-0 flex flex-col ${app.mobile ? 'pb-14' : ''}`}>
+    <div class="relative flex-1 min-h-0">
       {#key app.screen}
-        <div class="pane" class:settings-stage={app.screen === "settings"} in:fade={{ duration: 160 }}>
+        <div class={`absolute inset-0 flex flex-col min-h-0 overflow-auto will-change-[opacity] ${app.screen === 'settings' ? 'p-0' : app.mobile ? 'p-2' : 'p-4'}`} in:fade={{ duration: 160 }}>
             {#if app.screen === "settings"}
               <Settings />
             {:else if app.screen === "focus"}
@@ -746,63 +741,75 @@
             {:else if app.screen === "memories"}
               <Memories />
             {:else if app.screen === "research"}
-              <div class="list-page full"><Research /></div>
+              <div class="flex-1 min-h-0 max-w-none flex flex-col"><Research /></div>
             {:else if app.screen === "notes"}
-              <div class="list-page full"><Notes /></div>
+              <div class="flex-1 min-h-0 max-w-none flex flex-col"><Notes /></div>
             {:else if app.screen === "calendar"}
-              <div class="list-page full"><Calendar /></div>
+              <div class="flex-1 min-h-0 max-w-none flex flex-col"><Calendar /></div>
             {:else if app.screen === "devices"}
-              <div class="list-page full"><OnboardingStepDevice /></div>
+              <div class="flex-1 min-h-0 max-w-none flex flex-col"><OnboardingStepDevice /></div>
             {:else if app.screen === "conversations"}
-              <div class="list-page full" style="padding:0">
+              <div class="flex-1 min-h-0 max-w-none flex flex-col" style="padding:0">
                 <Conversations />
               </div>
             {:else if app.screen === "tasks"}
-              <div class="list-page full">
+              <div class="flex-1 min-h-0 max-w-none flex flex-col">
                 <Tasks />
               </div>
             {:else if app.screen === "projects"}
-              <div class="projects-page">
-                <div class="projects-header"><div><h1>Projects</h1><p>Shared local context for focused work.</p></div><div class="project-create"><input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} /><button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving}>Create</button></div></div>
-                <div class="projects-layout">
-                  <div class="project-list" aria-label="Projects">
-                    {#each app.projects as project (project.id)}<button type="button" class:active={project.id === app.activeProjectId} onclick={() => void selectProject(project.id)}><div class="project-card-main"><MaterialIcon name="folder" size={18} /><span>{project.name}</span></div><small>{project.files.length + project.sources.length} sources</small></button>{/each}
-                    {#if !app.projects.length}<p class="project-list-empty">Create a project to give Omi shared context.</p>{/if}
+              <div class="h-full overflow-auto py-9 px-[clamp(24px,5vw,72px)] max-[720px]:py-6 max-[720px]:px-4">
+                <div class="flex items-end justify-between gap-6 max-w-[1120px] mx-auto mb-7 max-[720px]:flex-col max-[720px]:items-start">
+                  <div><h1 class="m-0 text-[22px] tracking-tight">Projects</h1><p class="mt-1.5 text-text-muted text-[13px]">Shared local context for focused work.</p></div>
+                  <div class="flex gap-2 items-center"><input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} class="min-w-0 w-full border border-border-subtle bg-bg-elevated text-text text-[13px] py-2 px-2.5" /><button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving} class="py-2 px-2.5 bg-bg-element text-text text-xs border-0 cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default">Create</button></div>
+                </div>
+                <div class="grid grid-cols-[minmax(200px,260px)_minmax(0,720px)] gap-10 max-w-[1120px] mx-auto max-[720px]:grid-cols-1 max-[720px]:gap-7">
+                  <div class="flex flex-col min-h-[180px] m-0 border-t border-b border-border-subtle" aria-label="Projects">
+                    {#each app.projects as project (project.id)}<button type="button" class={`flex items-center justify-between gap-3 p-3 text-left rounded-lg mb-1 border-0 cursor-pointer text-xs transition-colors duration-100 ${project.id === app.activeProjectId ? 'bg-bg-active' : 'bg-transparent hover:bg-bg-active'}`} onclick={() => void selectProject(project.id)}><div class="flex items-center gap-2.5 min-w-0"><MaterialIcon name="folder" size={18} class="text-text-muted" /><span class="overflow-hidden text-ellipsis whitespace-nowrap text-text">{project.name}</span></div><small class="flex-[0_0_auto] text-text-muted text-[11px]">{project.files.length + project.sources.length} sources</small></button>{/each}
+                    {#if !app.projects.length}<p class="m-0 p-3 text-text-muted text-xs leading-relaxed">Create a project to give Omi shared context.</p>{/if}
                   </div>
                   {#if activeProject}
-                    <section class="project-detail">
-                      <header class="project-detail-header"><div><h2>{activeProject.name}</h2><p>Omi’s local context is included automatically.</p></div><div class="project-actions"><button type="button" class="project-chat" onclick={() => void chatWithProject()} disabled={projectSaving}><MaterialIcon name="chat" size={16} /> Chat</button><button type="button" class="project-add-source" onclick={() => void addFilesToProject()} disabled={projectSaving}><MaterialIcon name="add" size={16} /> Add source</button></div></header>
-                      <div class="project-summary"><div><strong>{activeProject.files.length + activeProject.sources.length}</strong><span>sources</span></div><div><strong>Local</strong><span>files and embeddings stay on this device</span></div></div>
-                      <label for="project-instructions">Project instructions</label>
-                      <textarea id="project-instructions" bind:value={projectInstructions} placeholder="How should Omi use this project’s context?"></textarea>
-                      <div class="project-instructions-footer"><span>Applied before project context.</span><button type="button" class="project-save" onclick={() => void saveProjectInstructions()} disabled={projectSaving}>Save</button></div>
-                      <section class="project-context" aria-label="Project sources"><h3>Context</h3><ProjectSourcesPanel projectId={activeProject.id} onSourceClick={(source) => showToast(`Source: ${source.title}`)} /></section>
+                    <section class="min-w-0">
+                      <header class="flex items-start justify-between gap-5 pb-6 border-b border-border-subtle max-[720px]:flex-col max-[720px]:items-start">
+                        <div><h2 class="m-0 text-[22px] tracking-tight">{activeProject.name}</h2><p class="mt-1.5 text-text-muted text-[13px]">Omi's local context is included automatically.</p></div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <button type="button" class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer bg-bg-active text-text hover:bg-bg-element disabled:opacity-50 disabled:cursor-default" onclick={() => void chatWithProject()} disabled={projectSaving}><MaterialIcon name="chat" size={16} /> Chat</button>
+                          <button type="button" class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer bg-text text-bg hover:opacity-90 disabled:opacity-50 disabled:cursor-default" onclick={() => void addFilesToProject()} disabled={projectSaving}><MaterialIcon name="add" size={16} /> Add source</button>
+                        </div>
+                      </header>
+                      <div class="flex gap-7 py-5 border-b border-border-subtle">
+                        <div class="grid gap-0.5"><strong class="text-sm text-text">{activeProject.files.length + activeProject.sources.length}</strong><span class="text-text-muted text-xs">sources</span></div>
+                        <div class="grid gap-0.5"><strong class="text-sm text-text">Local</strong><span class="text-text-muted text-xs">files and embeddings stay on this device</span></div>
+                      </div>
+                      <label for="project-instructions" class="block mt-6 mb-2 text-text text-[13px] font-semibold">Project instructions</label>
+                      <textarea id="project-instructions" bind:value={projectInstructions} placeholder="How should Omi use this project's context?" class="min-w-0 w-full min-h-[112px] resize-y leading-relaxed border border-border-subtle bg-bg-elevated text-text text-[13px] py-2 px-2.5"></textarea>
+                      <div class="flex justify-between items-center gap-4 mt-2"><span class="text-text-muted text-xs">Applied before project context.</span><button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default" onclick={() => void saveProjectInstructions()} disabled={projectSaving}>Save</button></div>
+                      <section class="mt-7" aria-label="Project sources"><h3 class="m-0 mb-2.5 text-text text-[13px]">Context</h3><ProjectSourcesPanel projectId={activeProject.id} onSourceClick={(source) => showToast(`Source: ${source.title}`)} /></section>
                     </section>
-                  {:else}<div class="project-empty">Create or select a project to set its context.</div>{/if}
+                  {:else}<div class="text-text-muted py-4.5 border-t border-b border-border-subtle">Create or select a project to set its context.</div>{/if}
                 </div>
               </div>
             {:else}
               <!-- Home = chat surface -->
-              <div class="home-chat">
+              <div class="flex-1 min-h-0 flex flex-col h-full">
                 <ProactiveBriefing {briefing} />
-                <div class="chat-wrap" class:empty={app.chat.length === 0}>
+                <div class="flex-1 min-h-0 flex flex-col">
                   <Chat>
-                    <div class="empty-home-content">
-                      <div class="home-hero">
-                        <div class="greeting">Hi {app.settings.name || "there"}</div>
-                        <div class="question">What should Omi work on?</div>
+                    <div class="flex-1 min-h-0 flex flex-col justify-center gap-2">
+                      <div class="text-center mb-2">
+                        <div class="text-[32px] font-bold mb-1 bg-gradient-to-br from-text to-accent bg-clip-text text-transparent">Hi {app.settings.name || "there"}</div>
+                        <div class="text-[22px] font-normal text-text-soft">What should Omi work on?</div>
                       </div>
                       {#if cards.length}
-                        <div class="cards">
+                        <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),280px))] justify-center gap-2.5 w-[min(920px,100%)] mx-auto">
                           {#each cards as c (c.id)}
-                            <button type="button" class="card" disabled={!c.target} onclick={() => openHomeCard(c)}>
-                              <div class="card-top">
+                            <button type="button" class="text-left border border-border-subtle bg-bg-elevated rounded-2xl p-3 text-inherit cursor-pointer transition-[border-color,transform] duration-150 ease hover:border-border-focus hover:-translate-y-px disabled:cursor-default" disabled={!c.target} onclick={() => openHomeCard(c)}>
+                              <div class="flex items-center gap-2 text-text-soft mb-2">
                                 <MaterialIcon name={iconFor(c.kind)} size={18} />
-                                <span class="kind">{c.kind}</span>
-                                {#if c.when}<span class="when">{c.when}</span>{/if}
+                                <span class="text-[10px] uppercase tracking-wider">{c.kind}</span>
+                                {#if c.when}<span class="ml-auto text-[11px] text-text-muted">{c.when}</span>{/if}
                               </div>
-                              <div class="card-title">{c.title}</div>
-                              <div class="card-body">{c.body}</div>
+                              <div class="text-sm font-semibold">{c.title}</div>
+                              <div class="mt-1 text-xs text-text-muted leading-relaxed">{c.body}</div>
                             </button>
                           {/each}
                         </div>
@@ -818,12 +825,11 @@
   </main>
 
   {#if app.mobile}
-    <nav class="mobile-tab-bar" aria-label="Mobile navigation">
+    <nav class="fixed bottom-0 left-0 right-0 h-14 flex items-stretch justify-around border-t border-border-subtle bg-bg-elevated z-50" style="padding-bottom: env(safe-area-inset-bottom, 0);" aria-label="Mobile navigation">
       {#each mobileNav as item (item.id)}
         <button
           type="button"
-          class="mobile-tab"
-          class:on={app.screen === item.id || (item.id === "dashboard" && app.screen === "dashboard")}
+          class={`flex-1 flex items-center justify-center border-0 bg-transparent cursor-pointer min-h-11 transition-colors duration-150 ease ${app.screen === item.id || (item.id === "dashboard" && app.screen === "dashboard") ? 'text-text' : 'text-text-muted'}`}
           onclick={() => item.id === "settings" ? openSettings() : go(item.id)}
           aria-label={item.label}
           aria-current={app.screen === item.id ? "page" : undefined}
@@ -836,549 +842,13 @@
 </div>
 
 <Dialog bind:open={currentsHintOpen} class="!p-0" style="padding: 0; background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border-subtle); box-shadow: 0 20px 48px rgb(0 0 0 / 0.45);">
-  <div class="currents-explainer">
-    <h2>Currents</h2>
-    <p class="currents-summary">Short, timely updates Omi thinks deserve your attention.</p>
-    <p>As Omi learns about your work, this space will surface tasks, meeting follow-ups, and other essential updates when they matter.</p>
-    <div class="currents-actions">
+  <div class="p-6">
+    <h2 class="m-0 mb-1.5 text-text text-xl">Currents</h2>
+    <p class="m-0 mb-3.5 text-text-muted text-[13px]">Short, timely updates Omi thinks deserve your attention.</p>
+    <p class="m-0 text-text-soft text-[13px] leading-relaxed">As Omi learns about your work, this space will surface tasks, meeting follow-ups, and other essential updates when they matter.</p>
+    <div class="flex justify-end gap-2 mt-4.5">
       <Button type="button" size="sm" variant="secondary" onclick={() => (currentsHintOpen = false)}>Not now</Button>
       <Button type="button" size="sm" onclick={() => { currentsHintOpen = false; app.screen = "insights"; }}>Open Insights</Button>
     </div>
   </div>
 </Dialog>
-
-<style>
-  .sidebar-section {
-    display: flex;
-    flex-direction: column;
-    margin-top: 8px;
-    margin-bottom: 8px;
-  }
-  .sidebar-section + .sidebar-section {
-    border-top: 1px solid var(--border-subtle);
-  }
-  .sidebar-section:first-of-type {
-    margin-top: 0;
-  }
-  .chats-section {
-    flex: 1;
-  }
-  .sidebar-divider {
-    height: 1px;
-    background: var(--border-subtle);
-  }
-  .group-label {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    width: 100%;
-    padding: 6px 10px;
-    color: var(--text-muted);
-    font: inherit;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    text-align: left;
-    cursor: pointer;
-    user-select: none;
-    transition: color 120ms ease;
-  }
-  .group-label:hover {
-    color: var(--text);
-  }
-  .group-label :global(.material-symbols-outlined) {
-    transition: transform 200ms ease;
-    font-size: 14px;
-    width: 14px;
-    height: 14px;
-  }
-  .group-label[aria-expanded="true"] :global(.chevron) {
-    transform: rotate(90deg);
-  }
-  .workspace {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    background: var(--bg);
-    color: var(--text);
-    font-family: var(--font);
-  }
-  .sidebar {
-    width: 260px;
-    flex: 0 0 260px;
-    border-right: 1px solid var(--border-subtle);
-    background: var(--bg-elevated);
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    transition: width 200ms ease, flex-basis 200ms ease;
-  }
-  .sidebar.collapsed {
-    width: 64px;
-    flex: 0 0 64px;
-  }
-  .sidebar-collapsed {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 8px 0;
-    gap: 4px;
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-  }
-  .side-nav {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 0 8px;
-  }
-  .nav-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--text-soft);
-    padding: 8px 10px;
-    font: inherit;
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    text-align: left;
-    transition:
-      background var(--dur-fast) var(--ease-soft),
-      color var(--dur-fast) var(--ease-soft);
-  }
-  .side-nav .nav-item {
-    border-radius: 6px;
-  }
-  .nav-item:hover {
-    background: var(--bg-element);
-    color: var(--text);
-  }
-  .nav-item.on {
-    background: var(--bg-active);
-    color: var(--text);
-  }
-  .nav-item.home {
-    margin: 2px 0 4px;
-  }
-  .nav-item.icon-only {
-    justify-content: center;
-    width: 48px;
-    height: 44px;
-    padding: 0;
-    border-radius: 8px;
-  }
-  .count {
-    margin-left: auto;
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-  .thread-block {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .project-list button, .project-save, .project-create button, .project-add-source {
-    border: 0;
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    font: inherit;
-    font-size: 12px;
-  }
-  .project-list button:hover, .project-list button.active, .project-save:hover, .project-create button:hover { background: var(--bg-active); color: var(--text); }
-  .project-create { display: flex; gap: 8px; align-items: center; }
-  .project-create input, .project-detail textarea {
-    min-width: 0;
-    width: 100%;
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-elevated);
-    color: var(--text);
-    font: inherit;
-    font-size: 13px;
-    padding: 8px 10px;
-  }
-  .project-create button { padding: 8px 10px; background: var(--bg-element); color: var(--text); }
-  .project-list { display: flex; flex-direction: column; min-height: 180px; }
-  .project-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; text-align: left; border-radius: 8px; margin-bottom: 4px; background: transparent; transition: background 120ms ease; }
-  .project-list button:hover, .project-list button.active { background: var(--bg-active); }
-  .project-card-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .project-card-main :global(svg) { color: var(--text-muted); }
-  .project-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-  .project-list button small { flex: 0 0 auto; color: var(--text-muted); font-size: 11px; }
-  .project-list-empty { margin: 0; padding: 12px; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
-  .project-detail textarea { min-height: 112px; resize: vertical; line-height: 1.5; }
-  .projects-page { height: 100%; overflow: auto; padding: 36px clamp(24px, 5vw, 72px); }
-  .projects-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; max-width: 1120px; margin: 0 auto 28px; }
-  .projects-header h1, .project-detail h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
-  .projects-header p, .project-detail-header p { margin: 6px 0 0; color: var(--text-muted); font-size: 13px; }
-  .projects-layout { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 720px); gap: 40px; max-width: 1120px; margin: 0 auto; }
-  .projects-layout .project-list { margin: 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
-  .project-detail { min-width: 0; }
-  .project-detail-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding-bottom: 24px; border-bottom: 1px solid var(--border-subtle); }
-  .project-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .project-chat, .project-add-source { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border: 0; font: inherit; font-size: 12px; cursor: pointer; }
-  .project-chat { background: var(--bg-active); color: var(--text); }
-  .project-chat:hover { background: var(--bg-element); }
-  .project-add-source { background: var(--text); color: var(--bg); }
-  .project-chat:disabled, .project-add-source:disabled { opacity: 0.5; cursor: default; }
-  .project-summary { display: flex; gap: 28px; padding: 20px 0; border-bottom: 1px solid var(--border-subtle); }
-  .project-summary div { display: grid; gap: 2px; }
-  .project-summary strong { font-size: 14px; color: var(--text); }
-  .project-summary span { color: var(--text-muted); font-size: 12px; }
-  .project-detail label { display: block; margin: 24px 0 8px; color: var(--text); font-size: 13px; font-weight: 600; }
-  .project-instructions-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 8px; }
-  .project-instructions-footer span { color: var(--text-muted); font-size: 12px; }
-  .project-save { padding: 7px 10px; background: var(--bg-element); color: var(--text); }
-  .project-context { margin-top: 28px; }
-  .project-context h3 { margin: 0 0 10px; color: var(--text); font-size: 13px; }
-  .project-empty { color: var(--text-muted); padding: 18px 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
-  @media (max-width: 720px) {
-    .projects-page { padding: 24px 16px; }
-    .projects-header, .project-detail-header { align-items: flex-start; flex-direction: column; }
-    .projects-layout { grid-template-columns: 1fr; gap: 28px; }
-  }
-  .search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 10px;
-    border-bottom: 1px solid var(--border-subtle);
-    color: var(--text-muted);
-    transition: background 120ms ease;
-  }
-  .search:hover {
-    background: rgba(255, 255, 255, 0.04);
-  }
-  .search:focus-within {
-    background: rgba(255, 255, 255, 0.06);
-  }
-  .search input {
-    flex: 1;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: 12px;
-  }
-  .thread-list {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    display: flex;
-    flex-direction: column;
-  }
-  .thread-row {
-    position: relative;
-  }
-  .thread {
-    width: 100%;
-    text-align: left;
-    padding: 10px;
-    font: inherit;
-    transition: background var(--dur-fast) var(--ease-soft);
-  }
-  .thread:hover {
-    background: var(--bg-element);
-  }
-  .thread.active {
-    background: var(--bg-active);
-  }
-  .thread-pin {
-    position: absolute;
-    top: 11px;
-    right: 10px;
-    display: grid;
-    color: var(--text-muted);
-    pointer-events: none;
-  }
-  .thread-archive {
-    position: absolute;
-    top: 50%;
-    right: 5px;
-    display: grid;
-    width: 24px;
-    height: 24px;
-    place-items: center;
-    transform: translateY(-50%);
-    border: 0;
-    border-radius: 4px;
-    background: var(--bg-active);
-    color: var(--text-muted);
-    cursor: pointer;
-    opacity: 0;
-  }
-  .thread-row:hover .thread-archive,
-  .thread-row:focus-within .thread-archive,
-  .thread-row.menu-open .thread-archive {
-    opacity: 1;
-  }
-  .thread-row:hover .thread-pin,
-  .thread-row:focus-within .thread-pin,
-  .thread-row.menu-open .thread-pin {
-    opacity: 0;
-  }
-  .thread-archive:hover,
-  .thread-archive:focus-visible {
-    color: var(--text);
-    background: var(--bg-element);
-    outline: none;
-  }
-  .thread-menu {
-    position: absolute;
-    z-index: 2;
-    top: calc(100% + 2px);
-    right: 4px;
-    min-width: 128px;
-    padding: 4px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius);
-    background: var(--bg-elevated);
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
-  }
-  .thread-menu button {
-    width: 100%;
-    padding: 6px 8px;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    font: inherit;
-    font-size: 12px;
-    text-align: left;
-  }
-  .thread-menu button:hover,
-  .thread-menu button:focus-visible {
-    background: var(--bg-element);
-    outline: none;
-  }
-  .thread-menu .danger {
-    color: var(--danger);
-  }
-  .tt {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    font-size: 12px;
-    font-weight: 600;
-  }
-  .tp {
-    font-size: 11px;
-    color: var(--text-muted);
-    margin-top: 2px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .empty-side {
-    padding: 12px;
-    color: var(--text-muted);
-    font-size: 12px;
-  }
-  .main {
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .stage {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-  }
-  .pane {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: auto;
-    padding: var(--pane-inset);
-    /* prevent out-transition layout jump: only fade in */
-    will-change: opacity;
-  }
-  .pane.settings-stage {
-    padding: 0;
-  }
-  .home-chat {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-  }
-  .empty-home-content {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 8px;
-  }
-  .home-hero {
-    text-align: center;
-    padding-top: 0;
-    margin-bottom: 8px;
-  }
-  .greeting {
-    font-size: 32px;
-    font-weight: 700;
-    margin-bottom: 4px;
-    background: linear-gradient(135deg, var(--text) 0%, var(--accent) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-  .question {
-    font-size: 22px;
-    font-weight: 400;
-    color: var(--text-soft);
-  }
-  .cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 280px));
-    justify-content: center;
-    gap: 10px;
-    width: min(920px, 100%);
-    margin: 0 auto;
-  }
-  .card {
-    text-align: left;
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-elevated);
-    border-radius: var(--radius-lg);
-    padding: 12px;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-    transition:
-      border-color var(--dur-fast) var(--ease-soft),
-      transform var(--dur-fast) var(--ease-soft);
-  }
-  .card:hover {
-    border-color: var(--border-focus);
-    transform: translateY(-1px);
-  }
-  .card-top {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--text-soft);
-    margin-bottom: 8px;
-  }
-  .kind {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .when {
-    margin-left: auto;
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-  .card-title {
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .card-body {
-    margin-top: 4px;
-    font-size: 12px;
-    color: var(--text-muted);
-    line-height: 1.4;
-  }
-  .currents-explainer p {
-    margin: 0;
-    color: var(--text-soft);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-  .currents-explainer {
-    padding: 24px;
-  }
-  .currents-explainer h2 {
-    margin: 0 0 6px;
-    color: var(--text);
-    font-size: 20px;
-  }
-  .currents-explainer .currents-summary {
-    margin-bottom: 14px;
-    color: var(--text-muted);
-  }
-  .currents-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 18px;
-  }
-  .chat-wrap {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .chat-wrap.empty {
-    /* keep composer anchored bottom even with empty messages */
-    flex: 1;
-    min-height: 0;
-  }
-  .list-page {
-    max-width: 720px;
-  }
-  .list-page.full {
-    flex: 1;
-    min-height: 0;
-    max-width: none;
-    display: flex;
-    flex-direction: column;
-  }
-  .workspace.mobile {
-    flex-direction: column;
-  }
-  .main.mobile {
-    flex: 1;
-    min-height: 0;
-    padding-bottom: 56px;
-  }
-  .main.mobile .pane {
-    padding: 8px;
-  }
-  .main.mobile .pane.settings-stage {
-    padding: 0;
-  }
-  .mobile-tab-bar {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    height: 56px;
-    flex: 0 0 56px;
-    display: flex;
-    align-items: stretch;
-    justify-content: space-around;
-    border-top: 1px solid var(--border-subtle);
-    background: var(--bg-elevated);
-    z-index: 50;
-    padding-bottom: env(safe-area-inset-bottom, 0);
-  }
-  .mobile-tab {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    min-height: 44px;
-    transition: color var(--dur-fast) var(--ease-soft);
-  }
-  .mobile-tab.on {
-    color: var(--text);
-  }
-</style>
