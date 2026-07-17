@@ -282,7 +282,7 @@
 
   function sendChat() {
     const content = query.trim();
-    if (!content) return;
+    if (!content || app.busy) return;
     app.omnibarPendingMessage = content;
     app.screen = "chat";
     app.chatMode = "chat";
@@ -355,8 +355,8 @@
       aria-label="Omnibar — search or send a message"
     />
     {#if query.trim()}
-      <button type="button" class="omnibar-send" onclick={sendChat} aria-label="Send message">
-        <MaterialIcon name="arrow_upward" size={18} />
+      <button type="button" class="omnibar-send" onclick={sendChat} disabled={app.busy} aria-label={app.busy ? "Omi is thinking" : "Send message"}>
+        <MaterialIcon name={app.busy ? "progress_activity" : "arrow_upward"} size={18} />
       </button>
     {/if}
   </div>
@@ -411,6 +411,10 @@
   }
   .omnibar-send:hover {
     opacity: 0.85;
+  }
+  .omnibar-send:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .omnibar-results {
     position: absolute;
