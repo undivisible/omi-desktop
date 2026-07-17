@@ -741,14 +741,16 @@
       {:else}
         <div class="flex flex-col items-center py-2 gap-1 flex-1 min-h-0 overflow-auto" aria-label="Collapsed sidebar">
           {#each sidebarNav as item (item.id)}
-            <button
-              type="button"
-              class="flex items-center justify-center w-12 h-11 p-0 rounded-lg text-text-soft text-[13px] font-medium cursor-pointer transition-colors duration-150 ease {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
-              title={item.label}
-              onclick={() => openSidebarItem(item.id)}
-            >
-              <MaterialIcon name={item.icon} size={22} />
-            </button>
+            <div class="group relative">
+              <button
+                type="button"
+                class="flex items-center justify-center w-12 h-11 p-0 rounded-lg text-text-soft text-[13px] font-medium cursor-pointer transition-colors duration-150 ease {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
+                onclick={() => openSidebarItem(item.id)}
+              >
+                <MaterialIcon name={item.icon} size={22} />
+              </button>
+              <span class="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md bg-bg-elevated px-2 py-1 text-[11px] font-medium text-text opacity-0 shadow-lg border border-border-subtle transition-opacity duration-100 group-hover:opacity-100">{item.label}</span>
+            </div>
           {/each}
         </div>
       {/if}
