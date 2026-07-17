@@ -247,6 +247,8 @@ export class MockD1Database {
       case "sync_jobs": return ["id"];
       case "desktop_releases": return ["id"];
       case "speech_profiles": return ["uid"];
+      case "location_memories": return ["id"];
+      case "geocode_cache": return ["geohash"];
       default: return [];
     }
   }

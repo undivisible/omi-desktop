@@ -7,6 +7,7 @@ export const desktopNav: NavItem[] = [
   { id: "conversations", label: "Conversations", icon: "forum" },
   { id: "memories", label: "Memories", icon: "psychology" },
   { id: "research", label: "Research", icon: "hub" },
+  { id: "location", label: "Location", icon: "location_on" },
   { id: "tasks", label: "Tasks", icon: "task_alt" },
   { id: "rewind", label: "Rewind", icon: "history" },
   { id: "focus", label: "Focus", icon: "center_focus_strong" },
@@ -27,6 +28,7 @@ export const mobileMoreItems: { label: string; icon: string; screen: AppScreen; 
   { label: "Insights", icon: "lightbulb", screen: "insights" },
   { label: "Tasks", icon: "task_alt", screen: "tasks" },
   { label: "Focus", icon: "center_focus_strong", screen: "focus" },
+  { label: "Location", icon: "location_on", screen: "location" },
   { label: "Devices", icon: "bluetooth", screen: "devices" },
   { label: "Settings", icon: "settings", screen: "settings", section: "general" },
 ];

@@ -154,6 +154,31 @@ CREATE TABLE IF NOT EXISTS speech_profiles (
   created_at INTEGER NOT NULL
 );
 
+-- Location-aware memories (per-user).
+CREATE TABLE IF NOT EXISTS location_memories (
+  id             TEXT PRIMARY KEY,
+  uid            TEXT    NOT NULL,
+  memory_id      TEXT,
+  lat            REAL    NOT NULL,
+  lng            REAL    NOT NULL,
+  accuracy       REAL,
+  place_label    TEXT,
+  place_category TEXT,
+  timestamp      INTEGER NOT NULL,
+  created_at     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_location_memories_uid_ts ON location_memories(uid, timestamp DESC);
+
+-- Shared reverse-geocode cache (no uid — global).
+CREATE TABLE IF NOT EXISTS geocode_cache (
+  geohash        TEXT PRIMARY KEY,
+  place_label    TEXT    NOT NULL,
+  place_category TEXT,
+  lat            REAL    NOT NULL,
+  lng            REAL    NOT NULL,
+  cached_at      INTEGER NOT NULL
+);
+
 -- Seed default apps.
 INSERT OR IGNORE INTO apps (id, name, description, image_url, category, author, rating, reviews_count, is_paid, price, installed_count, capabilities, approval_status, created_at, updated_at)
 VALUES

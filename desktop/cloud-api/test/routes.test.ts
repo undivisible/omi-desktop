@@ -14,6 +14,8 @@ import desktopUpdates from "../src/routes/desktop-updates";
 import crisp from "../src/routes/crisp";
 import memories from "../src/routes/memories";
 import mimo from "../src/routes/mimo";
+import geocode from "../src/routes/geocode";
+import locations from "../src/routes/locations";
 
 type TestEnv = { Bindings: Bindings; Variables: { auth: AuthContext } };
 
@@ -37,7 +39,10 @@ function createTestApp(): Hono<TestEnv> {
   app.route("/v1/payments", payments);
   app.route("/v1/crisp", crisp);
   app.route("/v1/memories", memories);
+  app.route("/v1/memories/location", locations);
+  app.route("/v1/memories/locations", locations);
   app.route("/v1/mimo", mimo);
+  app.route("/v1/geocode", geocode);
   app.route("/v2/desktop/download", desktopUpdates);
 
   return app;
@@ -456,8 +461,8 @@ describe("Managed MiMo route", () => {
       }, bindings);
       expect(res.status).toBe(200);
       expect(await jsonBody(res)).toEqual({ translation: "你好", model: "mimo-v2.5" });
-      expect(capturedModel).toBe("mimo-v2.5");
-      expect(capturedApiKey).toBe("test-mimo-key");
+      expect(capturedModel!).toBe("mimo-v2.5");
+      expect(capturedApiKey!).toBe("test-mimo-key");
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -561,5 +566,161 @@ describe("Memories search route", () => {
     const acme = hits.find((h) => h.title === "Acme Corp");
     expect(acme).toBeDefined();
     expect(acme?.source_type).toBe("concept");
+  });
+});
+
+describe("Reverse geocode route", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    app = createTestApp();
+  });
+
+  it("POST /v1/geocode/reverse returns 403 without Pro", async () => {
+    const res = await app.request("/v1/geocode/reverse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lat: 37.7749, lng: -122.4194 }),
+    }, bindings);
+    expect(res.status).toBe(403);
+  });
+
+  it("POST /v1/geocode/reverse returns cached result on second call", async () => {
+    const db = getDb(bindings);
+    db.execute(
+      "INSERT INTO user_subscriptions (uid, plan, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+      ["test-uid", "pro", "active", 0, 0],
+    );
+    bindings.MAPTILER_API_KEY = "test-maptiler-key";
+
+    let fetchCalls = 0;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      fetchCalls += 1;
+      const req = input instanceof Request ? input : new Request(input, init);
+      const url = req.url;
+      if (url.includes("api.maptiler.com")) {
+        return new Response(JSON.stringify({
+          features: [{ place_name: "San Francisco, CA, USA", place_type: ["city"] }],
+        }), { headers: { "Content-Type": "application/json" } });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+    try {
+      const first = await app.request("/v1/geocode/reverse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lat: 37.7749, lng: -122.4194 }),
+      }, bindings);
+      expect(first.status).toBe(200);
+      const firstBody = await jsonBody(first);
+      expect(firstBody.place_label).toBe("San Francisco, CA, USA");
+      expect(firstBody.place_category).toBe("city");
+      expect(firstBody.source).toBe("maptiler");
+      expect(firstBody.attribution).toBe("© OpenStreetMap contributors");
+      expect(firstBody.geohash).toBeDefined();
+      expect(fetchCalls).toBe(1);
+
+      const second = await app.request("/v1/geocode/reverse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lat: 37.7749, lng: -122.4194 }),
+      }, bindings);
+      expect(second.status).toBe(200);
+      const secondBody = await jsonBody(second);
+      expect(secondBody.place_label).toBe("San Francisco, CA, USA");
+      expect(secondBody.source).toBe("cache");
+      // Second call must not hit fetch again.
+      expect(fetchCalls).toBe(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
+
+describe("Location memory routes", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    app = createTestApp();
+  });
+
+  it("POST /v1/memories/location stores and returns id", async () => {
+    const res = await app.request("/v1/memories/location", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lat: 37.7749,
+        lng: -122.4194,
+        accuracy: 10,
+        place_label: "San Francisco",
+        place_category: "city",
+        timestamp: 1700000000,
+      }),
+    }, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.status).toBe("ok");
+    expect(typeof body.id).toBe("string");
+    expect((body.id as string).length).toBeGreaterThan(0);
+  });
+
+  it("GET /v1/memories/locations lists stored memories", async () => {
+    await app.request("/v1/memories/location", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        memory_id: "mem-1",
+        lat: 37.7749,
+        lng: -122.4194,
+        place_label: "San Francisco",
+        timestamp: 1700000000,
+      }),
+    }, bindings);
+    await app.request("/v1/memories/location", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lat: 40.7128,
+        lng: -74.006,
+        place_label: "New York",
+        timestamp: 1700000100,
+      }),
+    }, bindings);
+
+    const res = await app.request("/v1/memories/locations", {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res) as { memories: Array<{ id: string; place_label: string; lat: number }>; total: number };
+    expect(body.memories.length).toBe(2);
+    expect(body.total).toBe(2);
+    // Ordered by timestamp DESC — New York (later) first.
+    expect(body.memories[0].place_label).toBe("New York");
+    expect(body.memories[1].place_label).toBe("San Francisco");
+  });
+
+  it("DELETE /v1/memories/locations/:id removes the memory", async () => {
+    const storeRes = await app.request("/v1/memories/location", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lat: 37.7749,
+        lng: -122.4194,
+        timestamp: 1700000000,
+      }),
+    }, bindings);
+    const storeBody = await jsonBody(storeRes);
+    const id = storeBody.id as string;
+
+    const delRes = await app.request(`/v1/memories/locations/${id}`, { method: "DELETE" }, bindings);
+    expect(delRes.status).toBe(200);
+
+    const listRes = await app.request("/v1/memories/locations", {}, bindings);
+    const listBody = await jsonBody(listRes) as { memories: unknown[]; total: number };
+    expect(listBody.memories.length).toBe(0);
+    expect(listBody.total).toBe(0);
   });
 });

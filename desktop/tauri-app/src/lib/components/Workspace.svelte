@@ -29,6 +29,7 @@
   import OnboardingStepDevice from "./onboarding/OnboardingStepDevice.svelte";
   import Conversations from "./Conversations.svelte";
   import Memories from "./Memories.svelte";
+  import LocationMap from "./LocationMap.svelte";
   import Settings from "./Settings.svelte";
   import {
     defaultSettings,
@@ -53,6 +54,8 @@
     saveSettings,
     getCrispUnread,
     getTrialMetadata,
+    listLocationMemories,
+    type LocationMemory,
   } from "$lib/tauri";
   import { open } from "@tauri-apps/plugin-dialog";
   import { getProactiveBriefing, type ProactiveBriefing as ProactiveBriefingData } from "$lib/proactive-briefing";
@@ -76,6 +79,7 @@
   let draggedSidebarItem = $state<string | null>(null);
   let workspaceExpanded = $state(true);
   let memoryExpanded = $state(true);
+  let locationMemories = $state<LocationMemory[]>([]);
 
   function markHelpRead() {
     app.helpUnread = 0;
@@ -272,7 +276,7 @@
 
   const threads = $derived([...filterThreads(app.threadQuery).filter((thread) => thread.id !== app.companionThreadId)].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt));
   const sidebarNav = $derived(visibleSidebarItems(app.settings.sidebarOrder, app.settings.hiddenSidebarItems));
-  const workspaceIds = new Set(["notes", "calendar", "tasks", "focus", "projects", "research"]);
+  const workspaceIds = new Set(["notes", "calendar", "tasks", "focus", "projects", "research", "location"]);
   const memoryIds = new Set(["insights", "memories", "rewind"]);
   const mainIds = new Set(["companion", "conversations", "devices"]);
   const homeItem = $derived(sidebarNav.find((item) => item.id === "home"));
@@ -575,9 +579,20 @@
     }
   }
 
+  async function refreshLocationMemories() {
+    if (!app.settings.authToken) return;
+    try {
+      const result = await listLocationMemories(app.settings.authToken);
+      locationMemories = result.memories;
+    } catch {
+      // best-effort
+    }
+  }
+
   function go(screen: AppScreen) {
     app.screen = screen;
     if (screen === "memories" || screen === "context") void refreshGraph();
+    if (screen === "location") void refreshLocationMemories();
   }
 
   function openSettings(section: SettingsSection = "profile") {
@@ -774,6 +789,8 @@
               <Memories />
             {:else if app.screen === "research"}
               <div class="flex-1 min-h-0 max-w-none flex flex-col"><Research /></div>
+            {:else if app.screen === "location"}
+              <div class="flex-1 min-h-0 max-w-none flex flex-col"><LocationMap memories={locationMemories} authToken={app.settings.authToken} /></div>
             {:else if app.screen === "notes"}
               <div class="flex-1 min-h-0 max-w-none flex flex-col"><Notes /></div>
             {:else if app.screen === "calendar"}

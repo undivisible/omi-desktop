@@ -1655,3 +1655,92 @@ export async function bleSetupWifiSync(deviceId: string, ssid: string, password:
 export async function getReleaseReadiness(): Promise<ReleaseReadiness> {
   return invoke("get_release_readiness");
 }
+
+// --- Location ---
+export type LocationMemory = {
+  id: string;
+  memory_id: string | null;
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+  place_label: string | null;
+  place_category: string | null;
+  timestamp: number;
+};
+
+export type ReverseGeocodeResult = {
+  place_label: string;
+  place_category: string | null;
+  geohash: string;
+  attribution: string;
+};
+
+export type LocationConfig = {
+  enabled: boolean;
+  precise: boolean;
+  captureMode: "significant" | "continuous";
+};
+
+export async function reverseGeocodeLocation(
+  authToken: string,
+  lat: number,
+  lng: number,
+  accuracy?: number,
+): Promise<ReverseGeocodeResult> {
+  return invoke<ReverseGeocodeResult>("reverse_geocode_location", {
+    authToken,
+    lat,
+    lng,
+    accuracy: accuracy ?? null,
+  });
+}
+
+export async function storeLocationMemory(params: {
+  authToken: string;
+  memoryId?: string;
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  placeLabel?: string;
+  placeCategory?: string;
+  timestamp: number;
+}): Promise<string> {
+  return invoke<string>("store_location_memory", {
+    authToken: params.authToken,
+    memoryId: params.memoryId ?? null,
+    lat: params.lat,
+    lng: params.lng,
+    accuracy: params.accuracy ?? null,
+    placeLabel: params.placeLabel ?? null,
+    placeCategory: params.placeCategory ?? null,
+    timestamp: params.timestamp,
+  });
+}
+
+export async function listLocationMemories(
+  authToken: string,
+  since?: number,
+  limit?: number,
+): Promise<{ memories: LocationMemory[]; total: number }> {
+  return invoke<{ memories: LocationMemory[]; total: number }>("list_location_memories", {
+    authToken,
+    since: since ?? null,
+    limit: limit ?? null,
+  });
+}
+
+export async function deleteLocationMemory(authToken: string, id: string): Promise<void> {
+  await invoke("delete_location_memory", { authToken, id });
+}
+
+export async function getLocationConfig(): Promise<LocationConfig> {
+  return invoke<LocationConfig>("get_location_config");
+}
+
+export async function setLocationConfig(
+  enabled: boolean,
+  precise: boolean,
+  captureMode: "significant" | "continuous",
+): Promise<void> {
+  await invoke("set_location_config", { enabled, precise, captureMode });
+}

@@ -29,6 +29,7 @@ export type AppScreen =
   | "context"
   | "notes"
   | "research"
+  | "location"
   | "devices"
   | "settings";
 
@@ -38,6 +39,7 @@ export type SettingsSection =
   | "transcription"
   | "notifications"
   | "privacy"
+  | "location"
   | "memory"
   | "connect"
   | "providers"

@@ -18,6 +18,7 @@ export const sidebarItems: SidebarItem[] = [
   { id: "focus", label: "Focus", icon: "center_focus_strong", screen: "focus" },
   { id: "projects", label: "Projects", icon: "folder", screen: "projects" },
   { id: "research", label: "Research", icon: "hub", screen: "research" },
+  { id: "location", label: "Location", icon: "location_on", screen: "location" },
   { id: "insights", label: "Insights", icon: "lightbulb", screen: "insights" },
   { id: "memories", label: "Memories", icon: "psychology", screen: "memories" },
   { id: "rewind", label: "Rewind", icon: "history", screen: "rewind" },

@@ -27,6 +27,13 @@ export async function checkMimoTranslateRateLimit(
   return checkRateLimitWithMax(kv, "rl:mimo-translate", 60);
 }
 
+export async function checkGeocodeRateLimit(
+  kv: KVNamespace,
+  uid: string,
+): Promise<{ allowed: boolean; remaining: number }> {
+  return checkRateLimitWithMax(kv, `rl:geocode:${uid}`, 30);
+}
+
 async function checkRateLimitWithMax(
   kv: KVNamespace,
   key: string,

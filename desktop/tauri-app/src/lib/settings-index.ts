@@ -169,6 +169,12 @@ export const SETTINGS_INDEX: SettingSearchItem[] = [
     keywords: ["dictation", "capture context", "llm cleanup", "dictate", "voice typing", "speech"],
   },
   {
+    sectionId: "location",
+    sectionLabel: "Location",
+    settingLabel: "Location capture",
+    keywords: ["location", "gps", "location capture", "precise location", "geolocation", "maps", "place", "where", "privacy", "tracking"],
+  },
+  {
     sectionId: "overlay",
     sectionLabel: "Overlay",
     settingLabel: "Overlay style",

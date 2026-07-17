@@ -26,6 +26,7 @@ mod listening;
 mod local_inference;
 mod local_stt;
 mod local_stt_manager;
+mod location;
 mod meeting;
 mod meeting_detector;
 mod meeting_overlay;
@@ -3607,6 +3608,100 @@ async fn translate_text(
 }
 
 #[tauri::command]
+async fn get_location_config(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let settings_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("Settings directory unavailable: {e}"))?
+        .join("settings.json");
+    let raw = fs::read_to_string(settings_path).unwrap_or_default();
+    let settings: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    Ok(location::LocationConfig::from_settings(&settings).to_json())
+}
+
+#[tauri::command]
+async fn set_location_config(
+    app: tauri::AppHandle,
+    enabled: bool,
+    precise: bool,
+    capture_mode: String,
+) -> Result<(), String> {
+    let config_dir = app.path().app_config_dir().unwrap_or_default();
+    let settings_path = config_dir.join("settings.json");
+    let raw = fs::read_to_string(&settings_path).unwrap_or_default();
+    let mut json: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    json["locationConfig"] = serde_json::json!({
+        "enabled": enabled,
+        "precise": precise,
+        "captureMode": capture_mode,
+    });
+    fs::write(
+        &settings_path,
+        serde_json::to_string_pretty(&json).unwrap_or_default(),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn reverse_geocode_location(
+    auth_token: String,
+    lat: f64,
+    lng: f64,
+    accuracy: Option<f64>,
+) -> Result<serde_json::Value, String> {
+    let result = location::reverse_geocode(&auth_token, lat, lng, accuracy).await?;
+    serde_json::to_value(&result).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn store_location_memory_cmd(
+    auth_token: String,
+    memory_id: Option<String>,
+    lat: f64,
+    lng: f64,
+    accuracy: Option<f64>,
+    place_label: Option<String>,
+    place_category: Option<String>,
+    timestamp: i64,
+) -> Result<String, String> {
+    let now = chrono::Utc::now().timestamp();
+    let memory = location::LocationMemory {
+        id: format!("loc-{timestamp}-{}", location::encode_geohash(lat, lng, 9)),
+        memory_id,
+        lat,
+        lng,
+        accuracy,
+        place_label,
+        place_category,
+        timestamp,
+        created_at: now,
+    };
+    location::store_location_memory(&auth_token, &memory).await
+}
+
+#[tauri::command]
+async fn list_location_memories_cmd(
+    auth_token: String,
+    since: Option<i64>,
+    limit: Option<u32>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let since = since.unwrap_or(0);
+    let limit = limit.unwrap_or(100);
+    let memories = location::list_location_memories(&auth_token, since, limit).await?;
+    memories
+        .into_iter()
+        .map(|m| serde_json::to_value(&m).map_err(|e| e.to_string()))
+        .collect()
+}
+
+#[tauri::command]
+async fn delete_location_memory_cmd(auth_token: String, id: String) -> Result<(), String> {
+    location::delete_location_memory(&auth_token, &id).await
+}
+
+#[tauri::command]
 async fn set_app_enabled(app_id: String, enabled: bool, auth_token: String) -> Result<(), String> {
     let auth_token = auth_token.trim();
     if auth_token.is_empty() {
@@ -4640,6 +4735,12 @@ pub fn run() {
             check_backend_health,
             omi_api_get,
             translate_text,
+            get_location_config,
+            set_location_config,
+            reverse_geocode_location,
+            store_location_memory_cmd,
+            list_location_memories_cmd,
+            delete_location_memory_cmd,
             set_app_enabled,
             create_customer_portal_session,
             get_crisp_unread,

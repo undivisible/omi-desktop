@@ -17,6 +17,8 @@ import desktopUpdates from "./routes/desktop-updates";
 import crisp from "./routes/crisp";
 import memories from "./routes/memories";
 import mimo from "./routes/mimo";
+import geocode from "./routes/geocode";
+import locations from "./routes/locations";
 
 type AppEnv = { Bindings: Bindings; Variables: { auth: AuthContext } };
 
@@ -72,7 +74,10 @@ authed.route("/v3/upload-audio", speechProfile);
 authed.route("/v1/payments", payments);
 authed.route("/v1/crisp", crisp);
 authed.route("/v1/memories", memories);
+authed.route("/v1/memories/location", locations);
+authed.route("/v1/memories/locations", locations);
 authed.route("/v1/mimo", mimo);
+authed.route("/v1/geocode", geocode);
 
 app.route("/", authed);
 

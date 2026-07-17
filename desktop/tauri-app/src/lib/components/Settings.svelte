@@ -10,6 +10,7 @@
   import SettingsConnect from "./settings/SettingsConnect.svelte";
   import SettingsRewind from "./settings/SettingsRewind.svelte";
   import SettingsTranscription from "./settings/SettingsTranscription.svelte";
+  import SettingsLocation from "./settings/SettingsLocation.svelte";
   import SettingsOverlay from "./settings/SettingsOverlay.svelte";
   import SettingsNotifications from "./settings/SettingsNotifications.svelte";
   import SettingsPrivacy from "./settings/SettingsPrivacy.svelte";
@@ -31,6 +32,7 @@
     ["providers", "Providers", "key"],
     ["aiChat", "AI Chat", "smart_toy"],
     ["transcription", "Transcription", "mic"],
+    ["location", "Location", "location_on"],
     ["memory", "Memory", "psychology"],
     ["connect", "Connect data", "hub"],
     ["apps", "Apps", "extension"],
@@ -83,6 +85,7 @@
               {:else if id === "devices"}<OnboardingStepDevice />
               {:else if id === "rewind"}<SettingsRewind />
               {:else if id === "transcription"}<SettingsTranscription />
+              {:else if id === "location"}<SettingsLocation />
               {:else if id === "overlay"}<SettingsOverlay />
               {:else if id === "notifications"}<SettingsNotifications />
               {:else if id === "privacy"}<SettingsPrivacy />
@@ -120,6 +123,7 @@
           {:else if app.settingsSection === "devices"}<OnboardingStepDevice />
           {:else if app.settingsSection === "rewind"}<SettingsRewind />
           {:else if app.settingsSection === "transcription"}<SettingsTranscription />
+          {:else if app.settingsSection === "location"}<SettingsLocation />
           {:else if app.settingsSection === "overlay"}<SettingsOverlay />
           {:else if app.settingsSection === "notifications"}<SettingsNotifications />
           {:else if app.settingsSection === "privacy"}<SettingsPrivacy />

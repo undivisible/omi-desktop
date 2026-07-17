@@ -13,9 +13,9 @@ test("mobile nav surfaces More as the last tab", () => {
   expect(mobileNav.at(-1)?.id).toBe("more");
 });
 
-test("mobile more menu includes Conversations, Insights, Tasks, Focus, Devices, and Settings", () => {
+test("mobile more menu includes Conversations, Insights, Tasks, Focus, Location, Devices, and Settings", () => {
   expect(mobileMoreItems.map((item) => item.label).join(",")).toBe(
-    "Conversations,Insights,Tasks,Focus,Devices,Settings",
+    "Conversations,Insights,Tasks,Focus,Location,Devices,Settings",
   );
 });
 
@@ -25,13 +25,13 @@ test("mobile more menu Settings entry has a section", () => {
   expect(settings?.section).toBe("general");
 });
 
-test("desktop nav exposes all nine tabs", () => {
-  expect(desktopNav.length).toBe(9);
+test("desktop nav exposes all ten tabs", () => {
+  expect(desktopNav.length).toBe(10);
 });
 
-test("desktop nav lists Home, Conversations, Memories, Research, Tasks, Rewind, Focus, Insights, and Notes", () => {
+test("desktop nav lists Home, Conversations, Memories, Research, Location, Tasks, Rewind, Focus, Insights, and Notes", () => {
   expect(desktopNav.map((item) => item.label).join(",")).toBe(
-    "Home,Conversations,Memories,Research,Tasks,Rewind,Focus,Insights,Notes",
+    "Home,Conversations,Memories,Research,Location,Tasks,Rewind,Focus,Insights,Notes",
   );
 });
 
@@ -46,7 +46,7 @@ test("navItemsForMobile returns the mobile set when mobile is true", () => {
 
 test("navItemsForMobile returns the desktop set when mobile is false", () => {
   expect(navItemsForMobile(false)).toBe(desktopNav);
-  expect(navItemsForMobile(false).length).toBe(9);
+  expect(navItemsForMobile(false).length).toBe(10);
 });
 
 test("every nav item carries an icon and a non-empty label", () => {

@@ -196,6 +196,37 @@ export type TranslateResponse = {
   model: string;
 };
 
+// --- Location-aware memory ---
+
+export type ReverseGeocodeResponse = {
+  place_label: string;
+  place_category: string | null;
+  geohash: string;
+  source: "maptiler" | "cache";
+  attribution: string;
+};
+
+export type LocationMemory = {
+  id: string;
+  memory_id: string | null;
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+  place_label: string | null;
+  place_category: string | null;
+  timestamp: number;
+};
+
+export type LocationMemoryListResponse = {
+  memories: LocationMemory[];
+  total: number;
+};
+
+export type StoreLocationMemoryResponse = {
+  id: string;
+  status: "ok";
+};
+
 // --- Auth ---
 
 export type AuthContext = {
@@ -216,4 +247,5 @@ export type Bindings = {
   STRIPE_PRO_PRICE_ID?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   MIMO_API_KEY?: string;
+  MAPTILER_API_KEY?: string;
 };
