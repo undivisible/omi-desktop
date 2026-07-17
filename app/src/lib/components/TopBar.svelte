@@ -96,11 +96,11 @@
 
 <div class="flex items-center justify-between h-14 px-3 bg-[#111111]" data-tauri-drag-region="deep">
   {#if !app.mobile}
-    <div class="flex-none flex items-center p-1 rounded-[20px] bg-[#191919] transition-all duration-200">
-      <div class="flex items-center gap-2 h-9 px-2 transition-all duration-200">
-        <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-all duration-200 group bg-[#ff5f57] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Close" onclick={() => void close()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">×</span></button>
-        <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-all duration-200 group bg-[#febc2e] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Minimize" onclick={() => void minimize()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">−</span></button>
-        <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-all duration-200 group bg-[#28c840] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Zoom" onclick={() => void toggleMax()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">+</span></button>
+    <div class="flex-none flex items-center p-1 rounded-[20px] bg-[#191919] transition-all duration-200" data-tauri-drag-region="deep">
+      <div class="flex items-center gap-2 h-9 px-2 transition-all duration-200" data-tauri-drag-region="false">
+        <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-all duration-200 group bg-[#ff5f57] hover:brightness-105" aria-label="Close" onclick={() => void close()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">×</span></button>
+        <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-all duration-200 group bg-[#febc2e] hover:brightness-105" aria-label="Minimize" onclick={() => void minimize()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">−</span></button>
+        <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-all duration-200 group bg-[#28c840] hover:brightness-105" aria-label="Zoom" onclick={() => void toggleMax()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">+</span></button>
       </div>
     </div>
   {/if}
@@ -115,7 +115,7 @@
               role="tab"
               aria-selected={true}
               class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 gap-1 text-white transition-all duration-200"
-              style="-webkit-app-region: no-drag"
+             
               onclick={() => go("chat")}
             >
               <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
@@ -138,7 +138,7 @@
                         role="tab"
                         aria-selected={app.timelineView === st.id}
                         class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.timelineView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
-                        style="-webkit-app-region: no-drag"
+                       
                         onclick={() => setTimelineView(st.id)}
                       >
                         {st.label}
@@ -155,7 +155,7 @@
                         role="tab"
                         aria-selected={app.workspaceView === st.id}
                         class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.workspaceView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
-                        style="-webkit-app-region: no-drag"
+                       
                         onclick={() => setWorkspaceView(st.id)}
                       >
                         {st.label}
@@ -172,7 +172,7 @@
             role="tab"
             aria-selected={false}
             class="h-9 px-3 rounded-full text-[13px] font-medium text-text-muted hover:text-text hover:bg-bg-element transition-all duration-200"
-            style="-webkit-app-region: no-drag"
+           
             onclick={() => go(tab.id)}
           >
             {tab.label}
@@ -187,7 +187,7 @@
       <button
         type="button"
         class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text flex items-center justify-center"
-        style="-webkit-app-region: no-drag"
+       
         title="New chat"
         aria-label="New chat"
         onclick={() => resetChat()}
@@ -201,7 +201,7 @@
       class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.settings.notchMode}
       class:text-text={app.settings.notchMode}
-      style="-webkit-app-region: no-drag"
+     
       title="Notch"
       aria-label="Toggle notch"
       onclick={() => void toggleNotch()}
@@ -213,7 +213,7 @@
       class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.settingsSection === "devices"}
       class:text-text={app.settingsSection === "devices"}
-      style="-webkit-app-region: no-drag"
+     
       title="Devices"
       aria-label="Devices"
       onclick={() => openSettings("devices")}
@@ -225,7 +225,7 @@
       class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.screen === "settings" && app.settingsSection !== "devices"}
       class:text-text={app.screen === "settings" && app.settingsSection !== "devices"}
-      style="-webkit-app-region: no-drag"
+     
       title="Settings"
       aria-label="Settings"
       onclick={() => openSettings("profile")}

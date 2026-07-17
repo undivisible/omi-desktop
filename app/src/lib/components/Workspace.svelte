@@ -411,7 +411,7 @@
   <main class="flex-1 min-h-0 flex flex-col min-w-0">
     <div class="relative flex-1 min-h-0">
       {#key app.screen}
-        <div class="absolute inset-0 flex flex-col min-h-0 overflow-auto pb-24" in:fade={{ duration: 160 }}>
+        <div class="absolute inset-0 flex flex-col min-h-0 overflow-auto" in:fade={{ duration: 160 }}>
           {#if app.screen === "settings"}
             <Settings />
           {:else if app.screen === "chat"}
@@ -593,12 +593,12 @@
           {/if}
         </div>
       {/key}
+
+      <div class="absolute bottom-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-[600px] px-4 pointer-events-none">
+        <div class="pointer-events-auto">
+          <Omnibar />
+        </div>
+      </div>
     </div>
   </main>
-
-  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-[600px] px-4 pointer-events-none">
-    <div class="pointer-events-auto">
-      <Omnibar />
-    </div>
-  </div>
 </div>
