@@ -942,9 +942,9 @@
     border: 0;
     background: transparent;
     color: var(--text-soft);
-    border-radius: 6px;
-    padding: 8px 10px;
-    margin: 0 8px;
+    border-radius: 0;
+    padding: 10px 10px;
+    margin: 0;
     font: inherit;
     font-size: 13px;
     font-weight: 500;
@@ -963,7 +963,7 @@
     color: var(--text);
   }
   .nav-item.home {
-    margin: 2px 8px 4px;
+    margin: 2px 0 4px;
   }
   .nav-item.icon-only {
     justify-content: center;
@@ -1044,12 +1044,12 @@
     .projects-layout { grid-template-columns: 1fr; gap: 28px; }
   }
   .search {
-    margin: 0 8px;
+    margin: 0;
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 7px 10px;
-    border-radius: 6px;
+    border-radius: 0;
     background: transparent;
     border: 0;
     border-bottom: 1px solid var(--border-subtle);
@@ -1075,22 +1075,22 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 4px 0;
+    padding: 0;
     display: flex;
     flex-direction: column;
     gap: 0;
   }
   .thread-row {
     position: relative;
-    margin: 0 8px;
-    border-radius: 6px;
+    margin: 0;
+    border-radius: 0;
   }
   .thread {
     width: 100%;
     text-align: left;
     border: 0;
-    border-radius: 6px;
-    padding: 8px 10px;
+    border-radius: 0;
+    padding: 10px;
     background: transparent;
     color: inherit;
     cursor: pointer;
