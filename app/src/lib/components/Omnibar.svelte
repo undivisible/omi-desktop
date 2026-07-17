@@ -32,7 +32,7 @@
     action: () => void;
   };
 
-  const contexts: Record<ContextKey, { label: string; placeholder: string; accent: string; plus: string; send: string; showModel: boolean }> = {
+  const contexts: Record<ContextKey, { label: string; placeholder: string; accent: string; plus: string; send: string; showModel: boolean; hints?: string[] }> = {
     chat: { label: "Chat", placeholder: "Message Omi…", accent: "#3b82f6", plus: "Attach files", send: "Send", showModel: true },
     settings: { label: "Settings", placeholder: "Search settings…", accent: "#a1a1aa", plus: "Search settings", send: "Search", showModel: false },
     conversations: { label: "Conversations", placeholder: "Search conversations…", accent: "#06b6d4", plus: "New chat", send: "Search", showModel: false },
@@ -57,9 +57,6 @@
   let modelQuery = $state("");
   let highlightedModel = $state<{ provider: string; model: string } | null>(null);
   let modelsLoading = $state(false);
-  let placeholder = $state(contexts.chat.placeholder);
-  let placeholderIndex = $state(0);
-  let placeholderTimer: ReturnType<typeof setInterval> | null = null;
 
   const contextKey = $derived<ContextKey>(
     app.screen === "chat" ? "chat" :
@@ -75,8 +72,20 @@
   const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
   const chatProviders = $derived(connectedProviders(app.settings, app.providerKeys));
 
-  const staticPlaceholder = $derived(contextKey === "chat" ? "Message Omi…" : context.placeholder);
-  const hints = $derived(contextKey === "chat" ? app.conversationSearchHints : (app.globalSearchHints[contextKey] || []));
+  const staticPlaceholder = $derived(context.placeholder);
+  const fallbackHint = $derived(contextKey === "chat" || contextKey === "conversations" ? "Search conversations…" : context.placeholder);
+  const hints = $derived(
+    contextKey === "chat" || contextKey === "conversations"
+      ? app.conversationSearchHints
+      : (context.hints || app.globalSearchHints[contextKey] || [])
+  );
+  const hintList = $derived(
+    hints.length >= 3
+      ? hints.slice(0, 3)
+      : hints.length > 0
+        ? Array.from({ length: 3 }, (_, i) => hints[i % hints.length])
+        : [fallbackHint, fallbackHint, fallbackHint]
+  );
 
   const commands: SearchItem[] = [
     { id: "cmd-new-chat", title: "New chat", icon: "chat", category: "Command", action: () => { clearAll(); app.screen = "chat"; app.activeThreadId = ""; app.chatMode = "chat"; } },
@@ -100,20 +109,6 @@
     app.globalSearchQuery = "";
     clearResults();
   }
-
-  $effect(() => {
-    const list = hints;
-    placeholderIndex = 0;
-    placeholder = list[0] || staticPlaceholder;
-    if (placeholderTimer) clearInterval(placeholderTimer);
-    if (list.length > 1) {
-      placeholderTimer = setInterval(() => {
-        placeholderIndex = (placeholderIndex + 1) % list.length;
-        placeholder = list[placeholderIndex];
-      }, 3000);
-    }
-    return () => { if (placeholderTimer) clearInterval(placeholderTimer); };
-  });
 
   $effect(() => {
     if (contextKey === "chat") {
@@ -703,10 +698,20 @@
       onkeydown={onKeydown}
       onfocus={onFocus}
       onblur={onBlur}
-      placeholder={placeholder}
+      placeholder={staticPlaceholder}
       aria-label="{context.label} — type to search or chat"
       class="flex-1 min-w-0 bg-transparent border-0 text-text text-sm outline-none placeholder:text-text-muted"
     />
+
+    {#if !query && !app.omnibarFocused}
+      <div class="omnibar-hint-track pointer-events-none text-sm text-text-muted" aria-hidden="true">
+        <div class="omnibar-hints">
+          {#each hintList as hint, index (index)}
+            <span>{hint}</span>
+          {/each}
+        </div>
+      </div>
+    {/if}
 
     {#if context.showModel}
       <button
@@ -736,3 +741,37 @@
     </button>
   </div>
 </div>
+
+<style>
+  .omnibar-hint-track {
+    position: absolute;
+    top: 50%;
+    left: 3rem;
+    right: 6rem;
+    height: 1.25em;
+    overflow: hidden;
+    transform: translateY(-50%);
+  }
+  .omnibar-hints {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    animation: omnibar-hint-scroll 9s linear infinite;
+  }
+  .omnibar-hints span {
+    display: block;
+    height: 1.25em;
+    line-height: 1.25em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @keyframes omnibar-hint-scroll {
+    0%, 30% { transform: translateY(0); }
+    33.33%, 63.33% { transform: translateY(-1.25em); }
+    66.66%, 96.66% { transform: translateY(-2.5em); }
+    100% { transform: translateY(0); }
+  }
+</style>

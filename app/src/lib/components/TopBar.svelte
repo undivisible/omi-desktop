@@ -85,7 +85,7 @@
 
 <div class="flex items-center gap-3 h-14 px-3 bg-[#111111]" data-tauri-drag-region style="-webkit-app-region: drag">
   {#if !app.mobile}
-    <div class="hidden sm:flex items-center gap-2 h-10 px-3 rounded-[20px] bg-[#191919]" style="-webkit-app-region: no-drag">
+    <div class="hidden sm:flex items-center gap-2 h-10 px-3 rounded-[20px] bg-[#191919] transition-all duration-200 ease-out" style="-webkit-app-region: no-drag">
       <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] bg-[#ff5f57] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Close" onclick={() => void close()}><span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none" aria-hidden="true">×</span></button>
       <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] bg-[#febc2e] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Minimize" onclick={() => void minimize()}><span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none" aria-hidden="true">−</span></button>
       <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] bg-[#28c840] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Zoom" onclick={() => void toggleMax()}><span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none" aria-hidden="true">+</span></button>
@@ -93,13 +93,13 @@
   {/if}
 
   <div class="flex-1 flex justify-center min-w-0">
-    <div class="flex items-center p-1 rounded-[20px] bg-[#191919] overflow-x-auto scrollbar-none" role="tablist" style="-webkit-app-region: no-drag">
+    <div class="flex items-center p-1 rounded-[20px] bg-[#191919] overflow-x-auto scrollbar-none transition-all duration-200 ease-out" role="tablist" style="-webkit-app-region: no-drag">
       {#each mainTabs as tab (tab.id)}
         {#if app.screen === tab.id}
           <div role="tab" aria-selected={true} class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 text-white transition-all duration-200 ease-out" style="-webkit-app-region: no-drag">
             <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
             {#if tab.id === "timeline"}
-              <div class="flex items-center h-7 rounded-full bg-[#252525] p-1 gap-1">
+              <div class="flex items-center h-7 rounded-full bg-[#252525] p-1 gap-1 transition-all duration-200 ease-out">
                 {#each timelineSubTabs as st (st.id)}
                   <button
                     type="button"
@@ -114,7 +114,7 @@
                 {/each}
               </div>
             {:else if tab.id === "workspace"}
-              <div class="flex items-center h-7 rounded-full bg-[#252525] p-1 gap-1">
+              <div class="flex items-center h-7 rounded-full bg-[#252525] p-1 gap-1 transition-all duration-200 ease-out">
                 {#each workspaceSubTabs as st (st.id)}
                   <button
                     type="button"
@@ -146,10 +146,10 @@
     </div>
   </div>
 
-  <div class="flex items-center h-10 p-1 rounded-[20px] bg-[#191919] gap-1" style="-webkit-app-region: no-drag">
+  <div class="flex items-center h-10 p-1 rounded-[20px] bg-[#191919] gap-1 transition-all duration-200 ease-out" style="-webkit-app-region: no-drag">
     <button
       type="button"
-      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text flex items-center justify-center"
+      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 ease-out hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.settings.notchMode}
       class:text-text={app.settings.notchMode}
       style="-webkit-app-region: no-drag"
@@ -161,9 +161,21 @@
     </button>
     <button
       type="button"
-      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text flex items-center justify-center"
-      class:bg-bg-active={app.screen === "settings"}
-      class:text-text={app.screen === "settings"}
+      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 ease-out hover:bg-bg-element hover:text-text flex items-center justify-center"
+      class:bg-bg-active={app.settingsSection === "devices"}
+      class:text-text={app.settingsSection === "devices"}
+      style="-webkit-app-region: no-drag"
+      title="Devices"
+      aria-label="Devices"
+      onclick={() => openSettings("devices")}
+    >
+      <MaterialIcon name="devices" size={18} />
+    </button>
+    <button
+      type="button"
+      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 ease-out hover:bg-bg-element hover:text-text flex items-center justify-center"
+      class:bg-bg-active={app.screen === "settings" && app.settingsSection !== "devices"}
+      class:text-text={app.screen === "settings" && app.settingsSection !== "devices"}
       style="-webkit-app-region: no-drag"
       title="Settings"
       aria-label="Settings"

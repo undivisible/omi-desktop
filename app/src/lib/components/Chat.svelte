@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app, setThreadMessages, showToast, type OmnibarAttachment } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, langgraphChat, loadChatDraft, saveChatDraft, saveSettings, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
+  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, langgraphChat, linkProjectChat, loadChatDraft, saveChatDraft, saveSettings, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
   import { connectedProviders } from "$lib/provider-models";
   import { chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
   import { chatCommandHelp, parseChatCommand, resolveModelSelection } from "$lib/chat-commands";
@@ -26,10 +26,24 @@
   let draftReady = $state(false);
   let liveTranscript = $state("");
   let modelsLoading = $state(false);
-  let menuExpanded = $state(false);
+  let companionFormOpen = $state(false);
+  let newCompanionName = $state("");
+  let newCompanionPersonality = $state("");
   const streamingThreads = new Set<string>();
 
   onMount(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem("omi_companions") || "[]");
+      if (Array.isArray(stored)) app.companionThreads = stored;
+      for (const companion of app.companionThreads) {
+        const t = app.threads.find((thread) => thread.id === companion.id);
+        if (t) {
+          t.isCompanion = true;
+          if (companion.personality) t.personality = companion.personality;
+        }
+      }
+    } catch {}
+
     let unlistenTranscript: (() => void) | undefined;
     let unlistenError: (() => void) | undefined;
     let unlistenChatStream: (() => void) | undefined;
@@ -71,37 +85,59 @@
   const streamingText = $derived(app.busy && app.chat.at(-1)?.sender === "assistant" ? app.chat.at(-1)?.text || "" : "");
   const streamingLine = $derived(streamingText.trim().split(/\n+/).filter(Boolean).at(-1) || "Thinking through your context…");
 
-  const allThreads = $derived(
+  const normalThreads = $derived(
     [...app.threads]
-      .filter((thread) => thread.id !== app.companionThreadId)
+      .filter((thread) => !thread.isCompanion && thread.id !== app.companionThreadId && !app.companionThreads.some((c) => c.id === thread.id))
       .sort((a, b) => b.updatedAt - a.updatedAt),
   );
-  const recentThreads = $derived(allThreads.slice(0, 4));
-  const visibleThreads = $derived(menuExpanded ? allThreads : recentThreads);
 
   const currents = $derived(
     app.homeCards.filter((card) => ["task", "appointment", "current", "memory"].includes(card.kind)),
   );
 
-  function threadInitial(title: string) {
-    return title.slice(0, 2).toUpperCase();
-  }
-
   function openThread(id: string) {
-    app.chatMode = id === app.companionThreadId ? "companion" : "chat";
-    app.activeThreadId = id;
     const t = app.threads.find((x) => x.id === id);
-    app.chat = t?.messages ?? [];
+    if (!t) return;
+    app.activeThreadId = id;
+    app.chat = t.messages;
+    app.activeProjectId = t.projectId || "";
+    if (t.projectId) {
+      app.chatMode = "project";
+    } else if (t.isCompanion) {
+      app.chatMode = "companion";
+    } else {
+      app.chatMode = "chat";
+    }
   }
 
-  async function openCompanion() {
+  async function openCompanion(companionId?: string) {
+    if (companionId) {
+      const t = app.threads.find((x) => x.id === companionId);
+      if (t) {
+        openThread(t.id);
+        return;
+      }
+      const meta = app.companionThreads.find((c) => c.id === companionId);
+      if (meta) {
+        const id = meta.id;
+        const thread = { id, title: meta.title, preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true, personality: meta.personality };
+        try {
+          await createChatThread(id, thread.title);
+          app.threads = [thread, ...app.threads];
+          openThread(id);
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : "Could not open companion");
+        }
+        return;
+      }
+    }
     const existing = app.threads.find((t) => t.id === app.companionThreadId);
     if (existing) {
       openThread(existing.id);
       return;
     }
     const id = `t-${Date.now()}`;
-    const thread = { id, title: "Companion", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null };
+    const thread = { id, title: "Companion", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true };
     try {
       await createChatThread(id, thread.title);
       app.threads = [thread, ...app.threads];
@@ -126,6 +162,81 @@
     } finally {
       if (provider === activeProvider) modelsLoading = false;
     }
+  }
+
+  async function selectChatMode(mode: "chat" | "project" | "companion") {
+    app.chatMode = mode;
+    if (mode === "chat" && !app.activeThreadId) {
+      await newChat();
+    }
+  }
+
+  async function openProject(projectId: string) {
+    const project = app.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    app.activeProjectId = projectId;
+    const existing = [...app.threads]
+      .filter((t) => t.projectId === projectId)
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (existing) {
+      openThread(existing.id);
+      return;
+    }
+    const id = `t-${Date.now()}`;
+    const thread = { id, title: project.name, preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: project.id };
+    try {
+      await createChatThread(id, thread.title);
+      await linkProjectChat(project.id, id);
+      app.threads = [thread, ...app.threads];
+      openThread(id);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not open project chat");
+    }
+  }
+
+  async function newChat() {
+    const id = `t-${Date.now()}`;
+    const thread = { id, title: "New chat", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null };
+    try {
+      await createChatThread(id, thread.title);
+      app.threads = [thread, ...app.threads];
+      app.activeThreadId = id;
+      app.chat = [];
+      app.chatMode = "chat";
+      app.activeProjectId = "";
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not create chat");
+    }
+  }
+
+  function openCreateProject() {
+    app.workspaceView = "projects";
+    app.screen = "workspace";
+  }
+
+  async function createCompanion() {
+    const name = newCompanionName.trim();
+    const personality = newCompanionPersonality.trim();
+    if (!name) return;
+    const id = `t-${Date.now()}`;
+    const thread = { id, title: name, preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true, personality };
+    try {
+      await createChatThread(id, thread.title);
+      app.threads = [thread, ...app.threads];
+      app.companionThreads = [...app.companionThreads, { id, title: name, personality }];
+      newCompanionName = "";
+      newCompanionPersonality = "";
+      companionFormOpen = false;
+      openThread(id);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not create companion");
+    }
+  }
+
+  function cancelCompanionForm() {
+    newCompanionName = "";
+    newCompanionPersonality = "";
+    companionFormOpen = false;
   }
 
   function buildAttachmentPrompt(content: string, files: OmnibarAttachment[]) {
@@ -179,8 +290,15 @@
     const promptText = buildAttachmentPrompt(content, pendingAttachments);
     const userMessage = { sender: "user", text: displayText, timestamp: "" };
     if (!app.activeThreadId) {
-      const thread = { id: threadId, title: "New chat", preview: displayText.slice(0, 80), updatedAt: Date.now(), messages: [] };
+      let thread = { id: threadId, title: "New chat", preview: displayText.slice(0, 80), updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null as string | null | undefined, isCompanion: false };
+      if (app.chatMode === "project" && app.activeProjectId) {
+        const project = app.projects.find((p) => p.id === app.activeProjectId);
+        thread = { ...thread, title: project?.name || "Project chat", projectId: app.activeProjectId };
+      } else if (app.chatMode === "companion") {
+        thread = { ...thread, title: "Companion", projectId: null, isCompanion: true };
+      }
       await createChatThread(thread.id, thread.title);
+      if (thread.projectId) await linkProjectChat(thread.projectId, thread.id);
       app.threads = [thread, ...app.threads];
       app.activeThreadId = thread.id;
     }
@@ -235,7 +353,7 @@
         engine: app.settings.engine ?? "direct",
         computerUse: app.settings.computerUseEnabled ?? false,
         systemPrompt,
-        projectId: app.chatMode === "chat" ? app.activeProjectId || undefined : undefined,
+        projectId: app.chatMode === "project" ? app.activeProjectId || undefined : undefined,
       });
       if (!streamingThreads.delete(threadId)) {
         const currentMessages = app.threads.find((thread) => thread.id === threadId)?.messages || threadMessages;
@@ -363,10 +481,14 @@
     app.omnibarDraft = pending;
     void send();
   });
+
+  $effect(() => {
+    localStorage.setItem("omi_companions", JSON.stringify(app.companionThreads));
+  });
 </script>
 
 <div class="chat-layout" class:mobile={app.mobile}>
-  <aside class="thread-rail" class:expanded={menuExpanded}>
+  <aside class="thread-rail">
     <button
       type="button"
       class="rail-btn companion"
@@ -379,7 +501,7 @@
     </button>
 
     <div class="rail-list">
-      {#each visibleThreads as thread (thread.id)}
+      {#each normalThreads as thread (thread.id)}
         <button
           type="button"
           class="rail-btn thread"
@@ -387,23 +509,78 @@
           title={thread.title}
           onclick={() => openThread(thread.id)}
         >
-          {#if menuExpanded}
-            <span class="truncate">{thread.title}</span>
-          {:else}
-            <span class="text-[10px] font-semibold">{threadInitial(thread.title)}</span>
-          {/if}
+          <span class="truncate">{thread.title}</span>
         </button>
       {/each}
     </div>
+  </aside>
 
-    <button
-      type="button"
-      class="rail-btn more"
-      aria-label={menuExpanded ? "Show fewer chats" : "Show more chats"}
-      onclick={() => (menuExpanded = !menuExpanded)}
-    >
-      <span class="truncate">{menuExpanded ? "show less" : "show more"}</span>
-    </button>
+  <aside class="mode-rail">
+    <div class="mode-tabs">
+      <button
+        type="button"
+        class="rail-btn"
+        class:active={app.chatMode === "chat"}
+        onclick={() => void selectChatMode("chat")}
+      >chat</button>
+      <button
+        type="button"
+        class="rail-btn"
+        class:active={app.chatMode === "project"}
+        onclick={() => void selectChatMode("project")}
+      >project</button>
+      <button
+        type="button"
+        class="rail-btn"
+        class:active={app.chatMode === "companion"}
+        onclick={() => void selectChatMode("companion")}
+      >companion</button>
+    </div>
+
+    {#if app.chatMode === "project"}
+      <div class="rail-section">
+        <div class="rail-scroll">
+          {#each app.projects as project (project.id)}
+            <button
+              type="button"
+              class="rail-btn"
+              class:active={app.activeProjectId === project.id}
+              onclick={() => void openProject(project.id)}
+            >
+              <span class="truncate">{project.name}</span>
+            </button>
+          {/each}
+        </div>
+        <button type="button" class="rail-btn action" onclick={openCreateProject}>Create project</button>
+      </div>
+    {:else if app.chatMode === "companion"}
+      <div class="rail-section">
+        <div class="rail-scroll">
+          {#each app.companionThreads as companion (companion.id)}
+            <button
+              type="button"
+              class="rail-btn"
+              class:active={app.activeThreadId === companion.id}
+              onclick={() => void openCompanion(companion.id)}
+            >
+              <span class="truncate">{companion.title}</span>
+            </button>
+          {/each}
+        </div>
+        {#if companionFormOpen}
+          <div class="companion-form">
+            <input type="text" placeholder="Name" bind:value={newCompanionName} />
+            <textarea placeholder="Personality" bind:value={newCompanionPersonality}></textarea>
+            <div class="form-actions">
+              <button type="button" class="rail-btn" onclick={() => void createCompanion()}>Create</button>
+              <button type="button" class="rail-btn" onclick={cancelCompanionForm}>Cancel</button>
+            </div>
+          </div>
+        {:else}
+          <button type="button" class="rail-btn action" onclick={() => (companionFormOpen = true)}>New companion</button>
+        {/if}
+      </div>
+    {/if}
   </aside>
 
   <div class="chat">
@@ -480,30 +657,22 @@
   }
   .thread-rail {
     position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
+    left: 12px;
+    top: 72px;
     z-index: 20;
     display: flex;
     flex-direction: column;
-    align-items: stretch;
     gap: 6px;
-    padding: 10px 6px;
-    background: #111111;
-    border-right: 1px solid #252525;
-    border-radius: 0 16px 16px 0;
-    box-shadow: 2px 0 12px rgba(0, 0, 0, 0.25);
-    width: 56px;
-    transition: width 180ms ease;
-  }
-  .thread-rail.expanded {
-    width: 180px;
-    border-radius: 0 20px 20px 0;
+    padding: 8px;
+    background: #191919;
+    border: 1px solid #252525;
+    border-radius: 16px;
+    box-shadow: 2px 4px 12px rgba(0, 0, 0, 0.35);
+    width: 150px;
+    max-height: 260px;
+    overflow-y: auto;
   }
   .rail-list {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -546,12 +715,83 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .mode-rail {
+    position: absolute;
+    right: 12px;
+    top: 72px;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+    background: #191919;
+    border: 1px solid #252525;
+    border-radius: 16px;
+    box-shadow: -2px 4px 12px rgba(0, 0, 0, 0.35);
+    width: 150px;
+  }
+  .mode-tabs {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .rail-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid #252525;
+  }
+  .rail-scroll {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+  .rail-btn.action {
+    background: #252525;
+    color: #ffffff;
+  }
+  .rail-btn.action:hover {
+    background: #333333;
+  }
+  .companion-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 6px;
+  }
+  .companion-form input,
+  .companion-form textarea {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid #252525;
+    border-radius: 8px;
+    background: #111111;
+    color: #ffffff;
+    font-size: 12px;
+    resize: none;
+    outline: none;
+  }
+  .companion-form textarea {
+    min-height: 60px;
+  }
+  .companion-form input::placeholder,
+  .companion-form textarea::placeholder {
+    color: rgba(255, 255, 255, 0.35);
+  }
+  .form-actions {
+    display: flex;
+    gap: 6px;
+  }
   .chat {
     display: flex;
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    margin-left: 56px;
   }
   .messages {
     flex: 1;
@@ -728,14 +968,15 @@
     text-decoration: underline;
   }
   .chat-layout.mobile .thread-rail {
-    width: 48px;
-    padding: 8px 4px;
+    left: 8px;
+    width: 120px;
+    max-height: 220px;
+    padding: 6px;
   }
-  .chat-layout.mobile .thread-rail.expanded {
-    width: 152px;
-  }
-  .chat-layout.mobile .chat {
-    margin-left: 48px;
+  .chat-layout.mobile .mode-rail {
+    right: 8px;
+    width: 120px;
+    padding: 6px;
   }
   .chat-layout.mobile .rail-btn {
     font-size: 10px;

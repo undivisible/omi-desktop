@@ -20,6 +20,8 @@ export type ChatThread = {
   embeds?: string[];
   pinned?: boolean;
   projectId?: string | null;
+  isCompanion?: boolean;
+  personality?: string;
 };
 
 /** Main content areas — three product spaces plus settings. */
@@ -36,7 +38,7 @@ export type TimelineView = "conversations" | "rewind" | "memories" | "location";
 export type WorkspaceView = "projects" | "notes" | "tasks" | "calendar";
 
 /** Chat modes within the Chat space. */
-export type ChatMode = "chat" | "research" | "companion";
+export type ChatMode = "chat" | "research" | "companion" | "project";
 
 export type SettingsSection =
   | "general"
@@ -71,6 +73,7 @@ export const app = $state({
   chatMode: "chat" as ChatMode,
   companionThreadId: "" as string,
   activeProjectId: "" as string,
+  companionThreads: [] as { id: string; title: string; personality: string }[],
   projects: [] as Project[],
   openNotePath: "" as string,
   openConversationId: "" as string,
