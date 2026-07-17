@@ -51,6 +51,10 @@
   let newCompanionPersonality = $state("");
   let projectFormOpen = $state(false);
   let newProjectName = $state("");
+  let editingId = $state<string | null>(null);
+  let editingType = $state<"thread" | "project" | "companion" | null>(null);
+  let editTitle = $state("");
+  let renameInput = $state<HTMLInputElement | undefined>();
   let contextMenu = $state<{ x: number; y: number; type: "thread" | "project" | "companion"; target: string } | null>(null);
   let predictTimer: ReturnType<typeof setTimeout> | undefined;
   let leftHover = $state(false);
@@ -323,17 +327,82 @@
     contextMenu = null;
   }
 
-  function renameThread(id: string) {
-    const thread = app.threads.find((t) => t.id === id);
-    if (!thread) return;
-    const title = prompt("Rename thread", thread.title);
-    if (!title || title.trim() === thread.title) return;
-    const trimmed = title.trim();
-    app.threads = app.threads.map((t) => (t.id === id ? { ...t, title: trimmed } : t));
-    if (thread.isCompanion) {
-      app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, title: trimmed } : c));
+  function startRename(id: string, type: "thread" | "project" | "companion") {
+    editingType = type;
+    editingId = id;
+    if (type === "thread") {
+      const thread = app.threads.find((t) => t.id === id);
+      editTitle = thread?.title || "";
+    } else if (type === "project") {
+      const project = app.projects.find((p) => p.id === id);
+      editTitle = project?.name || "";
+    } else if (type === "companion") {
+      const companion = app.companionThreads.find((c) => c.id === id);
+      const thread = app.threads.find((t) => t.id === id);
+      editTitle = companion?.title || thread?.title || "";
     }
-    void renameChatThread(id, trimmed).catch(() => {});
+    contextMenu = null;
+  }
+
+  function cancelRename() {
+    editingId = null;
+    editingType = null;
+    editTitle = "";
+  }
+
+  function submitRename() {
+    const trimmed = editTitle.trim();
+    if (!trimmed || !editingId || !editingType) return cancelRename();
+    const id = editingId;
+    const type = editingType;
+    if (type === "thread") {
+      const thread = app.threads.find((t) => t.id === id);
+      if (thread && thread.title !== trimmed) {
+        app.threads = app.threads.map((t) => (t.id === id ? { ...t, title: trimmed } : t));
+        if (thread.isCompanion) {
+          app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, title: trimmed } : c));
+        }
+        void renameChatThread(id, trimmed).catch(() => {});
+      }
+    } else if (type === "project") {
+      const project = app.projects.find((p) => p.id === id);
+      if (project && project.name !== trimmed) {
+        app.projects = app.projects.map((p) => (p.id === id ? { ...p, name: trimmed } : p));
+        app.threads = app.threads.map((t) => (t.projectId === id ? { ...t, title: t.title === project.name ? trimmed : t.title } : t));
+      }
+    } else if (type === "companion") {
+      const companion = app.companionThreads.find((c) => c.id === id);
+      if (companion && companion.title !== trimmed) {
+        app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, title: trimmed } : c));
+      }
+      const thread = app.threads.find((t) => t.id === id);
+      if (thread && thread.title !== trimmed) {
+        app.threads = app.threads.map((t) => (t.id === id ? { ...t, title: trimmed } : t));
+        void renameChatThread(id, trimmed).catch(() => {});
+      }
+    }
+    cancelRename();
+  }
+
+  function handleRenameKeydown(event: KeyboardEvent) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      submitRename();
+    } else if (event.key === "Escape") {
+      cancelRename();
+    }
+  }
+
+  function renameThread(id: string) {
+    startRename(id, "thread");
+  }
+
+  function renameProject(id: string) {
+    startRename(id, "project");
+  }
+
+  function renameCompanion(id: string) {
+    startRename(id, "companion");
   }
 
   function togglePinThread(id: string) {
@@ -358,18 +427,6 @@
     } catch {}
   }
 
-  function renameProject(projectId: string) {
-    const project = app.projects.find((p) => p.id === projectId);
-    if (!project) return;
-    const name = prompt("Rename project", project.name);
-    if (!name || name.trim() === project.name) return;
-    const trimmed = name.trim();
-    app.projects = app.projects.map((p) => (p.id === projectId ? { ...p, name: trimmed } : p));
-    app.threads = app.threads.map((t) =>
-      t.projectId === projectId && t.title === project.name ? { ...t, title: trimmed } : t,
-    );
-  }
-
   async function deleteProject(projectId: string) {
     const associated = app.threads.filter((t) => t.projectId === projectId);
     app.projects = app.projects.filter((p) => p.id !== projectId);
@@ -383,18 +440,6 @@
       try {
         await deleteChatThread(t.id);
       } catch {}
-    }
-  }
-
-  function renameCompanion(id: string) {
-    const companion = app.companionThreads.find((c) => c.id === id);
-    const thread = app.threads.find((t) => t.id === id);
-    const title = prompt("Rename companion", companion?.title || thread?.title || "");
-    if (!title || title.trim() === (companion?.title || thread?.title || "")) return;
-    const trimmed = title.trim();
-    app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, title: trimmed } : c));
-    if (thread) {
-      app.threads = app.threads.map((t) => (t.id === id ? { ...t, title: trimmed } : t));
     }
   }
 
@@ -739,6 +784,13 @@
   });
 
   $effect(() => {
+    if (renameInput) {
+      renameInput.focus();
+      renameInput.select();
+    }
+  });
+
+  $effect(() => {
     const chat = app.chat;
     const last = chat.at(-1);
     const busy = app.busy;
@@ -767,36 +819,58 @@
     <div class="rail-trigger left" role="button" tabindex="-1" aria-label="Show chat list" onmouseenter={showLeft} onmouseleave={hideLeft}></div>
     <div class="rail-trigger right" role="button" tabindex="-1" aria-label="Show mode switcher" onmouseenter={showRight} onmouseleave={hideRight}></div>
   {/if}
-  <aside class="thread-rail" class:visible={leftHover || app.chat.length === 0 || contextMenu?.type === "thread" || contextMenu?.type === "companion"} onmouseenter={showLeft} onmouseleave={hideLeft}>
+  <aside class="thread-rail" class:visible={leftHover || app.chat.length === 0 || contextMenu?.type === "thread" || contextMenu?.type === "companion" || (editingId !== null && editingType !== "project")} onmouseenter={showLeft} onmouseleave={hideLeft}>
     <div class="rail-list">
       {#if app.chatMode === "chat" || app.chatMode === "project"}
         {#if app.chatMode === "project"}
           <button type="button" class="rail-btn action" onclick={() => void newProjectChat()}>New chat</button>
         {/if}
         {#each railThreads as thread (thread.id)}
-          <button
-            type="button"
-            class="rail-btn thread"
-            class:active={app.activeThreadId === thread.id}
-            title={thread.title}
-            onclick={() => openThread(thread.id)}
-            oncontextmenu={(event) => openContextMenu(event, "thread", thread.id)}
-          >
-            <span class="truncate">{thread.title}</span>
-          </button>
+          {#if editingId === thread.id && editingType === "thread"}
+            <input
+              type="text"
+              class="rail-input"
+              bind:this={renameInput}
+              bind:value={editTitle}
+              onkeydown={handleRenameKeydown}
+              onblur={cancelRename}
+            />
+          {:else}
+            <button
+              type="button"
+              class="rail-btn thread"
+              class:active={app.activeThreadId === thread.id}
+              title={thread.title}
+              onclick={() => openThread(thread.id)}
+              oncontextmenu={(event) => openContextMenu(event, "thread", thread.id)}
+            >
+              <span class="truncate">{thread.title}</span>
+            </button>
+          {/if}
         {/each}
       {:else if app.chatMode === "companion"}
         {#each app.companionThreads as companion (companion.id)}
-          <button
-            type="button"
-            class="rail-btn companion"
-            class:active={app.activeThreadId === companion.id}
-            title={companion.title}
-            onclick={() => void openCompanion(companion.id)}
-            oncontextmenu={(event) => openContextMenu(event, "companion", companion.id)}
-          >
-            <span class="truncate">{companion.title}</span>
-          </button>
+          {#if editingId === companion.id && editingType === "companion"}
+            <input
+              type="text"
+              class="rail-input"
+              bind:this={renameInput}
+              bind:value={editTitle}
+              onkeydown={handleRenameKeydown}
+              onblur={cancelRename}
+            />
+          {:else}
+            <button
+              type="button"
+              class="rail-btn companion"
+              class:active={app.activeThreadId === companion.id}
+              title={companion.title}
+              onclick={() => void openCompanion(companion.id)}
+              oncontextmenu={(event) => openContextMenu(event, "companion", companion.id)}
+            >
+              <span class="truncate">{companion.title}</span>
+            </button>
+          {/if}
         {/each}
         <button type="button" class="rail-btn action" onclick={() => (companionFormOpen = true)}>New companion</button>
         {#if companionFormOpen}
@@ -813,7 +887,7 @@
     </div>
   </aside>
 
-  <aside class="mode-rail" class:visible={rightHover || app.chat.length === 0 || contextMenu?.type === "project"} onmouseenter={showRight} onmouseleave={hideRight}>
+  <aside class="mode-rail" class:visible={rightHover || app.chat.length === 0 || contextMenu?.type === "project" || (editingId !== null && editingType === "project")} onmouseenter={showRight} onmouseleave={hideRight}>
     <div class="mode-tabs">
       <button
         type="button"
@@ -844,16 +918,27 @@
         >Configure projects</button>
         <div class="rail-scroll">
           {#each app.projects as project (project.id)}
-            <button
-              type="button"
-              class="rail-btn project"
-              class:active={app.activeProjectId === project.id}
-              title={project.name}
-              onclick={() => selectProject(project.id)}
-              oncontextmenu={(event) => openContextMenu(event, "project", project.id)}
-            >
-              <span class="truncate">{project.name}</span>
-            </button>
+            {#if editingId === project.id && editingType === "project"}
+              <input
+                type="text"
+                class="rail-input"
+                bind:this={renameInput}
+                bind:value={editTitle}
+                onkeydown={handleRenameKeydown}
+                onblur={cancelRename}
+              />
+            {:else}
+              <button
+                type="button"
+                class="rail-btn project"
+                class:active={app.activeProjectId === project.id}
+                title={project.name}
+                onclick={() => selectProject(project.id)}
+                oncontextmenu={(event) => openContextMenu(event, "project", project.id)}
+              >
+                <span class="truncate">{project.name}</span>
+              </button>
+            {/if}
           {/each}
         </div>
         {#if projectFormOpen}
