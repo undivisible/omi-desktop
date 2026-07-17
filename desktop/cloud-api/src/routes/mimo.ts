@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Bindings, AuthContext } from "../lib/types";
+import { nowSecs } from "../lib/d1";
 import { checkMimoRateLimit } from "../lib/kv";
 
 const app = new Hono<{ Bindings: Bindings; Variables: { auth: AuthContext } }>();
@@ -49,10 +50,12 @@ app.post("/transcribe", async (c) => {
 
 async function managedMimoAvailable(db: D1Database, uid: string): Promise<boolean> {
   const row = await db
-    .prepare("SELECT plan, status FROM user_subscriptions WHERE uid = ?1")
+    .prepare("SELECT plan, status, renews_at FROM user_subscriptions WHERE uid = ?1")
     .bind(uid)
     .first();
-  return row?.plan === "pro" && row?.status === "active";
+  const renewal = Number(row?.renews_at);
+  const renewsAt = Number.isSafeInteger(renewal) && renewal > 0 ? renewal : null;
+  return row?.plan === "pro" && row?.status === "active" && (renewsAt === null || renewsAt >= nowSecs());
 }
 
 async function readJson(request: Request, maxBytes: number): Promise<Record<string, unknown> | null> {

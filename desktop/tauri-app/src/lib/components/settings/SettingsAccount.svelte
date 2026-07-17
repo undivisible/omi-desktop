@@ -3,7 +3,7 @@
   import { planLabel, usageRows } from "$lib/account";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { createCustomerPortalSession, getTrialMetadata, getUserSubscription, restoreAuthSession, type AuthSessionStatus, type TrialMetadata, type UserSubscription } from "$lib/tauri";
+  import { createCustomerPortalSession, currentAuthToken, getTrialMetadata, getUserSubscription, restoreAuthSession, type AuthSessionStatus, type TrialMetadata, type UserSubscription } from "$lib/tauri";
 
   let session = $state<AuthSessionStatus | null>(null);
   let subscription = $state<UserSubscription | null>(null);
@@ -46,8 +46,13 @@
           error = "Your cloud session needs to be reconnected.";
           return;
         }
-        subscription = await getUserSubscription(app.settings.authToken);
-        trial = await getTrialMetadata(app.settings.authToken);
+        const token = await currentAuthToken();
+        if (!token) {
+          error = "Your cloud session needs to be reconnected.";
+          return;
+        }
+        subscription = await getUserSubscription(token);
+        trial = await getTrialMetadata(token);
       } catch {
         error = "Could not load your subscription details.";
       } finally {

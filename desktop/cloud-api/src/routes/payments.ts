@@ -94,6 +94,8 @@ export async function stripeWebhook(c: Context<AppEnv>): Promise<Response> {
     if (object?.mode !== "subscription") return c.json({ received: true });
     const active = object.payment_status === "paid" || object.payment_status === "no_payment_required";
     await upsertSubscription(c.env.DB, uid, active ? "active" : "inactive", null, null);
+    const customerId = stringValue(object.customer);
+    if (customerId) await upsertPaymentCustomer(c.env.DB, uid, customerId);
   } else if (
     event.type === "customer.subscription.created" ||
     event.type === "customer.subscription.updated" ||
@@ -126,6 +128,7 @@ async function createStripePortalSession(stripeKey: string, customerId: string):
 }
 
 type StripeObject = {
+  customer?: unknown;
   client_reference_id?: unknown;
   mode?: unknown;
   payment_status?: unknown;
@@ -165,6 +168,18 @@ async function upsertSubscription(
          updated_at = excluded.updated_at`,
     )
     .bind(uid, status, renewsAt, canceledAt, ts)
+    .run();
+}
+
+async function upsertPaymentCustomer(db: D1Database, uid: string, customerId: string): Promise<void> {
+  const ts = nowSecs();
+  await db
+    .prepare(
+      `INSERT INTO user_payments (uid, customer_id, created_at)
+       VALUES (?1, ?2, ?3)
+       ON CONFLICT(uid) DO UPDATE SET customer_id = excluded.customer_id`,
+    )
+    .bind(uid, customerId, ts)
     .run();
 }
 

@@ -339,6 +339,20 @@ describe("Managed MiMo route", () => {
     expect(res.status).toBe(403);
   });
 
+  it("POST /v1/mimo/transcribe rejects an expired Pro subscription", async () => {
+    const db = getDb(bindings);
+    db.execute(
+      "INSERT INTO user_subscriptions (uid, plan, status, renews_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+      ["test-uid", "pro", "active", 1, 0, 0],
+    );
+    const res = await app.request("/v1/mimo/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ audio_base64: "AQI=", mime_type: "audio/wav" }),
+    }, bindings);
+    expect(res.status).toBe(403);
+  });
+
   it("POST /v1/mimo/transcribe proxies active Pro audio without exposing the provider key", async () => {
     const db = getDb(bindings);
     db.execute(
@@ -364,7 +378,7 @@ describe("Managed MiMo route", () => {
       }, bindings);
       expect(res.status).toBe(200);
       expect(await jsonBody(res)).toEqual({ transcript: "hello", model: "mimo-v2.5-asr", seconds: 1 });
-      expect(providerApiKey).toBe("test-mimo-key");
+      expect(providerApiKey as string | null).toBe("test-mimo-key");
     } finally {
       globalThis.fetch = originalFetch;
     }

@@ -11,6 +11,7 @@
     prepareLocalDiarization,
     type LocalSttModel,
     getUserSubscription,
+    currentAuthToken,
     restoreAuthSession,
   } from "$lib/tauri";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
@@ -111,7 +112,8 @@
       if (!app.settings.authToken) return;
       try {
         const session = await restoreAuthSession();
-        if (session.phase === "authenticated") managedMimo = Boolean((await getUserSubscription(app.settings.authToken)).managed_mimo);
+        const token = await currentAuthToken();
+        if (session.phase === "authenticated" && token) managedMimo = Boolean((await getUserSubscription(token)).managed_mimo);
       } catch {}
     })();
     void refreshModels();

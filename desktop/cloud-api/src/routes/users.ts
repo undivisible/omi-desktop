@@ -24,7 +24,7 @@ app.get("/subscription", async (c) => {
   const renewsAt = row?.renews_at ? Number(row.renews_at) : null;
   const canceledAt = row?.canceled_at ? Number(row.canceled_at) : null;
   const cancelAtPeriodEnd = canceledAt !== null;
-  const managedMimo = plan === "pro" && status === "active";
+  const managedMimo = plan === "pro" && status === "active" && (renewsAt === null || renewsAt >= nowSecs());
 
   const response: UserSubscriptionResponse = {
     subscription: {
