@@ -1,20 +1,13 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import { searchSettings } from "$lib/settings-index";
   import {
     getChatThreads,
-    getMemoryGraph,
-    listConversations,
-    listNotesTree,
-    listProjects,
-    listTasks,
-    type Conversation,
-    type MemoryNode,
-    type NoteTreeItem,
-    type Project,
-    type StoredChatThread,
-    type Task,
+    searchConversations,
+    searchMemories,
+    searchNotes,
+    searchWorkspaceFiles,
   } from "$lib/tauri";
 
   type SearchItem = {
@@ -23,197 +16,225 @@
     subtitle?: string;
     icon: string;
     category: string;
-    score: number;
     action: () => void;
   };
 
   let query = $state("");
-  let items = $state<SearchItem[]>([]);
-  let filtered = $state<SearchItem[]>([]);
+  let results = $state<SearchItem[]>([]);
   let selected = $state(0);
   let loading = $state(false);
-  let inputEl = $state<HTMLInputElement>();
+  let inputEl = $state<HTMLInputElement | null>(null);
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   const commands: SearchItem[] = [
-    { id: "cmd-new-chat", title: "New chat", icon: "chat", category: "Command", score: 0, action: () => { app.screen = "dashboard"; close(); } },
-    { id: "cmd-new-note", title: "New note", icon: "note_add", category: "Command", score: 0, action: () => { app.screen = "notes"; close(); } },
-    { id: "cmd-settings", title: "Settings", icon: "settings", category: "Command", score: 0, action: () => { app.screen = "settings"; close(); } },
-    { id: "cmd-tasks", title: "Tasks", icon: "task_alt", category: "Command", score: 0, action: () => { app.screen = "tasks"; close(); } },
-    { id: "cmd-memories", title: "Memories", icon: "psychology", category: "Command", score: 0, action: () => { app.screen = "memories"; close(); } },
-    { id: "cmd-conversations", title: "Conversations", icon: "forum", category: "Command", score: 0, action: () => { app.screen = "conversations"; close(); } },
-    { id: "cmd-devices", title: "Devices", icon: "bluetooth", category: "Command", score: 0, action: () => { app.screen = "devices"; close(); } },
+    { id: "cmd-new-chat", title: "New chat", icon: "chat", category: "Command", action: () => { app.screen = "dashboard"; app.activeThreadId = ""; app.chatMode = "general"; close(); } },
+    { id: "cmd-new-note", title: "New note", icon: "note_add", category: "Command", action: () => { app.screen = "notes"; app.openNotePath = ""; close(); } },
+    { id: "cmd-settings", title: "Settings", icon: "settings", category: "Command", action: () => { app.screen = "settings"; close(); } },
+    { id: "cmd-tasks", title: "Tasks", icon: "task_alt", category: "Command", action: () => { app.screen = "tasks"; close(); } },
+    { id: "cmd-memories", title: "Memories", icon: "psychology", category: "Command", action: () => { app.screen = "memories"; close(); } },
+    { id: "cmd-conversations", title: "Conversations", icon: "forum", category: "Command", action: () => { app.screen = "conversations"; close(); } },
+    { id: "cmd-devices", title: "Devices", icon: "bluetooth", category: "Command", action: () => { app.screen = "devices"; close(); } },
   ];
 
   function close() {
     app.globalSearchOpen = false;
     query = "";
     selected = 0;
+    results = [];
   }
 
-  function fuzzyScore(text: string, query: string): number {
+  function fuzzyMatch(text: string, q: string): boolean {
     const t = text.toLowerCase();
-    const q = query.toLowerCase().trim();
-    if (!q) return 0;
-    if (t === q) return 1000;
-    if (t.startsWith(q)) return 500 + q.length * 10;
-    let score = 0;
-    let ti = 0;
-    let consecutive = 0;
-    for (const ch of q) {
-      const idx = t.indexOf(ch, ti);
-      if (idx === -1) return 0;
-      if (idx === ti) {
-        consecutive++;
-      } else {
-        consecutive = 0;
-      }
-      score += 10 + consecutive * 5 - (idx - ti) * 2;
-      ti = idx + 1;
+    const needle = q.toLowerCase().trim();
+    if (!needle) return true;
+    if (t.includes(needle)) return true;
+    let index = 0;
+    for (const char of t) {
+      if (char === needle[index]) index++;
+      if (index === needle.length) return true;
     }
-    return Math.max(1, score);
+    return false;
   }
 
-  function score(text: string | undefined, query: string): number {
-    if (!text) return 0;
-    return fuzzyScore(text, query);
-  }
+  async function runSearch(q: string) {
+    if (!q.trim()) {
+      results = [];
+      selected = 0;
+      return;
+    }
 
-  async function load() {
     loading = true;
+    const items: SearchItem[] = [];
+
+    // Commands (fuzzy match locally)
+    for (const cmd of commands) {
+      if (fuzzyMatch(cmd.title, q) || fuzzyMatch(cmd.category, q)) {
+        items.push(cmd);
+      }
+    }
+
+    // Settings (local index)
     try {
-      const [notes, threads, projects, conversations, tasks, [nodes]] = await Promise.all([
-        listNotesTree().catch(() => [] as NoteTreeItem[]),
-        getChatThreads().catch(() => [] as StoredChatThread[]),
-        listProjects().catch(() => [] as Project[]),
-        listConversations(100).catch(() => [] as Conversation[]),
-        listTasks().catch(() => [] as Task[]),
-        getMemoryGraph(app.settings.authToken).catch(() => [[] as MemoryNode[], []] as [MemoryNode[], unknown[]]),
-      ]);
+      const settingsHits = searchSettings(q);
+      for (const hit of settingsHits.slice(0, 8)) {
+        items.push({
+          id: `setting-${hit.sectionId}-${hit.settingLabel}`,
+          title: hit.settingLabel,
+          subtitle: hit.sectionLabel,
+          icon: "settings",
+          category: "Settings",
+          action: () => {
+            app.settingsSection = hit.sectionId as typeof app.settingsSection;
+            app.screen = "settings";
+            close();
+          },
+        });
+      }
+    } catch { /* settings index not ready */ }
 
-      const next: SearchItem[] = [...commands];
+    // Memory graph nodes
+    try {
+      const memoryHits = await searchMemories(q, 12);
+      for (const hit of memoryHits) {
+        items.push({
+          id: `memory-${hit.id}`,
+          title: hit.title,
+          subtitle: `Memory · ${hit.score}%`,
+          icon: "psychology",
+          category: "Memories",
+          action: () => { app.screen = "memories"; close(); },
+        });
+      }
+    } catch { /* memory search unavailable */ }
 
-      for (const note of notes) {
-        next.push({
+    // Notes
+    try {
+      const noteHits = await searchNotes(q, 10);
+      for (const hit of noteHits) {
+        const note = hit.note;
+        items.push({
           id: `note-${note.path}`,
-          title: note.title || note.path,
+          title: note.title || note.path.split("/").pop() || note.path,
           subtitle: note.summary || note.path,
           icon: "description",
           category: "Notes",
-          score: 0,
           action: () => { app.openNotePath = note.path; app.screen = "notes"; close(); },
         });
       }
+    } catch { /* notes search unavailable */ }
 
-      for (const thread of threads) {
-        next.push({
-          id: `thread-${thread.id}`,
-          title: thread.title || "Untitled chat",
-          subtitle: thread.messages.at(-1)?.text.slice(0, 80) || "",
-          icon: "forum",
-          category: "Chats",
-          score: 0,
-          action: () => { app.activeThreadId = thread.id; app.chatMode = "general"; app.screen = "dashboard"; close(); },
-        });
-      }
-
-      for (const project of projects) {
-        next.push({
-          id: `project-${project.id}`,
-          title: project.name,
-          subtitle: `${project.files.length + project.sources.length} sources`,
-          icon: "folder",
-          category: "Projects",
-          score: 0,
-          action: () => { app.activeProjectId = project.id; app.screen = "projects"; close(); },
-        });
-      }
-
-      for (const conv of conversations) {
-        next.push({
+    // Conversations
+    try {
+      const convs = await searchConversations(q, undefined, 10);
+      for (const conv of convs) {
+        items.push({
           id: `conv-${conv.id}`,
           title: conv.title || "Conversation",
           subtitle: conv.snippet,
           icon: "mic",
           category: "Conversations",
-          score: 0,
           action: () => { app.openConversationId = String(conv.id); app.screen = "conversations"; close(); },
         });
       }
+    } catch { /* conversation search unavailable */ }
 
-      for (const task of tasks) {
-        next.push({
-          id: `task-${task.id}`,
-          title: task.title,
-          subtitle: task.description,
-          icon: "check_circle",
-          category: "Tasks",
-          score: 0,
-          action: () => { app.screen = "tasks"; close(); },
+    // Chat threads (local filter)
+    try {
+      const threads = await getChatThreads();
+      const lowerQ = q.toLowerCase();
+      for (const thread of threads) {
+        const titleMatch = (thread.title || "").toLowerCase().includes(lowerQ);
+        const msgMatch = thread.messages.some((m) => m.text.toLowerCase().includes(lowerQ));
+        if (titleMatch || msgMatch) {
+          const matchMsg = thread.messages.find((m) => m.text.toLowerCase().includes(lowerQ));
+          items.push({
+            id: `thread-${thread.id}`,
+            title: thread.title || "Untitled chat",
+            subtitle: matchMsg ? matchMsg.text.slice(0, 80) : thread.messages.at(-1)?.text.slice(0, 80) || "",
+            icon: "chat",
+            category: "Chats",
+            action: () => { app.activeThreadId = thread.id; app.chatMode = "general"; app.screen = "dashboard"; close(); },
+          });
+        }
+      }
+    } catch { /* chat threads unavailable */ }
+
+    // Workspace files
+    try {
+      const files = await searchWorkspaceFiles(q, 10);
+      for (const file of files) {
+        const filePath = file.source || file.id;
+        items.push({
+          id: `file-${file.id}`,
+          title: file.title || filePath.split("/").pop() || filePath,
+          subtitle: filePath,
+          icon: "folder_open",
+          category: "Files",
+          action: () => { void openFile(filePath); },
         });
       }
+    } catch { /* workspace file search unavailable */ }
 
-      for (const node of nodes) {
-        next.push({
-          id: `node-${node.id}`,
-          title: node.label,
-          subtitle: node.node_type,
-          icon: "psychology",
-          category: "Memories",
-          score: 0,
-          action: () => { app.screen = "memories"; close(); },
-        });
-      }
-
-      items = next;
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not load search");
-    } finally {
-      loading = false;
-    }
+    results = items;
+    selected = 0;
+    loading = false;
   }
 
-  $effect(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) {
-      filtered = [];
-      selected = 0;
-      return;
+  async function openFile(filePath: string) {
+    try {
+      const { openPath } = await import("@tauri-apps/plugin-opener");
+      await openPath(filePath);
+      close();
+    } catch {
+      showToast(`Cannot open ${filePath.split("/").pop()}`);
     }
-    const scored = items
-      .map((item) => {
-        const titleScore = score(item.title, q);
-        const subtitleScore = score(item.subtitle, q);
-        const categoryScore = score(item.category, q);
-        return { ...item, score: Math.max(titleScore, subtitleScore, categoryScore) };
-      })
-      .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
-      .slice(0, 50);
-    filtered = scored;
-    selected = Math.min(selected, Math.max(0, filtered.length - 1));
-  });
+  }
 
   function onKeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       close();
       return;
     }
-    if (filtered.length === 0) return;
+    if (results.length === 0) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      selected = (selected + 1) % filtered.length;
+      selected = (selected + 1) % results.length;
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      selected = (selected - 1 + filtered.length) % filtered.length;
+      selected = (selected - 1 + results.length) % results.length;
     } else if (event.key === "Enter") {
       event.preventDefault();
-      filtered[selected]?.action();
+      results[selected]?.action();
     }
   }
 
-  onMount(() => {
-    void load();
+  function onInput() {
+    if (searchTimer) clearTimeout(searchTimer);
+    const q = query;
+    if (!q.trim()) {
+      results = [];
+      selected = 0;
+      loading = false;
+      return;
+    }
+    loading = true;
+    searchTimer = setTimeout(() => void runSearch(q), 200);
+  }
+
+  $effect(() => {
+    if (app.globalSearchOpen) {
+      const handler = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }
+      };
+      window.addEventListener("keydown", handler, true);
+      return () => window.removeEventListener("keydown", handler, true);
+    }
   });
 
   $effect(() => {
@@ -232,19 +253,23 @@
         <input
           bind:this={inputEl}
           bind:value={query}
+          oninput={onInput}
           onkeydown={onKeydown}
-          placeholder="Search notes, chats, projects, tasks, memories…"
+          placeholder="Search settings, notes, chats, files, memories, conversations…"
           aria-label="Global search query"
         />
-        <span class="shortcut">⌘K</span>
+        <span class="shortcut">ESC</span>
       </div>
-      {#if loading && !query}
-        <div class="search-empty">Loading…</div>
-      {:else if filtered.length === 0}
-        <div class="search-empty">{query ? "No results" : "Type to search everything"}</div>
+      {#if loading}
+        <div class="search-empty">
+          <MaterialIcon name="progress_activity" size={16} />
+          Searching…
+        </div>
+      {:else if results.length === 0}
+        <div class="search-empty">{query ? "No results found" : "Type to search everything"}</div>
       {:else}
         <ul class="search-results" role="listbox" aria-label="Search results">
-          {#each filtered as item, index (item.id)}
+          {#each results as item, index (item.id)}
             <li role="option" aria-selected={index === selected}>
               <button
                 type="button"
@@ -320,7 +345,7 @@
     color: var(--text-muted);
   }
   .shortcut {
-    font-size: 12px;
+    font-size: 11px;
     padding: 3px 7px;
     border-radius: 6px;
     background: var(--bg-active);
@@ -332,6 +357,10 @@
     text-align: center;
     color: var(--text-muted);
     font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
   }
   .search-results {
     list-style: none;
@@ -384,5 +413,6 @@
     padding: 2px 6px;
     border-radius: 4px;
     background: var(--bg-active);
+    flex-shrink: 0;
   }
 </style>
