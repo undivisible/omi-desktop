@@ -40,6 +40,8 @@
     { id: "cmd-settings", title: "Settings", icon: "settings", category: "Command", score: 0, action: () => { app.screen = "settings"; close(); } },
     { id: "cmd-tasks", title: "Tasks", icon: "task_alt", category: "Command", score: 0, action: () => { app.screen = "tasks"; close(); } },
     { id: "cmd-memories", title: "Memories", icon: "psychology", category: "Command", score: 0, action: () => { app.screen = "memories"; close(); } },
+    { id: "cmd-conversations", title: "Conversations", icon: "forum", category: "Command", score: 0, action: () => { app.screen = "conversations"; close(); } },
+    { id: "cmd-devices", title: "Devices", icon: "bluetooth", category: "Command", score: 0, action: () => { app.screen = "devices"; close(); } },
   ];
 
   function close() {

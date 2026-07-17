@@ -9,18 +9,15 @@ export type SidebarItem = {
 
 export const sidebarItems: SidebarItem[] = [
   { id: "home", label: "Home", icon: "home", screen: "dashboard" },
-  { id: "companion", label: "Companion", icon: "favorite", screen: "dashboard" },
-  { id: "projects", label: "Projects", icon: "folder", screen: "projects" },
-  { id: "conversations", label: "Conversations", icon: "forum", screen: "conversations" },
-  { id: "memories", label: "Memories", icon: "psychology", screen: "memories" },
-  { id: "research", label: "Research", icon: "hub", screen: "research" },
-  { id: "tasks", label: "Tasks", icon: "task_alt", screen: "tasks" },
-  { id: "rewind", label: "Rewind", icon: "history", screen: "rewind" },
-  { id: "focus", label: "Focus", icon: "center_focus_strong", screen: "focus" },
-  { id: "insights", label: "Insights", icon: "lightbulb", screen: "insights" },
   { id: "notes", label: "Notes", icon: "edit_note", screen: "notes" },
   { id: "calendar", label: "Calendar", icon: "calendar_month", screen: "calendar" },
-  { id: "devices", label: "Devices", icon: "bluetooth", screen: "devices" },
+  { id: "tasks", label: "Tasks", icon: "task_alt", screen: "tasks" },
+  { id: "focus", label: "Focus", icon: "center_focus_strong", screen: "focus" },
+  { id: "projects", label: "Projects", icon: "folder", screen: "projects" },
+  { id: "research", label: "Research", icon: "hub", screen: "research" },
+  { id: "insights", label: "Insights", icon: "lightbulb", screen: "insights" },
+  { id: "memories", label: "Memories", icon: "psychology", screen: "memories" },
+  { id: "rewind", label: "Rewind", icon: "history", screen: "rewind" },
 ];
 
 export const sidebarItemIds = sidebarItems.map((item) => item.id);
