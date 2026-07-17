@@ -179,6 +179,8 @@ impl RotaryEngine {
             agent.set_provider(provider);
         }
 
+        agent.load_project_context();
+
         // Workspace sandbox + optional OS seatbelt/bwrap for bash.
         let workspace = agent.workspace_root.clone();
         agent.set_sandbox(Arc::new(rx4::SandboxManager::new(
@@ -186,6 +188,7 @@ impl RotaryEngine {
             workspace,
         )));
         let _ = agent.enable_os_sandbox();
+        agent.set_policy(rx4::Policy::workspace_write());
 
         // Skills from data_dir/skills when present (registry + post-prompt review).
         let mut skill_engine = SkillEngine::new(config.data_dir.join("skills"));
