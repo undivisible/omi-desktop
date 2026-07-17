@@ -34,17 +34,17 @@
   };
 
   const contexts: Record<ContextKey, { label: string; placeholder: string; accent: string; plus: string; send: string; showModel: boolean; hints?: string[] }> = {
-    chat: { label: "Chat", placeholder: "Message Omi…", accent: "#3b82f6", plus: "Attach files", send: "Send", showModel: true },
-    settings: { label: "Settings", placeholder: "Search settings…", accent: "#a1a1aa", plus: "Search settings", send: "Search", showModel: false },
-    conversations: { label: "Conversations", placeholder: "Search conversations…", accent: "#06b6d4", plus: "New chat", send: "Search", showModel: false },
-    rewind: { label: "Rewind", placeholder: "Search rewind…", accent: "#2563eb", plus: "Search rewind", send: "Search", showModel: false },
-    memories: { label: "Memories", placeholder: "Search memories…", accent: "#10b981", plus: "New memory", send: "Search", showModel: false },
-    location: { label: "Location", placeholder: "Search location…", accent: "#84cc16", plus: "Add location", send: "Search", showModel: false },
-    projects: { label: "Projects", placeholder: "Search projects…", accent: "#f97316", plus: "New project", send: "Search", showModel: false },
-    notes: { label: "Notes", placeholder: "Search notes…", accent: "#f59e0b", plus: "New note", send: "Search", showModel: false },
-    tasks: { label: "Tasks", placeholder: "Search tasks…", accent: "#f43f5e", plus: "New task", send: "Search", showModel: false },
-    calendar: { label: "Calendar", placeholder: "Search calendar…", accent: "#0ea5e9", plus: "New event", send: "Search", showModel: false },
-    companions: { label: "Companions", placeholder: "Search companions…", accent: "#ec4899", plus: "New companion", send: "Search", showModel: false },
+    chat: { label: "Chat", placeholder: "Message Omi…", accent: "#3b82f6", plus: "Attach files", send: "Send", showModel: true, hints: ["Ask anything", "Summarize", "Plan my day"] },
+    settings: { label: "Settings", placeholder: "Search settings…", accent: "#a1a1aa", plus: "Search settings", send: "Search", showModel: false, hints: ["API keys", "Transcription", "Notch mode", "Deepgram key", "Storage", "Shortcuts"] },
+    conversations: { label: "Conversations", placeholder: "Search conversations…", accent: "#06b6d4", plus: "New chat", send: "Search", showModel: false, hints: ["Recent calls", "Yesterday's meeting", "Voice memos", "Search transcripts", "Meetings", "Recordings"] },
+    rewind: { label: "Timeline", placeholder: "Search timeline…", accent: "#2563eb", plus: "Search timeline", send: "Search", showModel: false, hints: ["Chrome", "VS Code", "Slack", "Email", "App switches", "Search context"] },
+    memories: { label: "Memories", placeholder: "Search memories…", accent: "#10b981", plus: "New memory", send: "Search", showModel: false, hints: ["People", "Projects", "Companies", "Tasks", "Search graph", "Recent memories"] },
+    location: { label: "Location", placeholder: "Search location…", accent: "#84cc16", plus: "Add location", send: "Search", showModel: false, hints: ["Home", "Work", "Trips", "Places", "Recent locations"] },
+    projects: { label: "Projects", placeholder: "Search projects…", accent: "#f97316", plus: "New project", send: "Search", showModel: false, hints: ["README", "Codebase", "Project files", "Search workspace", "Documents"] },
+    notes: { label: "Notes", placeholder: "Search notes…", accent: "#f59e0b", plus: "New note", send: "Search", showModel: false, hints: ["Daily notes", "Ideas", "Meeting notes", "Search notes", "New note"] },
+    tasks: { label: "Tasks", placeholder: "Search tasks…", accent: "#f43f5e", plus: "New task", send: "Search", showModel: false, hints: ["Today", "This week", "High priority", "Completed", "Create task"] },
+    calendar: { label: "Calendar", placeholder: "Search calendar…", accent: "#0ea5e9", plus: "New event", send: "Search", showModel: false, hints: ["Today", "Next meeting", "Events", "Schedule", "This week"] },
+    companions: { label: "Companions", placeholder: "Search companions…", accent: "#ec4899", plus: "New companion", send: "Search", showModel: false, hints: ["Omi", "New companion", "Edit companion", "Companion mode", "Personality"] },
   };
 
   let query = $state("");
@@ -74,12 +74,8 @@
   const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
   const chatProviders = $derived(connectedProviders(app.settings, app.providerKeys));
 
-  const fallbackHint = $derived(contextKey === "chat" || contextKey === "conversations" ? "Search conversations…" : context.placeholder);
-  const hints = $derived(
-    contextKey === "chat" || contextKey === "conversations"
-      ? app.conversationSearchHints
-      : (context.hints || app.globalSearchHints[contextKey] || [])
-  );
+  const fallbackHint = $derived(context.placeholder);
+  const hints = $derived(context.hints || []);
   const hintList = $derived(
     hints.length >= 3
       ? hints.slice(0, 3)

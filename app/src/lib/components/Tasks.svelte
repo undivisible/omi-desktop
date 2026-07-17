@@ -2,7 +2,7 @@
   import { showToast } from "$lib/app.svelte";
   import { app } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { listTasks, createTask, toggleTask, updateTask, deleteTask, getTaskStats } from "$lib/tauri";
+  import { listTasks, toggleTask, updateTask, deleteTask, getTaskStats } from "$lib/tauri";
   import type { Task } from "$lib/tauri";
   import { Select } from "kumo-svelte";
 
@@ -13,16 +13,10 @@
   let filter = $state<"incomplete" | "complete" | undefined>();
   let priorityFilter = $state<"all" | "high" | "medium" | "low">("all");
   let sourceFilter = $state<string>("all");
-  let newTitle = $state("");
-  let newCategory = $state("no_deadline");
-  let newPriority = $state("medium");
-  let newDueDate = $state("");
   let selectedId = $state<string | null>(null);
   let editingId = $state<string | null>(null);
   let editDraft = $state("");
-  let inputEl = $state<HTMLInputElement | null>(null);
   let editEl = $state<HTMLInputElement | null>(null);
-  let datePickerOpen = $state(false);
 
   const sources = $derived(
     [...new Set(tasks.map((t) => t.source).filter((s): s is string => !!s && s !== "manual"))],
@@ -64,27 +58,6 @@
       });
   });
 
-  const dueLabel = $derived(() => {
-    if (newDueDate) {
-      const d = new Date(newDueDate);
-      return d.toLocaleDateString([], { month: "short", day: "numeric" });
-    }
-    if (newCategory === "today") return "Today";
-    if (newCategory === "tomorrow") return "Tomorrow";
-    if (newCategory === "later") return "Later";
-    return "No due";
-  });
-
-  function setQuickDue(cat: string) {
-    newCategory = cat;
-    newDueDate = "";
-  }
-
-  function setCustomDue(dateStr: string) {
-    newDueDate = dateStr;
-    newCategory = "no_deadline";
-  }
-
   async function load() {
     loaded = false;
     try {
@@ -103,21 +76,6 @@
       incomplete = 0;
     } finally {
       loaded = true;
-    }
-  }
-
-  async function add() {
-    const t = newTitle.trim();
-    if (!t) return;
-    const category = newDueDate ? "no_deadline" : newCategory;
-    try {
-      await createTask(t, category, newPriority, newDueDate || undefined);
-      newTitle = "";
-      newDueDate = "";
-      newCategory = "no_deadline";
-      await load();
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Failed to create task");
     }
   }
 
@@ -181,10 +139,7 @@
       if (e.key === "Escape") target?.blur();
       return;
     }
-    if (e.key === "c" && !e.metaKey && !e.ctrlKey) {
-      e.preventDefault();
-      inputEl?.focus();
-    } else if (e.key === "x" || e.key === " ") {
+    if (e.key === "x" || e.key === " ") {
       if (selectedId) {
         e.preventDefault();
         void toggle(selectedId);
@@ -316,7 +271,7 @@
           <MaterialIcon name="checklist" size={20} />
         </div>
         <div class="text-[14px] font-medium text-[var(--text-soft)]">No tasks</div>
-        <div class="text-[12px] text-[var(--text-muted)]">Press <kbd class="rounded border border-[var(--border-subtle)] bg-[var(--bg-element)] px-1 font-sans text-[10px]">c</kbd> to create one</div>
+        <div class="text-[12px] text-[var(--text-muted)]">Create one from the omnibar or add it in chat.</div>
       </div>
     {:else}
       <div class="flex flex-col gap-4">
@@ -402,88 +357,7 @@
     {/if}
   </div>
 
-  <form
-    class="mt-auto shrink-0 overflow-hidden rounded-[14px] bg-[var(--bg-active)] p-2 font-[system-ui,sans-serif] antialiased [font-synthesis:none]"
-    onsubmit={(e) => {
-      e.preventDefault();
-      void add();
-    }}
-  >
-    <div class="relative min-h-[56px] overflow-hidden rounded-[10px] bg-[var(--bg-elevated)]">
-      <input
-        bind:this={inputEl}
-        bind:value={newTitle}
-        placeholder="New task…"
-        aria-label="New task"
-        disabled={false}
-        class="w-full min-h-[56px] max-h-40 resize-none border-0 bg-transparent px-3.5 py-3.5 text-base leading-6 text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]"
-      />
-    </div>
-
-    <div class="flex h-8 items-center gap-2.5 px-1 pt-1">
-      <div class="flex min-w-0 flex-1 items-center gap-2.5">
-        <button
-          type="button"
-          class="m-0 inline-flex shrink-0 items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer opacity-90 hover:opacity-100"
-          onclick={() => { setQuickDue(newCategory === "today" ? "no_deadline" : "today"); }}
-          aria-label="Due today"
-          title="Due today"
-        >
-          <span class="rounded-full px-2 py-0.5 text-[10px] font-medium {newCategory === "today" && !newDueDate ? 'bg-[rgba(239,68,68,0.16)] text-[#ff8585]' : 'text-[var(--text-muted)]'}">Today</span>
-        </button>
-        <button
-          type="button"
-          class="m-0 inline-flex shrink-0 items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer opacity-90 hover:opacity-100"
-          onclick={() => { setQuickDue(newCategory === "tomorrow" ? "no_deadline" : "tomorrow"); }}
-          aria-label="Due tomorrow"
-          title="Due tomorrow"
-        >
-          <span class="rounded-full px-2 py-0.5 text-[10px] font-medium {newCategory === "tomorrow" && !newDueDate ? 'bg-[rgba(245,158,11,0.16)] text-[#fbbf24]' : 'text-[var(--text-muted)]'}">Tomorrow</span>
-        </button>
-        <button
-          type="button"
-          class="m-0 inline-flex shrink-0 items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer opacity-90 hover:opacity-100"
-          onclick={() => { setQuickDue(newCategory === "later" ? "no_deadline" : "later"); }}
-          aria-label="Due later"
-          title="Due later"
-        >
-          <span class="rounded-full px-2 py-0.5 text-[10px] font-medium {newCategory === "later" && !newDueDate ? 'bg-[var(--bg-element)] text-[var(--text-soft)]' : 'text-[var(--text-muted)]'}">Later</span>
-        </button>
-        <label class="m-0 inline-flex shrink-0 cursor-pointer items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] opacity-90 hover:opacity-100" title="Pick a date">
-          <MaterialIcon name="calendar_today" size={14} />
-          <input
-            type="date"
-            value={newDueDate}
-            oninput={(e) => setCustomDue(e.currentTarget.value)}
-            class="sr-only"
-            aria-label="Pick due date"
-          />
-          {#if newDueDate}
-            <span class="ml-1 rounded-full bg-[var(--bg-element)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-soft)]">{dueLabel()}</span>
-          {/if}
-        </label>
-        <div class="ml-auto flex items-center gap-2.5">
-          <Select
-            size="sm"
-            bind:value={newPriority}
-            options={[{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }]}
-            aria-label="Task priority"
-          />
-          <button
-            type="submit"
-            class="m-0 inline-flex items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer disabled:opacity-40"
-            disabled={!newTitle.trim()}
-            aria-label="Add task"
-          >
-            <MaterialIcon name="arrow_upward" size={14} />
-          </button>
-        </div>
-      </div>
-    </div>
-  </form>
-
   <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 pt-1.5 text-[10px] text-[var(--text-muted)]">
-    <span class="inline-flex items-center gap-1"><kbd class="rounded border border-[var(--border-subtle)] bg-[var(--bg-element)] px-1 font-sans">c</kbd> new</span>
     <span class="inline-flex items-center gap-1"><kbd class="rounded border border-[var(--border-subtle)] bg-[var(--bg-element)] px-1 font-sans">x</kbd> toggle</span>
     <span class="inline-flex items-center gap-1"><kbd class="rounded border border-[var(--border-subtle)] bg-[var(--bg-element)] px-1 font-sans">⌫</kbd> delete</span>
     <span class="inline-flex items-center gap-1"><kbd class="rounded border border-[var(--border-subtle)] bg-[var(--bg-element)] px-1 font-sans">↑↓</kbd> select</span>
