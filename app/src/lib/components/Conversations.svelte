@@ -112,8 +112,17 @@
   });
 
   $effect(() => {
-    if (!meetingActive) {
-      meetingTitle = app.globalSearchQuery;
+    if (app.startMeetingRequested && app.screen === "timeline" && app.timelineView === "conversations") {
+      app.startMeetingRequested = false;
+      if (!meetingActive) void startMeeting();
+    }
+  });
+
+  $effect(() => {
+    const final = meetingTranscript.finalText;
+    if (!meetingTitle.trim() && final.trim()) {
+      const first = final.trim().split(/[.!?]/)[0].trim();
+      meetingTitle = first.slice(0, 60) || first;
     }
   });
 
@@ -209,16 +218,8 @@
     wrapUpTimer = setTimeout(() => { meetingPhase = "idle"; wrapUpTimer = null; }, 3000);
   }
 
-  async function toggleMeeting() {
-    if (meetingActive) {
-      await meetingStop();
-      meetingActive = false;
-      meetingPrompt = "";
-      meetingTranscript = emptyMeetingTranscript();
-      beginWrapUp();
-      await refresh();
-      return;
-    }
+  async function startMeeting() {
+    if (meetingActive) return;
     const apiKey = app.providerKeys.deepgram?.key || app.settings.providerKeys?.deepgram?.key || "";
     if (!apiKey) {
       showToast("Add a Deepgram key in Settings → Providers.");
@@ -236,6 +237,24 @@
       await refresh();
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Meeting mode failed");
+    }
+  }
+
+  async function stopMeeting() {
+    if (!meetingActive) return;
+    await meetingStop();
+    meetingActive = false;
+    meetingPrompt = "";
+    meetingTranscript = emptyMeetingTranscript();
+    beginWrapUp();
+    await refresh();
+  }
+
+  async function toggleMeeting() {
+    if (meetingActive) {
+      await stopMeeting();
+    } else {
+      await startMeeting();
     }
   }
 
@@ -383,11 +402,6 @@
         {#if meetingInsights.length}<div class="meeting-insights">{#each meetingInsights as insight, index (`${insight.kind}-${index}`)}<button type="button" class="ghost xs transition-all duration-200" onclick={() => insight.kind === "action" ? void addMeetingAction(insight.source_text) : void addMeetingRecord(insight.kind === "decision" ? "decision" : "note", insight.source_text)}>{insight.text}</button>{/each}</div>{/if}
       {/if}
     </section>
-  {:else}
-    <div class="meeting-bar">
-      <input class="meeting-title-input" bind:value={meetingTitle} placeholder="Meeting title…" />
-      <button type="button" class="ghost sm" onclick={() => void toggleMeeting()}><MaterialIcon name="mic" size={14} /> Start meeting</button>
-    </div>
   {/if}
 
   {#if selectedId && detailConv}
@@ -514,9 +528,6 @@
   .ghost:hover { color: var(--text); }
   h2 { font-size: 16px; margin: 0; flex: 1; }
 
-  .meeting-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-element); }
-  .meeting-title-input { flex: 1; min-width: 0; background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--text); padding: 5px 8px; font-size: 13px; }
-  .meeting-title-input::placeholder { color: var(--text-muted); }
   .meeting-chat { display: grid; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-element); }
   .meeting-lifecycle { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: #3b2a32; color: #ffd7e3; font-size: 11px; width: fit-content; }
   :global(.lc-icon) { display: inline-flex; flex: 0 0 auto; }

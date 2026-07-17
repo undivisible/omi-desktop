@@ -419,6 +419,13 @@
     app.chatMode = "chat";
   }
 
+  function startMeetingAction() {
+    app.startMeetingRequested = true;
+    app.screen = "timeline";
+    app.timelineView = "conversations";
+    clearResults();
+  }
+
   function detectMention(text: string, cursor: number) {
     const before = text.slice(0, cursor);
     const atIdx = before.lastIndexOf("@");
@@ -682,15 +689,26 @@
   {/if}
 
   <div class="flex items-center gap-1 px-2 py-2 rounded-full bg-[#191919] border border-[#252525] shadow-lg transition-all duration-200 focus-within:border-[var(--omni-accent)]" role="search">
-    <button
-      type="button"
-      class="flex items-center justify-center w-10 h-10 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text"
-      aria-label={context.plus}
-      onclick={plusAction}
-      disabled={attaching}
-    >
-      <MaterialIcon name="add" size={20} class={query ? "text-[var(--omni-accent)]" : ""} />
-    </button>
+    {#if contextKey === "chat"}
+      <button
+        type="button"
+        class="flex items-center justify-center w-10 h-10 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text"
+        aria-label={context.plus}
+        onclick={plusAction}
+        disabled={attaching}
+      >
+        <MaterialIcon name="add" size={20} class={query ? "text-[var(--omni-accent)]" : ""} />
+      </button>
+    {:else if contextKey === "conversations"}
+      <button
+        type="button"
+        class="flex items-center justify-center w-10 h-10 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text"
+        aria-label="Start meeting"
+        onclick={startMeetingAction}
+      >
+        <MaterialIcon name="mic" size={20} />
+      </button>
+    {/if}
 
     <input
       bind:this={inputEl}
@@ -705,7 +723,7 @@
     />
 
     {#if !query && !app.omnibarFocused && contextKey !== "chat"}
-      <div class="omnibar-hint-track pointer-events-none text-sm text-text-muted" aria-hidden="true" transition:fade={{ duration: 200 }}>
+      <div class="omnibar-hint-track pointer-events-none text-sm text-text-muted" aria-hidden="true" transition:fade={{ duration: 200 }} style:left={contextKey === "conversations" ? "3rem" : "0.5rem"}>
         <div class="omnibar-hints">
           {#each hintList as hint, index (index)}
             <span>{hint}</span>
