@@ -94,7 +94,7 @@
   }
 </script>
 
-<div class="flex items-center justify-between h-14 px-3 bg-[#111111]" data-tauri-drag-region style="-webkit-app-region: drag">
+<div class="flex items-center justify-between h-14 px-3 bg-[#111111]" data-tauri-drag-region="deep">
   {#if !app.mobile}
     <div class="flex-none flex items-center p-1 rounded-[20px] bg-[#191919] transition-all duration-200">
       <div class="flex items-center gap-2 h-9 px-2 transition-all duration-200">
@@ -126,10 +126,11 @@
               aria-selected={true}
               tabindex="0"
               class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 gap-1 text-white transition-all duration-200"
+              data-tauri-drag-region="deep"
             >
               <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
               {#if tab.id === "timeline"}
-                <div class="sub-tabs-wrap" class:open={app.screen === "timeline"}>
+                <div class="sub-tabs-wrap" class:open={app.screen === "timeline"} data-tauri-drag-region="false">
                   <div class="sub-tabs-inner">
                     {#each timelineSubTabs as st (st.id)}
                       <button
@@ -146,7 +147,7 @@
                   </div>
                 </div>
               {:else if tab.id === "workspace"}
-                <div class="sub-tabs-wrap" class:open={app.screen === "workspace"}>
+                <div class="sub-tabs-wrap" class:open={app.screen === "workspace"} data-tauri-drag-region="false">
                   <div class="sub-tabs-inner">
                     {#each workspaceSubTabs as st (st.id)}
                       <button
