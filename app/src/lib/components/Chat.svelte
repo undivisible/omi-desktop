@@ -375,7 +375,7 @@
       aria-label="Open companion"
       onclick={() => void openCompanion()}
     >
-      {#if menuExpanded}<span>companion</span>{:else}<span>comp</span>{/if}
+      <span class="truncate">companion</span>
     </button>
 
     <div class="rail-list">
@@ -402,7 +402,7 @@
       aria-label={menuExpanded ? "Show fewer chats" : "Show more chats"}
       onclick={() => (menuExpanded = !menuExpanded)}
     >
-      {#if menuExpanded}<span>show less</span>{:else}<span>more</span>{/if}
+      <span class="truncate">{menuExpanded ? "show less" : "show more"}</span>
     </button>
   </aside>
 
@@ -412,10 +412,6 @@
         <div class="empty-chat">
           {#if currents.length > 0}
             <div class="currents-shell">
-              <div class="currents-title">
-                <MaterialIcon name="auto_awesome" size={16} />
-                <span>Currents</span>
-              </div>
               <div class="currents-grid">
                 {#each currents.slice(0, 6) as card (card.id)}
                   <button type="button" class="current-card" onclick={() => { if (card.target === "workspace") { app.screen = "workspace"; if (card.kind === "task") app.workspaceView = "tasks"; } else if (card.target === "timeline") { app.screen = "timeline"; app.timelineView = "memories"; } else { app.screen = "chat"; } }}>
@@ -477,24 +473,32 @@
 
 <style>
   .chat-layout {
+    position: relative;
     display: flex;
     height: 100%;
     min-height: 0;
   }
   .thread-rail {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 20;
     display: flex;
     flex-direction: column;
     align-items: stretch;
     gap: 6px;
-    padding: 10px 8px;
+    padding: 10px 6px;
     background: #111111;
     border-right: 1px solid #252525;
-    width: 120px;
+    border-radius: 0 16px 16px 0;
+    box-shadow: 2px 0 12px rgba(0, 0, 0, 0.25);
+    width: 56px;
     transition: width 180ms ease;
-    flex-shrink: 0;
   }
   .thread-rail.expanded {
     width: 180px;
+    border-radius: 0 20px 20px 0;
   }
   .rail-list {
     flex: 1;
@@ -547,6 +551,7 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
+    margin-left: 56px;
   }
   .messages {
     flex: 1;
@@ -555,7 +560,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 0 16px 80px;
+    padding: 0 clamp(20px, 5vw, 80px) 80px;
     max-width: 880px;
     margin: 0 auto;
     width: 100%;
@@ -573,19 +578,13 @@
     width: min(520px, 92%);
     display: flex;
     flex-direction: column;
-    gap: 12px;
-  }
-  .currents-title {
-    display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-soft);
+    gap: 12px;
   }
   .currents-grid {
     display: grid;
+    width: 100%;
     gap: 8px;
   }
   .current-card {
@@ -729,19 +728,22 @@
     text-decoration: underline;
   }
   .chat-layout.mobile .thread-rail {
-    width: 100px;
-    padding: 8px 6px;
+    width: 48px;
+    padding: 8px 4px;
   }
   .chat-layout.mobile .thread-rail.expanded {
     width: 152px;
   }
+  .chat-layout.mobile .chat {
+    margin-left: 48px;
+  }
   .chat-layout.mobile .rail-btn {
-    font-size: 11px;
+    font-size: 10px;
     min-height: 28px;
-    padding: 5px 6px;
+    padding: 5px 4px;
   }
   .chat-layout.mobile .messages {
-    padding: 0 10px 72px;
+    padding: 0 12px 72px;
   }
   .chat-layout.mobile .bubble {
     max-width: 94%;

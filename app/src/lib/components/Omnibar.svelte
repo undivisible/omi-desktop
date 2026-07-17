@@ -13,11 +13,15 @@
     saveSettings,
     searchConversations,
     searchMemories,
+    searchMemorySources,
     searchNotes,
+    searchTimeline,
     searchWorkspaceFiles,
+    createTask,
+    extractKnowledge,
   } from "$lib/tauri";
 
-  type ContextKey = "chat" | "conversations" | "rewind" | "memories" | "location" | "projects" | "notes" | "tasks" | "calendar";
+  type ContextKey = "chat" | "settings" | "conversations" | "rewind" | "memories" | "location" | "projects" | "notes" | "tasks" | "calendar";
 
   type SearchItem = {
     id: string;
@@ -29,11 +33,12 @@
   };
 
   const contexts: Record<ContextKey, { label: string; placeholder: string; accent: string; plus: string; send: string; showModel: boolean }> = {
-    chat: { label: "Chat", placeholder: "Ask anything…", accent: "#3b82f6", plus: "Attach files", send: "Send", showModel: true },
+    chat: { label: "Chat", placeholder: "Message Omi…", accent: "#3b82f6", plus: "Attach files", send: "Send", showModel: true },
+    settings: { label: "Settings", placeholder: "Search settings…", accent: "#a1a1aa", plus: "Search settings", send: "Search", showModel: false },
     conversations: { label: "Conversations", placeholder: "Search conversations…", accent: "#06b6d4", plus: "New chat", send: "Search", showModel: false },
-    rewind: { label: "Rewind", placeholder: "Search rewind…", accent: "#2563eb", plus: "Search", send: "Search", showModel: false },
+    rewind: { label: "Rewind", placeholder: "Search rewind…", accent: "#2563eb", plus: "Search rewind", send: "Search", showModel: false },
     memories: { label: "Memories", placeholder: "Search memories…", accent: "#10b981", plus: "New memory", send: "Search", showModel: false },
-    location: { label: "Location", placeholder: "Search locations…", accent: "#84cc16", plus: "Add location", send: "Search", showModel: false },
+    location: { label: "Location", placeholder: "Search location…", accent: "#84cc16", plus: "Add location", send: "Search", showModel: false },
     projects: { label: "Projects", placeholder: "Search projects…", accent: "#f97316", plus: "New project", send: "Search", showModel: false },
     notes: { label: "Notes", placeholder: "Search notes…", accent: "#f59e0b", plus: "New note", send: "Search", showModel: false },
     tasks: { label: "Tasks", placeholder: "Search tasks…", accent: "#f43f5e", plus: "New task", send: "Search", showModel: false },
@@ -52,9 +57,13 @@
   let modelQuery = $state("");
   let highlightedModel = $state<{ provider: string; model: string } | null>(null);
   let modelsLoading = $state(false);
+  let placeholder = $state(contexts.chat.placeholder);
+  let placeholderIndex = $state(0);
+  let placeholderTimer: ReturnType<typeof setInterval> | null = null;
 
   const contextKey = $derived<ContextKey>(
     app.screen === "chat" ? "chat" :
+    app.screen === "settings" ? "settings" :
     app.screen === "timeline" ? app.timelineView :
     app.screen === "workspace" ? app.workspaceView :
     "chat"
@@ -66,23 +75,53 @@
   const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
   const chatProviders = $derived(connectedProviders(app.settings, app.providerKeys));
 
+  const staticPlaceholder = $derived(contextKey === "chat" ? "Message Omi…" : context.placeholder);
+  const hints = $derived(contextKey === "chat" ? app.conversationSearchHints : (app.globalSearchHints[contextKey] || []));
+
   const commands: SearchItem[] = [
-    { id: "cmd-new-chat", title: "New chat", icon: "chat", category: "Command", action: () => { app.screen = "chat"; app.activeThreadId = ""; app.chatMode = "chat"; close(); } },
-    { id: "cmd-new-note", title: "New note", icon: "note_add", category: "Command", action: () => { app.screen = "workspace"; app.workspaceView = "notes"; app.openNotePath = ""; close(); } },
-    { id: "cmd-settings", title: "Settings", icon: "settings", category: "Command", action: () => { app.screen = "settings"; close(); } },
-    { id: "cmd-tasks", title: "Tasks", icon: "task_alt", category: "Command", action: () => { app.screen = "workspace"; app.workspaceView = "tasks"; close(); } },
-    { id: "cmd-memories", title: "Memories", icon: "psychology", category: "Command", action: () => { app.screen = "timeline"; app.timelineView = "memories"; close(); } },
-    { id: "cmd-conversations", title: "Conversations", icon: "forum", category: "Command", action: () => { app.screen = "timeline"; app.timelineView = "conversations"; close(); } },
+    { id: "cmd-new-chat", title: "New chat", icon: "chat", category: "Command", action: () => { clearAll(); app.screen = "chat"; app.activeThreadId = ""; app.chatMode = "chat"; } },
+    { id: "cmd-new-note", title: "New note", icon: "note_add", category: "Command", action: () => { clearAll(); app.screen = "workspace"; app.workspaceView = "notes"; app.openNotePath = ""; } },
+    { id: "cmd-settings", title: "Settings", icon: "settings", category: "Command", action: () => { clearAll(); app.screen = "settings"; } },
+    { id: "cmd-tasks", title: "Tasks", icon: "task_alt", category: "Command", action: () => { clearAll(); app.screen = "workspace"; app.workspaceView = "tasks"; } },
+    { id: "cmd-memories", title: "Memories", icon: "psychology", category: "Command", action: () => { clearAll(); app.screen = "timeline"; app.timelineView = "memories"; } },
+    { id: "cmd-conversations", title: "Conversations", icon: "forum", category: "Command", action: () => { clearAll(); app.screen = "timeline"; app.timelineView = "conversations"; } },
   ];
 
-  function close() {
-    query = "";
+  function clearResults() {
     results = [];
     selected = -1;
     mentionMode = false;
     mentionStart = -1;
-    app.globalSearchQuery = "";
   }
+
+  function clearAll() {
+    query = "";
+    app.omnibarDraft = "";
+    app.globalSearchQuery = "";
+    clearResults();
+  }
+
+  $effect(() => {
+    const list = hints;
+    placeholderIndex = 0;
+    placeholder = list[0] || staticPlaceholder;
+    if (placeholderTimer) clearInterval(placeholderTimer);
+    if (list.length > 1) {
+      placeholderTimer = setInterval(() => {
+        placeholderIndex = (placeholderIndex + 1) % list.length;
+        placeholder = list[placeholderIndex];
+      }, 3000);
+    }
+    return () => { if (placeholderTimer) clearInterval(placeholderTimer); };
+  });
+
+  $effect(() => {
+    if (contextKey === "chat") {
+      query = app.omnibarDraft;
+    } else {
+      query = app.globalSearchQuery;
+    }
+  });
 
   function fuzzyMatch(text: string, q: string): boolean {
     const t = text.toLowerCase();
@@ -113,113 +152,150 @@
 
   async function runSearch(q: string) {
     if (!q.trim()) {
-      results = [];
-      selected = -1;
+      clearResults();
       return;
     }
 
     loading = true;
     const items: SearchItem[] = [];
 
-    for (const cmd of commands) {
-      if (fuzzyMatch(cmd.title, q) || fuzzyMatch(cmd.category, q)) {
-        items.push(cmd);
+    if (contextKey !== "chat") {
+      for (const cmd of commands) {
+        if (fuzzyMatch(cmd.title, q) || fuzzyMatch(cmd.category, q)) {
+          items.push(cmd);
+        }
       }
     }
 
     try {
-      const settingsHits = searchSettings(q);
-      for (const hit of settingsHits.slice(0, 5)) {
-        items.push({
-          id: `setting-${hit.sectionId}-${hit.settingLabel}`,
-          title: hit.settingLabel,
-          subtitle: hit.sectionLabel,
-          icon: "settings",
-          category: "Settings",
-          action: () => {
-            app.settingsSection = hit.sectionId as typeof app.settingsSection;
-            app.screen = "settings";
-            close();
-          },
-        });
-      }
-    } catch {}
-
-    try {
-      const memoryHits = await searchMemories(q, 8);
-      for (const hit of memoryHits) {
-        items.push({
-          id: `memory-${hit.id}`,
-          title: hit.title,
-          subtitle: `Memory · ${hit.score}%`,
-          icon: "psychology",
-          category: "Memories",
-          action: () => { app.screen = "timeline"; app.timelineView = "memories"; close(); },
-        });
-      }
-    } catch {}
-
-    try {
-      const noteHits = await searchNotes(q, 6);
-      for (const hit of noteHits) {
-        const note = hit.note;
-        items.push({
-          id: `note-${note.path}`,
-          title: note.title || note.path.split("/").pop() || note.path,
-          subtitle: note.summary || note.path,
-          icon: "description",
-          category: "Notes",
-          action: () => { app.openNotePath = note.path; app.screen = "workspace"; app.workspaceView = "notes"; close(); },
-        });
-      }
-    } catch {}
-
-    try {
-      const convs = await searchConversations(q, undefined, 6);
-      for (const conv of convs) {
-        items.push({
-          id: `conv-${conv.id}`,
-          title: conv.title || "Conversation",
-          subtitle: conv.snippet,
-          icon: "mic",
-          category: "Conversations",
-          action: () => { app.openConversationId = String(conv.id); app.screen = "timeline"; app.timelineView = "conversations"; close(); },
-        });
-      }
-    } catch {}
-
-    try {
-      const threads = await getChatThreads();
-      const lowerQ = q.toLowerCase();
-      for (const thread of threads) {
-        const titleMatch = (thread.title || "").toLowerCase().includes(lowerQ);
-        const msgMatch = thread.messages.some((m) => m.text.toLowerCase().includes(lowerQ));
-        if (titleMatch || msgMatch) {
-          const matchMsg = thread.messages.find((m) => m.text.toLowerCase().includes(lowerQ));
+      if (contextKey === "settings") {
+        const settingsHits = searchSettings(q);
+        for (const hit of settingsHits.slice(0, 8)) {
           items.push({
-            id: `thread-${thread.id}`,
-            title: thread.title || "Untitled chat",
-            subtitle: matchMsg ? matchMsg.text.slice(0, 80) : thread.messages.at(-1)?.text.slice(0, 80) || "",
-            icon: "chat",
-            category: "Chats",
-            action: () => { app.activeThreadId = thread.id; app.chatMode = "chat"; app.screen = "chat"; close(); },
+            id: `setting-${hit.sectionId}-${hit.settingLabel}`,
+            title: hit.settingLabel,
+            subtitle: hit.sectionLabel,
+            icon: "settings",
+            category: "Settings",
+            action: () => { app.settingsSection = hit.sectionId as typeof app.settingsSection; app.screen = "settings"; clearResults(); },
           });
         }
-      }
-    } catch {}
-
-    try {
-      const files = await searchWorkspaceFiles(q, 6);
-      for (const file of files) {
-        const filePath = file.source || file.id;
-        items.push({
-          id: `file-${file.id}`,
-          title: file.title || filePath.split("/").pop() || filePath,
-          subtitle: filePath,
-          icon: "folder_open",
-          category: "Files",
-          action: () => { void openFile(filePath); },
-        });
+      } else if (contextKey === "conversations") {
+        const convs = await searchConversations(q, undefined, 8);
+        for (const conv of convs) {
+          items.push({
+            id: `conv-${conv.id}`,
+            title: conv.title || "Conversation",
+            subtitle: conv.snippet,
+            icon: "mic",
+            category: "Conversations",
+            action: () => { app.openConversationId = String(conv.id); app.screen = "timeline"; app.timelineView = "conversations"; clearResults(); },
+          });
+        }
+      } else if (contextKey === "rewind") {
+        const timeline = await searchTimeline(q);
+        for (const item of timeline.slice(0, 8)) {
+          items.push({
+            id: `rewind-${item.id}`,
+            title: item.app_name || item.segment_type,
+            subtitle: item.preview_text,
+            icon: "history",
+            category: "Rewind",
+            action: () => { app.screen = "timeline"; app.timelineView = "rewind"; clearResults(); },
+          });
+        }
+      } else if (contextKey === "memories") {
+        const [sources, memoryHits] = await Promise.all([
+          searchMemorySources(q, 8).catch(() => [] as import("$lib/tauri").MemorySource[]),
+          searchMemories(q, 8).catch(() => [] as import("$lib/tauri").MemorySearchHit[]),
+        ]);
+        for (const hit of memoryHits) {
+          items.push({
+            id: `memory-${hit.id}`,
+            title: hit.title,
+            subtitle: `Memory · ${hit.score}%`,
+            icon: "psychology",
+            category: "Memories",
+            action: () => { app.screen = "timeline"; app.timelineView = "memories"; clearResults(); },
+          });
+        }
+        for (const src of sources) {
+          items.push({
+            id: `source-${src.id}`,
+            title: src.title,
+            subtitle: src.source,
+            icon: "folder_open",
+            category: src.source_type || "Source",
+            action: () => { app.screen = "timeline"; app.timelineView = "memories"; clearResults(); },
+          });
+        }
+      } else if (contextKey === "notes") {
+        const noteHits = await searchNotes(q, 8);
+        for (const hit of noteHits) {
+          const note = hit.note;
+          items.push({
+            id: `note-${note.path}`,
+            title: note.title || note.path.split("/").pop() || note.path,
+            subtitle: note.summary || note.path,
+            icon: "description",
+            category: "Notes",
+            action: () => { app.openNotePath = note.path; app.screen = "workspace"; app.workspaceView = "notes"; clearResults(); },
+          });
+        }
+      } else if (contextKey === "projects") {
+        const files = await searchWorkspaceFiles(q, 8);
+        for (const file of files) {
+          const filePath = file.source || file.id;
+          items.push({
+            id: `file-${file.id}`,
+            title: file.title || filePath.split("/").pop() || filePath,
+            subtitle: filePath,
+            icon: "folder_open",
+            category: "Files",
+            action: () => { void openFile(filePath); clearResults(); },
+          });
+        }
+      } else if (contextKey === "chat") {
+        const threads = await getChatThreads();
+        const lowerQ = q.toLowerCase();
+        for (const thread of threads) {
+          const titleMatch = (thread.title || "").toLowerCase().includes(lowerQ);
+          const msgMatch = thread.messages.some((m) => m.text.toLowerCase().includes(lowerQ));
+          if (titleMatch || msgMatch) {
+            const matchMsg = thread.messages.find((m) => m.text.toLowerCase().includes(lowerQ));
+            items.push({
+              id: `thread-${thread.id}`,
+              title: thread.title || "Untitled chat",
+              subtitle: matchMsg ? matchMsg.text.slice(0, 80) : thread.messages.at(-1)?.text.slice(0, 80) || "",
+              icon: "chat",
+              category: "Chats",
+              action: () => { app.activeThreadId = thread.id; app.chatMode = "chat"; app.screen = "chat"; clearResults(); },
+            });
+          }
+        }
+        const memoryHits = await searchMemories(q, 4).catch(() => [] as import("$lib/tauri").MemorySearchHit[]);
+        for (const hit of memoryHits) {
+          items.push({
+            id: `memory-${hit.id}`,
+            title: hit.title,
+            subtitle: `Memory · ${hit.score}%`,
+            icon: "psychology",
+            category: "Memories",
+            action: () => { app.screen = "timeline"; app.timelineView = "memories"; clearResults(); },
+          });
+        }
+        const noteHits = await searchNotes(q, 4).catch(() => [] as import("$lib/tauri").NoteSearchHit[]);
+        for (const hit of noteHits) {
+          const note = hit.note;
+          items.push({
+            id: `note-${note.path}`,
+            title: note.title || note.path.split("/").pop() || note.path,
+            subtitle: note.summary || note.path,
+            icon: "description",
+            category: "Notes",
+            action: () => { app.openNotePath = note.path; app.screen = "workspace"; app.workspaceView = "notes"; clearResults(); },
+          });
+        }
       }
     } catch {}
 
@@ -232,7 +308,7 @@
     try {
       const { openPath } = await import("@tauri-apps/plugin-opener");
       await openPath(filePath);
-      close();
+      clearResults();
     } catch {
       showToast(`Cannot open ${filePath.split("/").pop()}`);
     }
@@ -309,6 +385,39 @@
       app.chatMode = "chat";
       return;
     }
+    if (contextKey === "tasks") {
+      const title = query.trim() || "New task";
+      void createTask(title).then(() => showToast(`Task created: ${title}`)).catch((error) => showToast(error instanceof Error ? error.message : "Could not create task"));
+      return;
+    }
+    if (contextKey === "memories") {
+      const text = query.trim();
+      if (!text) { showToast("Type a memory to extract"); return; }
+      void extractKnowledge(text).then((r) => showToast(`Extracted ${r.entities_added} entities`)).catch((error) => showToast(error instanceof Error ? error.message : "Could not extract memory"));
+      return;
+    }
+    if (contextKey === "projects") {
+      app.activeProjectId = "";
+      app.screen = "workspace";
+      app.workspaceView = "projects";
+      return;
+    }
+    if (contextKey === "calendar") {
+      showToast("Create events in your calendar app");
+      return;
+    }
+    if (contextKey === "settings") {
+      app.screen = "settings";
+      return;
+    }
+    if (contextKey === "rewind") {
+      void runSearch(query);
+      return;
+    }
+    if (contextKey === "location") {
+      showToast("Location capture coming soon");
+      return;
+    }
     app.activeThreadId = "";
     app.screen = "chat";
     app.chatMode = "chat";
@@ -334,13 +443,19 @@
   function onInput(e: Event) {
     const target = e.target as HTMLInputElement;
     query = target.value;
-    app.omnibarDraft = query;
-    detectMention(query, target.selectionStart ?? query.length);
+    if (contextKey === "chat") {
+      app.omnibarDraft = query;
+      detectMention(query, target.selectionStart ?? query.length);
+    } else {
+      app.globalSearchQuery = query;
+    }
 
     if (searchTimer) clearTimeout(searchTimer);
     if (!query.trim()) {
-      results = [];
-      selected = -1;
+      clearResults();
+      return;
+    }
+    if (contextKey === "chat" && !mentionMode) {
       loading = false;
       return;
     }
@@ -357,8 +472,7 @@
         return;
       }
       if (results.length > 0) {
-        results = [];
-        selected = -1;
+        clearResults();
       } else {
         inputEl?.blur();
       }
@@ -409,10 +523,7 @@
       query += mention;
     }
     app.omnibarDraft = query;
-    mentionMode = false;
-    mentionStart = -1;
-    results = [];
-    selected = -1;
+    clearResults();
     queueMicrotask(() => {
       inputEl?.focus();
       const pos = query.length;
@@ -422,23 +533,26 @@
 
   function submit() {
     const content = query.trim();
-    if (!content || app.busy) return;
+    if (app.busy) return;
     if (contextKey === "chat") {
+      if (!content && !app.omnibarAttachments.length) return;
       app.omnibarPendingMessage = content;
       app.screen = "chat";
       app.chatMode = "chat";
       query = "";
       app.omnibarDraft = "";
-      results = [];
-      selected = -1;
+      clearResults();
       return;
     }
+    if (!content) return;
     app.globalSearchQuery = content;
-    app.globalSearchOpen = true;
-    query = "";
-    app.omnibarDraft = "";
-    results = [];
-    selected = -1;
+    void runSearch(content).then(() => {
+      if (results.length > 0) {
+        selected = 0;
+        clickResult(results[0]);
+      }
+    });
+    app.omnibarSubmittedAt = Date.now();
   }
 
   function openModelPicker() {
@@ -496,8 +610,7 @@
     app.omnibarFocused = false;
     setTimeout(() => {
       if (!app.omnibarFocused && !app.omnibarModelPickerOpen) {
-        results = [];
-        selected = -1;
+        clearResults();
       }
     }, 150);
   }
@@ -572,7 +685,7 @@
     </div>
   {/if}
 
-  <div class="flex items-center gap-1 px-2 py-2 rounded-[20px] bg-[#191919] border border-[#252525] shadow-lg transition-colors focus-within:border-[var(--omni-accent)]" role="search">
+  <div class="flex items-center gap-1 px-2 py-2 rounded-full bg-[#191919] border border-[#252525] shadow-lg transition-colors focus-within:border-[var(--omni-accent)]" role="search">
     <button
       type="button"
       class="flex items-center justify-center w-10 h-10 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text"
@@ -580,7 +693,7 @@
       onclick={plusAction}
       disabled={attaching}
     >
-      <MaterialIcon name={contextKey === "chat" ? "add" : "edit"} size={20} class={query ? "text-[var(--omni-accent)]" : ""} />
+      <MaterialIcon name="add" size={20} class={query ? "text-[var(--omni-accent)]" : ""} />
     </button>
 
     <input
@@ -590,7 +703,7 @@
       onkeydown={onKeydown}
       onfocus={onFocus}
       onblur={onBlur}
-      placeholder={context.placeholder}
+      placeholder={placeholder}
       aria-label="{context.label} — type to search or chat"
       class="flex-1 min-w-0 bg-transparent border-0 text-text text-sm outline-none placeholder:text-text-muted"
     />

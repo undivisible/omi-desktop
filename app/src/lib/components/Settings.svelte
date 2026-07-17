@@ -50,23 +50,18 @@
     ["about", "About", "info"],
   ];
 
-  let query = $state("");
   const visibleSections = $derived.by(() => {
-    const needle = query.trim();
+    const needle = app.globalSearchQuery.trim();
     if (!needle) return sections;
     const indexMatches = new Set(searchSettings(needle).map((item) => item.sectionId));
     return sections.filter(
-      ([id, label]) => indexMatches.has(id as SettingsSection) || fuzzyIncludes(label, query),
+      ([id, label]) => indexMatches.has(id as SettingsSection) || fuzzyIncludes(label, app.globalSearchQuery),
     );
   });
-  const searching = $derived(query.trim().length > 0);
+  const searching = $derived(app.globalSearchQuery.trim().length > 0);
 </script>
 
 <div class="settings">
-  <div class="settings-search">
-    <MaterialIcon name="search" size={15} />
-    <input bind:value={query} placeholder="Search settings…" aria-label="Search settings" />
-  </div>
   <div class="settings-content">
     {#if searching}
       <section class="settings-results" aria-label="Settings search results">
@@ -147,8 +142,6 @@
   .settings { flex: 1; width: 100%; min-height: 0; margin: 0; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
   .settings-content { display: grid; grid-template-columns: 180px minmax(0, 1fr); flex: 1; min-height: 0; }
   .settings-nav { flex: 0 0 180px; min-height: 0; overflow-y: auto; border-right: 1px solid var(--border-subtle); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
-  .settings-search { display: flex; align-items: center; width: 100%; gap: 8px; min-height: 40px; margin: 0; padding: 0 12px; color: var(--text-muted); background: var(--bg-element); border-bottom: 1px solid var(--border-subtle); border-radius: 0; }
-  .settings-search input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; }
   .settings-empty { margin: 8px 10px; color: var(--text-muted); font-size: 12px; }
   .settings-nav button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text-soft); border-radius: 4px; padding: 10px; font: inherit; cursor: pointer; text-align: left; }
   .settings-nav button.on, .settings-nav button:hover { background: var(--bg-active); color: var(--text); }

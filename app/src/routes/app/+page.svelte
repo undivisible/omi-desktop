@@ -8,7 +8,6 @@
   import Workspace from "$lib/components/Workspace.svelte";
   import Notch from "$lib/components/Notch.svelte";
   import MeetingOverlay from "$lib/components/MeetingOverlay.svelte";
-  import GlobalSearch from "$lib/components/GlobalSearch.svelte";
   import { listeningResumeKey } from "$lib/listening-resume";
   import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
   import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession, saveSettings, dictationStart, dictationStop, typeText } from "$lib/tauri";
@@ -85,17 +84,6 @@
       togglingRecordShortcut = false;
     }
   }
-
-  onMount(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
-        e.preventDefault();
-        app.globalSearchOpen = !app.globalSearchOpen;
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
 
   onMount(() => {
     let unlistenShortcut: (() => void) | undefined;
@@ -243,7 +231,6 @@
     <MeetingOverlay />
   {:else}
     <div class="shell">
-      <GlobalSearch />
       <div class="body">
         {#if !app.onboarded}
           <div class="fade-shell" in:fade={{ duration: 240 }}>

@@ -190,6 +190,14 @@
 
   const activeProject = $derived(app.projects.find((project) => project.id === app.activeProjectId));
 
+  const visibleProjects = $derived(
+    app.projects.filter((project) => {
+      const q = app.globalSearchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return project.name.toLowerCase().includes(q);
+    }),
+  );
+
   async function newChat(companion = false) {
     if (companion && app.companionThreadId && app.threads.some((thread) => thread.id === app.companionThreadId)) {
       openThread(app.companionThreadId);
@@ -327,7 +335,7 @@
   <main class="flex-1 min-h-0 flex flex-col min-w-0">
     <div class="relative flex-1 min-h-0">
       {#key app.screen}
-        <div class="absolute inset-0 flex flex-col min-h-0 overflow-auto" in:fade={{ duration: 160 }}>
+        <div class="absolute inset-0 flex flex-col min-h-0 overflow-auto pb-24" in:fade={{ duration: 160 }}>
           {#if app.screen === "settings"}
             <Settings />
           {:else if app.screen === "chat"}
@@ -351,8 +359,8 @@
                 </div>
                 <div class="grid grid-cols-[minmax(200px,260px)_minmax(0,720px)] gap-10 max-w-[1120px] mx-auto max-[720px]:grid-cols-1 max-[720px]:gap-7">
                   <div class="flex flex-col min-h-[180px] m-0 border-t border-b border-border-subtle" aria-label="Projects">
-                    {#each app.projects as project (project.id)}<button type="button" class="flex items-center justify-between gap-3 p-3 text-left rounded-lg mb-1 border-0 cursor-pointer text-xs transition-colors duration-100 {project.id === app.activeProjectId ? 'bg-bg-active' : 'bg-transparent hover:bg-bg-active'}" onclick={() => void selectProject(project.id)}><div class="flex items-center gap-2.5 min-w-0"><MaterialIcon name="folder" size={18} class="text-text-muted" /><span class="overflow-hidden text-ellipsis whitespace-nowrap text-text">{project.name}</span></div><small class="flex-[0_0_auto] text-text-muted text-[11px]">{project.files.length + project.sources.length} sources</small></button>{/each}
-                    {#if !app.projects.length}<p class="m-0 p-3 text-text-muted text-xs leading-relaxed">Create a project to give Omi shared context.</p>{/if}
+                    {#each visibleProjects as project (project.id)}<button type="button" class="flex items-center justify-between gap-3 p-3 text-left rounded-lg mb-1 border-0 cursor-pointer text-xs transition-colors duration-100 {project.id === app.activeProjectId ? 'bg-bg-active' : 'bg-transparent hover:bg-bg-active'}" onclick={() => void selectProject(project.id)}><div class="flex items-center gap-2.5 min-w-0"><MaterialIcon name="folder" size={18} class="text-text-muted" /><span class="overflow-hidden text-ellipsis whitespace-nowrap text-text">{project.name}</span></div><small class="flex-[0_0_auto] text-text-muted text-[11px]">{project.files.length + project.sources.length} sources</small></button>{/each}
+                    {#if !visibleProjects.length}<p class="m-0 p-3 text-text-muted text-xs leading-relaxed">{app.globalSearchQuery ? "No matching projects." : "Create a project to give Omi shared context."}</p>{/if}
                   </div>
                   {#if activeProject}
                     <section class="min-w-0">
@@ -388,7 +396,9 @@
     </div>
   </main>
 
-  <footer class="flex justify-center px-4 pt-2 pb-3 bg-bg z-30">
-    <Omnibar />
-  </footer>
+  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-[600px] px-4 pointer-events-none">
+    <div class="pointer-events-auto">
+      <Omnibar />
+    </div>
+  </div>
 </div>

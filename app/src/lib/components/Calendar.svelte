@@ -7,6 +7,14 @@
   let events = $state<CalendarEvent[]>([]);
   let loading = $state(false);
 
+  const visibleEvents = $derived(
+    events.filter((event) => {
+      const q = app.globalSearchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return event.title.toLowerCase().includes(q) || formatTime(event.start).toLowerCase().includes(q);
+    }),
+  );
+
   async function load() {
     if (loading) return;
     loading = true;
@@ -50,11 +58,11 @@
 
   {#if loading && !events.length}
     <div class="calendar-empty">Loading calendar…</div>
-  {:else if !events.length}
-    <div class="calendar-empty">No upcoming events.</div>
+  {:else if !visibleEvents.length}
+    <div class="calendar-empty">{app.globalSearchQuery ? "No matching events." : "No upcoming events."}</div>
   {:else}
     <ul class="calendar-list" aria-label="Upcoming calendar events">
-      {#each events as event (event.slug)}
+      {#each visibleEvents as event (event.slug)}
         <li class="calendar-event">
           <div class="calendar-meta">
             <span class="calendar-title">{event.title}</span>

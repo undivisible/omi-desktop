@@ -7,7 +7,7 @@
 
 /* Theme tokens as Tailwind theme values */
 @theme {
-  --color-bg: #0f0f0f;
+  --color-bg: #111111;
   --color-bg-elevated: #191919;
   --color-bg-element: #252525;
   --color-bg-hover: #333333;
@@ -34,7 +34,7 @@
 /* Legacy CSS variable bridge (so old components still work) */
 :root {
   /* Paper dark tokens */
-  --color-bg: #0f0f0f;
+  --color-bg: #111111;
   --color-bg-elevated: #191919;
   --color-bg-element: #252525;
   --color-bg-hover: #333333;

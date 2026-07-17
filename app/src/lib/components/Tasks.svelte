@@ -32,6 +32,11 @@
     tasks.filter((t) => {
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
       if (sourceFilter !== "all" && (t.source ?? "manual") !== sourceFilter) return false;
+      const q = app.globalSearchQuery.trim().toLowerCase();
+      if (q) {
+        const hay = `${t.title} ${t.description ?? ""} ${t.source ?? ""} ${t.priority}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     }),
   );

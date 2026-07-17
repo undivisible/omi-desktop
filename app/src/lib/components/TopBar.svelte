@@ -83,7 +83,7 @@
   }
 </script>
 
-<div class="flex items-center gap-3 h-14 px-3 bg-[#111111]" data-tauri-drag-region>
+<div class="flex items-center gap-3 h-14 px-3 bg-[#111111]" data-tauri-drag-region style="-webkit-app-region: drag">
   {#if !app.mobile}
     <div class="hidden sm:flex items-center gap-2 h-10 px-3 rounded-[20px] bg-[#191919]" style="-webkit-app-region: no-drag">
       <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] bg-[#ff5f57] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Close" onclick={() => void close()}><span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none" aria-hidden="true">×</span></button>
@@ -96,7 +96,7 @@
     <div class="flex items-center p-1 rounded-[20px] bg-[#191919] overflow-x-auto scrollbar-none" role="tablist" style="-webkit-app-region: no-drag">
       {#each mainTabs as tab (tab.id)}
         {#if app.screen === tab.id}
-          <div role="tab" aria-selected={true} class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 text-white">
+          <div role="tab" aria-selected={true} class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 text-white transition-all duration-200 ease-out" style="-webkit-app-region: no-drag">
             <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
             {#if tab.id === "timeline"}
               <div class="flex items-center h-7 rounded-full bg-[#252525] p-1 gap-1">
@@ -105,7 +105,8 @@
                     type="button"
                     role="tab"
                     aria-selected={app.timelineView === st.id}
-                    class="h-7 px-2.5 rounded-full text-xs font-medium transition {app.timelineView === st.id ? 'bg-white text-black' : 'bg-[#333] text-white hover:bg-[#3d3d3d]'}"
+                    class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 ease-out {app.timelineView === st.id ? 'bg-white text-black' : 'bg-[#333] text-white hover:bg-[#3d3d3d]'}"
+                    style="-webkit-app-region: no-drag"
                     onclick={() => setTimelineView(st.id)}
                   >
                     {st.label}
@@ -119,7 +120,8 @@
                     type="button"
                     role="tab"
                     aria-selected={app.workspaceView === st.id}
-                    class="h-7 px-2.5 rounded-full text-xs font-medium transition {app.workspaceView === st.id ? 'bg-white text-black' : 'bg-[#333] text-white hover:bg-[#3d3d3d]'}"
+                    class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 ease-out {app.workspaceView === st.id ? 'bg-white text-black' : 'bg-[#333] text-white hover:bg-[#3d3d3d]'}"
+                    style="-webkit-app-region: no-drag"
                     onclick={() => setWorkspaceView(st.id)}
                   >
                     {st.label}
@@ -133,7 +135,8 @@
             type="button"
             role="tab"
             aria-selected={false}
-            class="h-9 px-3 rounded-full text-[13px] font-medium text-text-muted hover:text-text hover:bg-bg-element transition"
+            class="h-9 px-3 rounded-full text-[13px] font-medium text-text-muted hover:text-text hover:bg-bg-element transition-all duration-200 ease-out"
+            style="-webkit-app-region: no-drag"
             onclick={() => go(tab.id)}
           >
             {tab.label}
@@ -147,16 +150,9 @@
     <button
       type="button"
       class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text flex items-center justify-center"
-      aria-label="Profile"
-      onclick={() => openSettings("profile")}
-    >
-      <MaterialIcon name="person" size={18} />
-    </button>
-    <button
-      type="button"
-      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.settings.notchMode}
       class:text-text={app.settings.notchMode}
+      style="-webkit-app-region: no-drag"
       title="Notch"
       aria-label="Toggle notch"
       onclick={() => void toggleNotch()}
@@ -168,6 +164,7 @@
       class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.screen === "settings"}
       class:text-text={app.screen === "settings"}
+      style="-webkit-app-region: no-drag"
       title="Settings"
       aria-label="Settings"
       onclick={() => openSettings("profile")}

@@ -34,7 +34,6 @@
   let tree = $derived(buildTree(notes));
   let selected = $state<VaultNote | null>(null);
   let content = $state("");
-  let search = $state("");
   let results = $state<VaultNote[]>([]);
   let proposal = $state<NoteOverwriteProposal | null>(null);
   let newPath = $state("");
@@ -94,7 +93,7 @@
     try {
       selected = await getNote(path);
       content = localStorage.getItem(draftKey(path)) ?? selected.body;
-      search = "";
+      app.globalSearchQuery = "";
       results = [];
       notePrompt = "";
       noteChat = [];
@@ -116,7 +115,7 @@
   }
 
   async function runSearch() {
-    const query = search.trim();
+    const query = app.globalSearchQuery.trim();
     if (!query) { results = []; return; }
     try {
       results = (await searchNotes(query, 100)).map((hit) => ({ ...hit.note, body: "" }));
@@ -124,6 +123,13 @@
       error = cause instanceof Error ? cause.message : "Could not search notes.";
     }
   }
+
+  $effect(() => {
+    if (app.screen === "workspace" && app.workspaceView === "notes") {
+      app.globalSearchQuery;
+      void runSearch();
+    }
+  });
 
   async function create() {
     const path = newPath.trim().replace(/^\/+/, "");
@@ -562,11 +568,11 @@
       <div><button type="button" aria-label={sidebarCollapsed ? "Expand notes" : "Collapse notes"} onclick={() => { sidebarCollapsed = !sidebarCollapsed; }}><MaterialIcon name={sidebarCollapsed ? "right_panel_open" : "left_panel_close"} size={17} /></button>{#if !sidebarCollapsed}<button type="button" aria-label="New folder" onclick={() => { newFolder = "New folder"; }}><MaterialIcon name="create_new_folder" size={17} /></button><button type="button" aria-label="New note" onclick={() => { newPath = "Untitled.md"; }}><MaterialIcon name="note_add" size={17} /></button>{/if}</div>
     </div>
     {#if !sidebarCollapsed}
-      <div class="notes-search"><MaterialIcon name="search" size={15} /><input bind:value={search} oninput={() => void runSearch()} placeholder="Search notes" aria-label="Search notes" /></div>
+
       {#if newFolder}<form class="new-note" onsubmit={(event) => { event.preventDefault(); void createFolder(); }}><input bind:value={newFolder} aria-label="New folder name" /><button type="submit" disabled={creating}>Create</button></form>{/if}
       {#if newPath}<form class="new-note" onsubmit={(event) => { event.preventDefault(); void create(); }}><input bind:value={newPath} aria-label="New note path" /><button type="submit" disabled={creating}>Create</button></form>{/if}
       <div class="tree-list">
-        {#if search.trim()}{#each results as note (note.path)}<button type="button" class:active={selected?.path === note.path} onclick={() => requestSelect(note.path)} oncontextmenu={(event) => openNoteMenu(event, note.path)}><MaterialIcon name="description" size={15} />{note.title || titleFor(note.path)}</button>{/each}
+        {#if app.globalSearchQuery.trim()}{#each results as note (note.path)}<button type="button" class:active={selected?.path === note.path} onclick={() => requestSelect(note.path)} oncontextmenu={(event) => openNoteMenu(event, note.path)}><MaterialIcon name="description" size={15} />{note.title || titleFor(note.path)}</button>{/each}
         {:else if loading}<div class="empty">Loading notes…</div>
         {:else}{#each tree as item (item.path)}{@render TreeItem(item, selected?.path)}{/each}{#if !tree.length}<div class="empty">Create your first note.</div>{/if}{/if}
       </div>
@@ -639,8 +645,8 @@
 <style>
   .notes-shell { display:grid; grid-template-columns:250px minmax(0,1fr) 330px; height:100%; min-height:0; background:var(--bg); color:var(--text); transition:grid-template-columns .18s ease; }.notes-shell.tree-collapsed { grid-template-columns:46px minmax(0,1fr) 330px; }.notes-shell.context-collapsed { grid-template-columns:250px minmax(0,1fr) 46px; }.notes-shell.tree-collapsed.context-collapsed { grid-template-columns:46px minmax(0,1fr) 46px; }
   .notes-tree,.note-context { min-width:0; background:var(--bg-sidebar); padding:12px 10px; overflow:auto; }.notes-tree { border-right:1px solid var(--border-subtle); }.note-context { border-left:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:13px; }
-  .notes-heading,.notes-heading div,.notes-heading button,.notes-search,.editor-header,.editor-controls,.context-heading,.context-heading > div,.review-modal header,.review-modal footer { display:flex; align-items:center; }.notes-heading { justify-content:space-between; min-height:28px; padding:0 3px 10px; font-size:13px; font-weight:700; }.notes-heading div,.editor-controls { gap:4px; }.notes-heading button,.context-heading button,.review-modal button { display:grid; place-items:center; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.notes-heading button,.context-heading button { width:27px; height:27px; }.notes-heading button:hover,.context-heading button:hover { background:var(--bg-hover); color:var(--text); }
-  .notes-search { gap:6px; padding:8px 9px; background:var(--bg-element); color:var(--text-muted); }.notes-search input,.new-note input { width:100%; border:0; outline:0; background:transparent; color:var(--text); font-size:12px; }.new-note { display:flex; gap:4px; margin:8px 0; padding:5px 7px; background:var(--bg-element); }.new-note button,.note-menu button { border:0; background:transparent; color:var(--text); font-size:12px; cursor:pointer; }.new-note button { padding:3px 5px; }.tree-list { margin-top:10px; font-size:12px; }.tree-list button,summary { display:flex; align-items:center; gap:7px; width:100%; border:0; padding:6px; background:transparent; color:var(--text-muted); text-align:left; cursor:pointer; }summary { list-style:none; }summary::-webkit-details-marker { display:none; }.tree-list button:hover,.tree-list button.active { background:var(--bg-hover); color:var(--text); }.tree-children { margin-left:10px; }.collapsed-new { display:grid; place-items:center; width:26px; height:26px; margin:4px 0 0; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.collapsed-new:hover { color:var(--text); }
+  .notes-heading,.notes-heading div,.notes-heading button,.editor-header,.editor-controls,.context-heading,.context-heading > div,.review-modal header,.review-modal footer { display:flex; align-items:center; }.notes-heading { justify-content:space-between; min-height:28px; padding:0 3px 10px; font-size:13px; font-weight:700; }.notes-heading div,.editor-controls { gap:4px; }.notes-heading button,.context-heading button,.review-modal button { display:grid; place-items:center; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.notes-heading button,.context-heading button { width:27px; height:27px; }.notes-heading button:hover,.context-heading button:hover { background:var(--bg-hover); color:var(--text); }
+  .new-note input { width:100%; border:0; outline:0; background:transparent; color:var(--text); font-size:12px; }.new-note { display:flex; gap:4px; margin:8px 0; padding:5px 7px; background:var(--bg-element); }.new-note button,.note-menu button { border:0; background:transparent; color:var(--text); font-size:12px; cursor:pointer; }.new-note button { padding:3px 5px; }.tree-list { margin-top:10px; font-size:12px; }.tree-list button,summary { display:flex; align-items:center; gap:7px; width:100%; border:0; padding:6px; background:transparent; color:var(--text-muted); text-align:left; cursor:pointer; }summary { list-style:none; }summary::-webkit-details-marker { display:none; }.tree-list button:hover,.tree-list button.active { background:var(--bg-hover); color:var(--text); }.tree-children { margin-left:10px; }.collapsed-new { display:grid; place-items:center; width:26px; height:26px; margin:4px 0 0; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.collapsed-new:hover { color:var(--text); }
   .note-editor { min-width:0; display:flex; flex-direction:column; padding:19px clamp(26px,7vw,112px) 14px; overflow:hidden; }.editor-header { justify-content:space-between; max-width:768px; width:100%; margin:0 auto; color:var(--text-muted); font-size:11px; }.breadcrumb { display:flex; align-items:center; gap:6px; min-width:0; }.breadcrumb span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.editor-controls button { display:grid; place-items:center; width:27px; height:27px; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.editor-controls button:hover { background:var(--bg-hover); color:var(--text); }.draft-status { font-size:11px; }
   .document-canvas { display:flex; flex:1; flex-direction:column; width:100%; max-width:768px; min-height:0; margin:28px auto 0; }.document-title { width:100%; margin:0 0 18px; border:0; outline:0; background:transparent; color:var(--text); font:700 clamp(30px,4vw,42px)/1.15 system-ui,sans-serif; letter-spacing:-.04em; }.markdown-tools { display:flex; align-items:center; gap:2px; width:max-content; max-width:100%; margin:0 0 14px; padding:3px; overflow:auto; background:var(--bg-element); }.markdown-tools button { flex:0 0 auto; border:0; background:transparent; color:var(--text-muted); padding:5px 8px; font-size:11px; cursor:pointer; }.markdown-tools button:hover { background:var(--bg-hover); color:var(--text); }.document-canvas textarea { flex:1; min-height:0; width:100%; resize:none; border:0; outline:0; background:transparent; color:var(--text); font:16px/1.82 system-ui,sans-serif; tab-size:2; }.document-canvas textarea::placeholder { color:var(--text-muted); }.editor-panes { flex:1; min-height:0; display:flex; overflow:hidden; }.editor-panes.preview { display:grid; grid-template-columns:1fr 1fr; gap:12px; }.editor-pane { width:100%; height:100%; overflow:auto; }.preview-pane { overflow:auto; padding:16px; border-left:1px solid var(--border-subtle); background:var(--bg-elevated); }.markdown-tools button.active { background:var(--bg-active); color:var(--text); }.markdown-body { color:var(--text); font:16px/1.65 system-ui,sans-serif; }.markdown-body :global(h1),.markdown-body :global(h2),.markdown-body :global(h3),.markdown-body :global(h4),.markdown-body :global(p),.markdown-body :global(pre),.markdown-body :global(ul),.markdown-body :global(ol) { margin:0 0 0.75em; }.markdown-body :global(pre) { padding:10px; background:var(--bg-element); overflow:auto; }.editor-stats { display:flex; gap:12px; max-width:768px; width:100%; margin:10px auto 0; color:var(--text-muted); font-size:11px; }
   .context-heading { justify-content:space-between; gap:8px; min-height:28px; }.context-heading > div { gap:7px; }.context-heading h2 { margin:0; font-size:13px; }.note-outline { display:grid; gap:1px; max-height:158px; overflow:auto; padding:8px 0; border-top:1px solid var(--border-subtle); border-bottom:1px solid var(--border-subtle); }.note-outline > span { padding:0 7px 4px; color:var(--text-muted); font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }.note-outline button { display:block; overflow:hidden; padding:5px 7px; border:0; background:transparent; color:var(--text-muted); font-size:11px; line-height:1.35; text-align:left; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }.note-outline button:hover { background:var(--bg-hover); color:var(--text); }

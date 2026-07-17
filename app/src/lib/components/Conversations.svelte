@@ -29,12 +29,9 @@
   let detailConv = $state<Conversation | null>(null);
   let detailSegments = $state<ConversationSegment[]>([]);
   let detailLoading = $state(false);
-  let query = $state("");
-  let searchFocused = $state(false);
-  let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let searchHints = $state(defaultConversationSearchHints);
   let generatedHints = false;
-  const hasFilters = $derived(Boolean(query.trim()));
+  const hasFilters = $derived(Boolean(app.globalSearchQuery.trim()));
   const sections = $derived(groupConversations(conversations));
 
   let meetingReadyUnlisten: (() => void) | undefined;
@@ -49,30 +46,35 @@
     }).then((unlisten) => { meetingReadyUnlisten = unlisten; });
   });
   onDestroy(() => {
-    if (searchTimer) clearTimeout(searchTimer);
     if (meetingReadyUnlisten) meetingReadyUnlisten();
   });
 
   $effect(() => { if (app.nodes.length) void generateSearchHints(); });
 
+  $effect(() => {
+    app.conversationSearchHints = searchHints;
+  });
+
+  $effect(() => {
+    if (app.screen === "timeline" && app.timelineView === "conversations") {
+      app.globalSearchQuery;
+      void refresh();
+    }
+  });
+
   async function refresh() {
     loading = true;
     try {
       conversations = hasFilters
-        ? await searchConversations(query.trim(), undefined, 50)
+        ? await searchConversations(app.globalSearchQuery.trim(), undefined, 50)
         : await listConversations(50);
     } catch {}
     loading = false;
   }
 
   function clearFilters() {
-    query = "";
+    app.globalSearchQuery = "";
     void refresh();
-  }
-
-  function scheduleSearch() {
-    if (searchTimer) clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => void refresh(), 180);
   }
 
   async function generateSearchHints() {
@@ -209,18 +211,12 @@
       <span></span><span></span><span></span>
     </div>
   {:else}
-    <div class="filters">
-      <div class="query-input">
-        <MaterialIcon name="search" size={16} />
-        <input bind:value={query} oninput={scheduleSearch} onfocus={() => searchFocused = true} onblur={() => searchFocused = false} placeholder="" aria-label="Search conversations" />
-        {#if !query && !searchFocused}
-          <span class="search-examples" aria-hidden="true">{#each searchHints as hint (hint)}<span>{hint}</span>{/each}</span>
-        {/if}
-      </div>
-      {#if hasFilters}
+    {#if hasFilters}
+      <div class="flex items-center justify-between gap-3 px-3 py-2">
+        <span class="text-text-muted text-xs">Filtering by “{app.globalSearchQuery}”</span>
         <button type="button" class="ghost xs" onclick={clearFilters}>Clear</button>
-      {/if}
-    </div>
+      </div>
+    {/if}
     {#if conversations.length === 0}
       <div class="empty-state">
         <MaterialIcon name="mic_none" size={48} />
@@ -263,13 +259,6 @@
 
 <style>
   .convos { height: 100%; display: flex; flex-direction: column; }
-  .filters { display: flex; align-items: center; gap: 0; margin-bottom: 14px; padding: 0; }
-  .query-input { position: relative; display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 0 12px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; color: var(--text-muted); }
-  .query-input:focus-within { border-color: var(--text-muted); }
-  .query-input input { min-width: 0; width: 100%; padding: 7px 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; }
-  .search-examples { position: absolute; left: 34px; right: 12px; top: 7px; height: 17px; overflow: hidden; pointer-events: none; font-size: 12px; color: var(--text-muted); }
-  .search-examples span { display: block; height: 17px; animation: search-marquee 9s ease-in-out infinite; }
-  @keyframes search-marquee { 0%, 27% { transform: translateY(0); } 33%, 60% { transform: translateY(-17px); } 66%, 93% { transform: translateY(-34px); } 100% { transform: translateY(0); } }
   .list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
   .conversation-section { padding: 10px 12px 2px; }
   .conversation-section h3 { margin: 0 0 7px; font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; }
@@ -301,7 +290,7 @@
   .conversation-skeleton span:nth-child(2) { width: 82%; }
   .conversation-skeleton span:nth-child(3) { width: 68%; }
   @keyframes shimmer { to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .conversation-skeleton span, .search-examples span { animation: none; } .search-examples span:not(:first-child) { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .conversation-skeleton span { animation: none; } }
   .empty-state {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     flex: 1; gap: 12px; color: var(--text-muted); padding: 48px;

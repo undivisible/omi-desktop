@@ -22,7 +22,6 @@
     | { id: string; role: "user"; text: string }
     | { id: string; role: "assistant"; text: string; results: AnyHit[]; sources?: MemorySource[] };
 
-  let query = $state("");
   let searching = $state(false);
   let messages = $state<MemoryMessage[]>([]);
   let hasSearched = $state(false);
@@ -41,7 +40,7 @@
       .slice(0, 18),
   );
 
-  const lowerQuery = $derived(query.trim().toLowerCase());
+  const lowerQuery = $derived(app.globalSearchQuery.trim().toLowerCase());
 
   const liveFilteredNodes = $derived(
     lowerQuery
@@ -52,6 +51,12 @@
         )
       : [],
   );
+
+  $effect(() => {
+    if (app.screen === "timeline" && app.timelineView === "memories" && app.omnibarSubmittedAt) {
+      void runSearch();
+    }
+  });
 
   $effect(() => {
     liveMatches = liveFilteredNodes;
@@ -81,7 +86,7 @@
   }
 
   async function extractFromText() {
-    const text = query.trim();
+    const text = app.globalSearchQuery.trim();
     if (!text) return;
     extracting = true;
     try {
@@ -134,7 +139,7 @@
   }
 
   async function runSearch(force = false) {
-    const text = query.trim();
+    const text = app.globalSearchQuery.trim();
     if (!text && !force) return;
     hasSearched = true;
     if (!text) {
@@ -152,7 +157,6 @@
     searching = true;
     const user: MemoryMessage = { id: `u-${Date.now()}`, role: "user", text };
     messages = [...messages, user];
-    query = "";
     try {
       // Use searchMemorySources which searches across gbrain FTS + notes + conversations + files
       const [sources, memoryHits] = await Promise.all([
@@ -273,7 +277,7 @@
       edges={app.edges}
       fullscreen
       {focusedNodeId}
-      filterQuery={query}
+      filterQuery={app.globalSearchQuery}
       onGraphReady={(api) => (graphApi = api)}
     />
   </div>
@@ -304,7 +308,7 @@
             type="button"
             class="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-element)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-soft)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text)] disabled:opacity-40"
             onclick={() => void extractFromText()}
-            disabled={extracting || !query.trim()}
+            disabled={extracting || !app.globalSearchQuery.trim()}
             aria-label="Extract entities from text"
             title="Extract knowledge graph entities from the search box"
           >
@@ -410,33 +414,4 @@
     </div>
   {/if}
 
-  <form
-    class="pointer-events-auto absolute bottom-4 left-1/2 z-20 w-full max-w-[760px] -translate-x-1/2 overflow-hidden rounded-[14px] bg-[#223041] p-2 px-4"
-    onsubmit={(event) => {
-      event.preventDefault();
-      void runSearch();
-    }}
-  >
-    <div class="rounded-[12px] bg-[#1a2430] px-3.5 py-3">
-      <input
-        class="w-full border-0 bg-transparent text-[15px] leading-6 text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]"
-        bind:value={query}
-        placeholder="Search memories, people, companies, notes, files, conversations…"
-        aria-label="Search memories"
-        disabled={searching}
-      />
-    </div>
-    <div class="flex h-8 items-center justify-between gap-2 px-1 pt-1">
-      <div class="text-[11px] text-[#9db4cf]">{app.nodes.length} local nodes{liveMatches.length ? ` · ${liveMatches.length} matching` : ''} · enter to search</div>
-      <button
-        type="submit"
-        class="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[12px] text-[#dcecff] cursor-pointer disabled:opacity-40"
-        disabled={searching || !query.trim()}
-        aria-label="Search memories"
-      >
-        <MaterialIcon name={searching ? "progress_activity" : "arrow_upward"} size={15} />
-        Search
-      </button>
-    </div>
-  </form>
 </div>

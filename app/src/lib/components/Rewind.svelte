@@ -55,7 +55,6 @@
   let stats = $state<RewindStats | null>(null);
   let actionDraft = $state("");
   let goalDraft = $state("");
-  let timelineQuery = $state("");
   let selectedTimelineId = $state<number | null>(null);
   let transcriptions = $state<TranscriptionEntry[]>([]);
   let framePreview = $state<string | null>(null);
@@ -230,9 +229,16 @@
   }
 
   async function search() {
-    const query = timelineQuery.trim();
+    const query = app.globalSearchQuery.trim();
     timeline = query ? await searchTimeline(query) : await getTimeline(120);
   }
+
+  $effect(() => {
+    if (app.screen === "timeline" && app.timelineView === "rewind") {
+      app.globalSearchQuery;
+      void search();
+    }
+  });
 
   async function advanceGoal(goal: GoalRecord) {
     if (goal.id == null) return;
@@ -496,7 +502,7 @@
     <div class="rewind-grid">
       <section class="rewind-panel">
         <div class="timeline-heading"><h3>Timeline</h3><button type="button" class="ghost xs" onclick={() => void openPlayback()} disabled={!frameTimeline.length}><MaterialIcon name="play_arrow" size={14} />Playback</button></div>
-        <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void search(); }}><input bind:value={timelineQuery} placeholder="Search captured context…" /><button type="submit" class="ghost xs">Search</button></form>
+
         {#each timeline as item (item.id)}
           <button type="button" class="compact-row action" onclick={() => void selectTimelineItem(item)}>
             <span class="timeline-time">{formatTime(item.start_timestamp)}</span>
