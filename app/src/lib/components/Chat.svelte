@@ -74,6 +74,8 @@
           if (companion.personality) t.personality = companion.personality;
         }
       }
+      const defaultCompanion = app.threads.find((thread) => thread.id === app.companionThreadId);
+      if (defaultCompanion) defaultCompanion.isCompanion = true;
     } catch {}
 
     let unlistenTranscript: (() => void) | undefined;
@@ -147,9 +149,13 @@
     app.activeThreadId = id;
     app.chat = t.messages;
     app.activeProjectId = t.projectId || "";
+    const isCompanion =
+      t.isCompanion ||
+      t.id === app.companionThreadId ||
+      app.companionThreads.some((c) => c.id === t.id);
     if (t.projectId) {
       app.chatMode = "project";
-    } else if (t.isCompanion) {
+    } else if (isCompanion) {
       app.chatMode = "companion";
     } else {
       app.chatMode = "chat";
@@ -212,11 +218,18 @@
 
   async function selectChatMode(mode: "chat" | "project" | "companion") {
     app.chatMode = mode;
-    if (mode === "chat" && !app.activeThreadId) {
+    const active = app.threads.find((t) => t.id === app.activeThreadId);
+    const activeIsCompanion =
+      active?.isCompanion ||
+      active?.id === app.companionThreadId ||
+      app.companionThreads.some((c) => c.id === active?.id);
+    const activeIsProject = !!active?.projectId;
+    if (mode === "chat" && (!active || activeIsCompanion || activeIsProject)) {
       await newChat();
-    } else if (mode === "project" && !app.activeProjectId && app.projects.length > 0) {
-      selectProject(app.projects[0].id);
-    } else if (mode === "companion" && !app.activeThreadId) {
+    } else if (mode === "project" && (!active || !activeIsProject)) {
+      const projectId = app.activeProjectId || app.projects[0]?.id;
+      if (projectId) selectProject(projectId);
+    } else if (mode === "companion" && !activeIsCompanion) {
       await openCompanion();
     }
   }

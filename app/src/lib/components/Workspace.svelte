@@ -168,6 +168,7 @@
       if (raw.providerKeys && typeof raw.providerKeys === "object") {
         app.providerKeys = raw.providerKeys;
       }
+      const companionIds = new Set([app.settings.companionThreadId || "t-companion", ...app.companionThreads.map((c) => c.id)]);
       app.threads = storedThreads
         .filter((thread) => !isPlaceholderThread(thread))
         .map((thread) => ({
@@ -179,9 +180,10 @@
           embeds: [],
           pinned: thread.pinned ?? false,
           projectId: thread.project_id,
+          isCompanion: companionIds.has(thread.id),
         }));
       app.companionThreadId = app.settings.companionThreadId || "t-companion";
-      const generalThread = app.threads.find((thread) => thread.id !== app.companionThreadId);
+      const generalThread = app.threads.find((thread) => !thread.isCompanion);
       app.activeThreadId = generalThread?.id || "";
       app.projects = await listProjects();
       app.chat = generalThread?.messages || [];
@@ -213,7 +215,7 @@
       return;
     }
     const id = `t-${Date.now()}`;
-    const thread = { id, title: companion ? "Companion" : "New chat", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: companion ? null : app.activeProjectId || null };
+    const thread = { id, title: companion ? "Companion" : "New chat", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: companion ? null : app.activeProjectId || null, isCompanion: companion };
     try { await createChatThread(id, thread.title); } catch (err) { showToast(err instanceof Error ? err.message : "Could not create chat"); return; }
     if (thread.projectId) await linkProjectChat(thread.projectId, id);
     app.threads = [thread, ...app.threads];
@@ -229,9 +231,10 @@
   }
 
   function openThread(id: string) {
-    app.chatMode = id === app.companionThreadId ? "companion" : "chat";
-    app.activeThreadId = id;
     const t = app.threads.find((x) => x.id === id);
+    const isCompanion = t?.isCompanion || id === app.companionThreadId;
+    app.chatMode = isCompanion ? "companion" : "chat";
+    app.activeThreadId = id;
     app.chat = t?.messages ?? [];
     app.screen = "chat";
   }
