@@ -287,7 +287,6 @@
         const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
         app.nodes = nodes;
         app.edges = edges;
-        queueMicrotask(() => scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" }));
         return;
       }
       const { provider, key, endpoint, model } = getProviderConfig();
@@ -326,7 +325,6 @@
       const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
       app.nodes = nodes;
       app.edges = edges;
-      queueMicrotask(() => scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" }));
     } catch (err) {
       setThreadMessages(threadId, threadMessages.slice(0, -1));
       draft = content;
@@ -431,6 +429,18 @@
     textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
   }
 
+  const BOTTOM_THRESHOLD = 50;
+
+  function isNearBottom() {
+    if (!scroller) return true;
+    return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= BOTTOM_THRESHOLD;
+  }
+
+  function anchorScroll() {
+    if (!scroller || !isNearBottom()) return;
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: "auto" });
+  }
+
   $effect(() => {
     const provider = activeProvider;
     if (provider) void refreshModels(provider);
@@ -459,6 +469,12 @@
     if (!draftReady || !threadId) return;
     draftTimer = window.setTimeout(() => void saveChatDraft(threadId, draft), 350);
   });
+
+  $effect(() => {
+    const last = app.chat.at(-1);
+    void last?.text;
+    queueMicrotask(() => requestAnimationFrame(anchorScroll));
+  });
 </script>
 
 <div class="chat" class:mobile={app.mobile}>
@@ -467,14 +483,31 @@
       {@render children?.()}
     {:else}
       {#each app.chat as msg, i (i + msg.sender + msg.text)}
-        <div class="bubble" class:user={msg.sender === "user"} class:agent={msg.sender !== "user"} class:streaming={msg.sender === "assistant" && app.busy && i === app.chat.length - 1}>
+        {@const isStreaming = msg.sender === "assistant" && app.busy && i === app.chat.length - 1}
+        {@const isSkeleton = isStreaming && !msg.text.trim()}
+        <div
+          class="bubble"
+          class:user={msg.sender === "user"}
+          class:agent={msg.sender !== "user"}
+          class:streaming={isStreaming && !isSkeleton}
+          class:skeleton={isSkeleton}
+        >
           <div class="bubble-meta">
             <div class="who">{msg.sender === "user" ? "You" : "Omi"}</div>
-            {#if msg.sender === "assistant" && app.busy && i === app.chat.length - 1}
+            {#if isStreaming && !isSkeleton}
               <div class="stream-marquee" aria-live="polite"><span>{streamingLine}</span></div>
             {/if}
           </div>
-          <div class="text">{#if msg.sender === "assistant"}{@html renderMarkdown(msg.text)}{:else}{msg.text}{/if}</div>
+          {#if isSkeleton}
+            <div class="skeleton-loader" role="status" aria-live="polite">
+              <span class="skeleton-line" aria-hidden="true"></span>
+              <span class="skeleton-line" aria-hidden="true"></span>
+              <span class="skeleton-line" aria-hidden="true"></span>
+              <span class="sr-only">Omi is thinking</span>
+            </div>
+          {:else}
+            <div class="text">{#if msg.sender === "assistant"}{@html renderMarkdown(msg.text)}{:else}{msg.text}{/if}</div>
+          {/if}
         </div>
       {/each}
     {/if}
@@ -536,10 +569,16 @@
         }}
         onkeydown={onKey}
         class="chat-composer !min-h-[60px] !max-h-40 !resize-none !rounded-[10px] !border-0 !bg-transparent !px-3.5 !py-3.5 !text-base !leading-6 !text-[var(--text)] !ring-0 focus:!ring-0 placeholder:!text-[var(--text-muted)]"
-        placeholder={modelPickerOpen ? "Search for models..." : app.busy ? "Thinking…" : attachments.length ? "Add a note about these files..." : "Talk to omi..."}
+        placeholder={modelPickerOpen ? "Search for models..." : app.busy ? "" : attachments.length ? "Add a note about these files..." : "Talk to omi..."}
         disabled={app.busy && !modelPickerOpen}
-        aria-label={modelPickerOpen ? "Search for models" : "Talk to omi"}
+        aria-label={modelPickerOpen ? "Search for models" : app.busy ? "Omi is thinking" : "Talk to omi"}
       />
+      {#if app.busy && !modelPickerOpen}
+        <div class="thinking-shimmer pointer-events-none" aria-hidden="true">
+          <MaterialIcon name="progress_activity" size={14} />
+          <span class="thinking-text">Omi is thinking…</span>
+        </div>
+      {/if}
     </div>
 
     <div class="flex h-[30px] items-center gap-2.5 px-2.5">
@@ -726,9 +765,51 @@
   .chat.mobile .text {
     font-size: 13px;
   }
+  .thinking-shimmer {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 16px;
+    line-height: 24px;
+    color: var(--text-muted);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .thinking-shimmer :global(.material-symbols-outlined) {
+    animation: spin 1s linear infinite;
+  }
+  .thinking-shimmer .thinking-text {
+    background: linear-gradient(110deg, var(--text-muted) 25%, var(--text) 45%, var(--text-muted) 65%);
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer-text 1.5s linear infinite;
+  }
+  .skeleton-loader {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px 0;
+  }
+  .skeleton-line {
+    height: 10px;
+    border-radius: 5px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.10));
+    background-size: 200% 100%;
+    animation: skeleton-shimmer 1.4s linear infinite;
+  }
+  .skeleton-line:nth-child(1) { width: 100%; }
+  .skeleton-line:nth-child(2) { width: 76%; }
+  .skeleton-line:nth-child(3) { width: 52%; }
   @keyframes shimmer-text { to { background-position: -220% 0; } }
   @keyframes stream-marquee { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(-100%); } }
+  @keyframes skeleton-shimmer { to { background-position: -200% 0; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) {
-    .stream-marquee span, .streaming .text { animation: none; }
+    .stream-marquee span, .streaming .text, .thinking-shimmer .thinking-text, .thinking-shimmer :global(.material-symbols-outlined), .skeleton-line { animation: none; }
   }
 </style>

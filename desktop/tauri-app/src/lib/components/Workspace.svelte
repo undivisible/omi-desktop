@@ -22,6 +22,7 @@
   import ProactiveBriefing from "$lib/components/ProactiveBriefing.svelte";
   import Chat from "./Chat.svelte";
   import Notes from "./Notes.svelte";
+  import Calendar from "./Calendar.svelte";
   import OnboardingStepDevice from "./onboarding/OnboardingStepDevice.svelte";
   import Conversations from "./Conversations.svelte";
   import Memories from "./Memories.svelte";
@@ -69,6 +70,17 @@
   let projectInstructions = $state("");
   let projectSaving = $state(false);
   let draggedSidebarItem = $state<string | null>(null);
+  let mainNavCollapsed = $state(false);
+  let chatsCollapsed = $state(false);
+
+  function toggleMainNav() {
+    mainNavCollapsed = !mainNavCollapsed;
+    localStorage.setItem("omi-sidebar-main", String(mainNavCollapsed));
+  }
+  function toggleChats() {
+    chatsCollapsed = !chatsCollapsed;
+    localStorage.setItem("omi-sidebar-chats", String(chatsCollapsed));
+  }
 
   function markHelpRead() {
     app.helpUnread = 0;
@@ -148,6 +160,8 @@
   }
 
   onMount(() => {
+    mainNavCollapsed = localStorage.getItem("omi-sidebar-main") === "true";
+    chatsCollapsed = localStorage.getItem("omi-sidebar-chats") === "true";
     void hydrateWorkspace();
     void listen("proactive-briefing", () => {
       void getProactiveBriefing().then((next) => { briefing = next; }).catch(() => {});
@@ -182,11 +196,6 @@
       } else if (e.key === "4") {
         e.preventDefault();
         go("chat");
-      } else if (e.key === "k" || e.key === "K") {
-        e.preventDefault();
-        // focus search
-        const el = document.querySelector<HTMLInputElement>(".search input");
-        el?.focus();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -445,6 +454,11 @@
     projectInstructions = project?.instructions || "";
   }
 
+  async function chatWithProject() {
+    if (!activeProject) return;
+    await newChat();
+  }
+
   async function saveProjectInstructions() {
     if (!activeProject || projectSaving) return;
     projectSaving = true;
@@ -558,33 +572,47 @@
 <div class="workspace" class:mobile={app.mobile}>
   {#if !app.mobile}
     <aside class="sidebar">
-      <nav class="side-nav" aria-label="Main">
-        {#each sidebarNav as item (item.id)}
-          <button
-            type="button"
-            class="nav-item"
-            class:on={sidebarActive(item.id)}
-            draggable="true"
-            ondragstart={() => (draggedSidebarItem = item.id)}
-            ondragend={() => (draggedSidebarItem = null)}
-            ondragover={(event) => event.preventDefault()}
-            ondrop={() => reorderSidebar(item.id)}
-            onclick={() => openSidebarItem(item.id)}
-          >
-            <MaterialIcon name={item.icon} size={18} />
-            <span>{item.label}</span>
-            {#if item.id === "memories"}
-              <span class="count">{app.nodes.length}</span>
-            {/if}
-          </button>
-        {/each}
-      </nav>
+      <div class="sidebar-section">
+        <button type="button" class="section-header" onclick={toggleMainNav} aria-label={mainNavCollapsed ? "Expand main navigation" : "Collapse main navigation"}>
+          <span>Workspace</span>
+          <MaterialIcon name={mainNavCollapsed ? "chevron_right" : "expand_more"} size={16} />
+        </button>
+        {#if !mainNavCollapsed}
+          <nav class="side-nav" aria-label="Main">
+            {#each sidebarNav as item (item.id)}
+              <button
+                type="button"
+                class="nav-item"
+                class:on={sidebarActive(item.id)}
+                draggable="true"
+                ondragstart={() => (draggedSidebarItem = item.id)}
+                ondragend={() => (draggedSidebarItem = null)}
+                ondragover={(event) => event.preventDefault()}
+                ondrop={() => reorderSidebar(item.id)}
+                onclick={() => openSidebarItem(item.id)}
+              >
+                <MaterialIcon name={item.icon} size={18} />
+                <span>{item.label}</span>
+                {#if item.id === "memories"}
+                  <span class="count">{app.nodes.length}</span>
+                {/if}
+              </button>
+            {/each}
+          </nav>
+        {/if}
+      </div>
 
-      <div class="thread-block">
-        <div class="search">
-          <MaterialIcon name="search" size={15} />
-          <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" />
-        </div>
+      <div class="sidebar-section">
+        <button type="button" class="section-header" onclick={toggleChats} aria-label={chatsCollapsed ? "Expand chats" : "Collapse chats"}>
+          <span>Chats</span>
+          <MaterialIcon name={chatsCollapsed ? "chevron_right" : "expand_more"} size={16} />
+        </button>
+        {#if !chatsCollapsed}
+          <div class="thread-block">
+            <div class="search">
+              <MaterialIcon name="search" size={15} />
+              <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" />
+            </div>
         <div class="thread-list">
           {#each threads as t (t.id)}
             <div class="thread-row" class:menu-open={threadMenu === t.id}>
@@ -626,6 +654,8 @@
             <div class="empty-side">No chats yet</div>
           {/if}
         </div>
+          </div>
+        {/if}
       </div>
 
     </aside>
@@ -647,6 +677,8 @@
               <Memories />
             {:else if app.screen === "notes"}
               <div class="list-page full"><Notes /></div>
+            {:else if app.screen === "calendar"}
+              <div class="list-page full"><Calendar /></div>
             {:else if app.screen === "devices"}
               <div class="list-page full"><OnboardingStepDevice /></div>
             {:else if app.screen === "conversations"}
@@ -662,12 +694,12 @@
                 <div class="projects-header"><div><h1>Projects</h1><p>Shared local context for focused work.</p></div><div class="project-create"><input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} /><button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving}>Create</button></div></div>
                 <div class="projects-layout">
                   <div class="project-list" aria-label="Projects">
-                    {#each app.projects as project (project.id)}<button type="button" class:active={project.id === app.activeProjectId} onclick={() => void selectProject(project.id)}><span>{project.name}</span><small>{project.files.length + project.sources.length} sources</small></button>{/each}
+                    {#each app.projects as project (project.id)}<button type="button" class:active={project.id === app.activeProjectId} onclick={() => void selectProject(project.id)}><div class="project-card-main"><MaterialIcon name="folder" size={18} /><span>{project.name}</span></div><small>{project.files.length + project.sources.length} sources</small></button>{/each}
                     {#if !app.projects.length}<p class="project-list-empty">Create a project to give Omi shared context.</p>{/if}
                   </div>
                   {#if activeProject}
                     <section class="project-detail">
-                      <header class="project-detail-header"><div><h2>{activeProject.name}</h2><p>Omi’s local context is included automatically.</p></div><button type="button" class="project-add-source" onclick={() => void addFilesToProject()} disabled={projectSaving}><MaterialIcon name="add" size={16} /> Add source</button></header>
+                      <header class="project-detail-header"><div><h2>{activeProject.name}</h2><p>Omi’s local context is included automatically.</p></div><div class="project-actions"><button type="button" class="project-chat" onclick={() => void chatWithProject()} disabled={projectSaving}><MaterialIcon name="chat" size={16} /> Chat</button><button type="button" class="project-add-source" onclick={() => void addFilesToProject()} disabled={projectSaving}><MaterialIcon name="add" size={16} /> Add source</button></div></header>
                       <div class="project-summary"><div><strong>{activeProject.files.length + activeProject.sources.length}</strong><span>sources</span></div><div><strong>Local</strong><span>files and embeddings stay on this device</span></div></div>
                       <label for="project-instructions">Project instructions</label>
                       <textarea id="project-instructions" bind:value={projectInstructions} placeholder="How should Omi use this project’s context?"></textarea>
@@ -744,6 +776,35 @@
 </Dialog>
 
 <style>
+  .sidebar-section {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sidebar-section + .sidebar-section {
+    border-top: 1px solid var(--border-subtle);
+  }
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    margin: 2px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .section-header:hover {
+    background: var(--bg-active);
+    color: var(--text);
+  }
   .workspace {
     flex: 1;
     min-height: 0;
@@ -828,7 +889,10 @@
   }
   .project-create button { padding: 8px 10px; background: var(--bg-element); color: var(--text); }
   .project-list { display: flex; flex-direction: column; min-height: 180px; }
-  .project-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; text-align: left; }
+  .project-list button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; text-align: left; border-radius: 8px; margin-bottom: 4px; background: transparent; transition: background 120ms ease; }
+  .project-list button:hover, .project-list button.active { background: var(--bg-active); }
+  .project-card-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .project-card-main :global(svg) { color: var(--text-muted); }
   .project-list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
   .project-list button small { flex: 0 0 auto; color: var(--text-muted); font-size: 11px; }
   .project-list-empty { margin: 0; padding: 12px; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
@@ -841,8 +905,12 @@
   .projects-layout .project-list { margin: 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
   .project-detail { min-width: 0; }
   .project-detail-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding-bottom: 24px; border-bottom: 1px solid var(--border-subtle); }
-  .project-add-source { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 8px 10px; background: var(--text); color: var(--bg); }
-  .project-add-source:disabled { opacity: 0.5; cursor: default; }
+  .project-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .project-chat, .project-add-source { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border: 0; font: inherit; font-size: 12px; cursor: pointer; }
+  .project-chat { background: var(--bg-active); color: var(--text); }
+  .project-chat:hover { background: var(--bg-element); }
+  .project-add-source { background: var(--text); color: var(--bg); }
+  .project-chat:disabled, .project-add-source:disabled { opacity: 0.5; cursor: default; }
   .project-summary { display: flex; gap: 28px; padding: 20px 0; border-bottom: 1px solid var(--border-subtle); }
   .project-summary div { display: grid; gap: 2px; }
   .project-summary strong { font-size: 14px; color: var(--text); }

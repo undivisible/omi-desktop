@@ -8,20 +8,17 @@
     applyNoteOverwrite,
     chatCompletion,
     createNote,
-    createNoteFromCalendarEvent,
     createTask,
     dictationStart,
     dictationStop,
     extractNoteTasks,
     getNote,
-    listCalendarEvents,
     listNotesTree,
     moveNote,
     proposeNoteOverwrite,
     renameNote,
     searchNotes,
     summarizeNote,
-    type CalendarEvent,
     type NoteOverwriteProposal,
     type NoteTreeItem,
     type VaultNote,
@@ -64,9 +61,6 @@
   let asking = $state(false);
   let summarizing = $state(false);
   let extractingTasks = $state(false);
-  let calendarEvents = $state<CalendarEvent[]>([]);
-  let calendarLoading = $state(false);
-  let showCalendar = $state(false);
   let chatScroller = $state<HTMLDivElement>();
   let noteEditor = $state<HTMLTextAreaElement>();
   let renameInput = $state<HTMLInputElement>();
@@ -74,7 +68,9 @@
   let editProcessing = $state(false);
   let editSelectionStart = $state(0);
   let editSelectionEnd = $state(0);
+  let previewMode = $state(false);
   let wordCount = $derived(content.trim() ? content.trim().split(/\s+/).length : 0);
+  let previewHtml = $derived(previewMode ? renderMarkdown(content) : "");
   let lineCount = $derived(content ? content.split("\n").length : 0);
   let changed = $derived(Boolean(selected && content !== selected.body));
   let headings = $derived(headingRows(content));
@@ -304,17 +300,41 @@
 
   function handleEditorKeydown(event: KeyboardEvent) {
     if (!(event.metaKey || event.ctrlKey)) return;
-    if (event.key.toLowerCase() === "s") {
+    const key = event.key.toLowerCase();
+    const withShift = event.shiftKey;
+    if (key === "s") {
       event.preventDefault();
       void review();
-    }
-    if (event.key.toLowerCase() === "b") {
+    } else if (key === "b" && !withShift) {
       event.preventDefault();
       formatSelection("**");
-    }
-    if (event.key.toLowerCase() === "i") {
+    } else if (key === "i" && !withShift) {
       event.preventDefault();
       formatSelection("_");
+    } else if (key === "`" && withShift) {
+      event.preventDefault();
+      formatSelection("`");
+    } else if (key === "l" && withShift) {
+      event.preventDefault();
+      insertLine("- ");
+    } else if (key === ">" && withShift) {
+      event.preventDefault();
+      insertLine("> ");
+    } else if (key === "h" && withShift) {
+      event.preventDefault();
+      insertLine("# ");
+    } else if (key === "p" && withShift) {
+      event.preventDefault();
+      previewMode = !previewMode;
+    } else if (key === "1" && event.altKey) {
+      event.preventDefault();
+      insertLine("# ");
+    } else if (key === "2" && event.altKey) {
+      event.preventDefault();
+      insertLine("## ");
+    } else if (key === "3" && event.altKey) {
+      event.preventDefault();
+      insertLine("### ");
     }
   }
 
@@ -474,29 +494,6 @@
     selectedTasks = [];
   }
 
-  async function loadCalendar() {
-    if (calendarLoading) return;
-    calendarLoading = true;
-    try {
-      calendarEvents = await listCalendarEvents(0, 14);
-    } catch (cause) {
-      showToast(cause instanceof Error ? cause.message : "Could not load calendar");
-    } finally {
-      calendarLoading = false;
-    }
-  }
-
-  async function noteFromEvent(slug: string) {
-    try {
-      const note = await createNoteFromCalendarEvent(slug);
-      await refresh();
-      await select(note.path);
-      showCalendar = false;
-    } catch (cause) {
-      showToast(cause instanceof Error ? cause.message : "Could not create note from event");
-    }
-  }
-
   function titleFor(path: string) { return path.split("/").at(-1)?.replace(/\.md$/i, "") || "Untitled"; }
   function headingRows(body: string): NoteHeading[] {
     const headings: NoteHeading[] = [];
@@ -546,6 +543,13 @@
     }, 500);
   });
 
+  $effect(() => {
+    const path = app.openNotePath;
+    if (!path || selected?.path === path) return;
+    app.openNotePath = "";
+    void refresh().then(() => select(path)).catch((cause) => { showToast(cause instanceof Error ? cause.message : "Could not open note"); });
+  });
+
   onMount(() => { void refresh(); return () => { if (draftTimer) clearTimeout(draftTimer); }; });
 </script>
 
@@ -566,14 +570,6 @@
         {:else if loading}<div class="empty">Loading notes…</div>
         {:else}{#each tree as item (item.path)}{@render TreeItem(item, selected?.path)}{/each}{#if !tree.length}<div class="empty">Create your first note.</div>{/if}{/if}
       </div>
-      <button type="button" class="calendar-toggle" onclick={() => { showCalendar = !showCalendar; if (showCalendar) void loadCalendar(); }} aria-label={showCalendar ? "Hide calendar" : "Show calendar"}><MaterialIcon name="event" size={15} />{showCalendar ? "Hide calendar" : "Calendar"}</button>
-      {#if showCalendar}
-        <div class="calendar-list" aria-label="Upcoming calendar events">
-          {#if calendarLoading}<div class="empty">Loading calendar…</div>
-          {:else if !calendarEvents.length}<div class="empty">No upcoming events.</div>
-          {:else}{#each calendarEvents as event (event.slug)}<div class="calendar-event"><div><span class="calendar-title">{event.title}</span><span class="calendar-time">{new Date(event.start).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span></div><button type="button" onclick={() => void noteFromEvent(event.slug)} aria-label="Create note from event"><MaterialIcon name="note_add" size={14} /></button></div>{/each}{/if}
-        </div>
-      {/if}
     {:else}
       <button class="collapsed-new" type="button" aria-label="New note" onclick={() => { sidebarCollapsed = false; newPath = "Untitled.md"; }}><MaterialIcon name="note_add" size={18} /></button>
     {/if}
@@ -588,8 +584,15 @@
       <div class="document-canvas">
         {#if renamePath === selected.path}<input class="document-title" bind:this={renameInput} bind:value={renameTitle} aria-label="Note title" onkeydown={(event) => { if (event.key === "Enter") void commitRename(); if (event.key === "Escape") cancelRename(); }} onblur={() => void commitRename()} />
         {:else}<h1 class="document-title" ondblclick={() => void beginRename(selected!.path)}>{selected.title || titleFor(selected.path)}</h1>{/if}
-        <div class="markdown-tools" aria-label="Formatting tools"><button type="button" onclick={() => insertLine("# ")}>H1</button><button type="button" onclick={() => insertLine("## ")}>H2</button><button type="button" onclick={() => formatSelection("**")}>Bold</button><button type="button" onclick={() => formatSelection("_")}>Italic</button><button type="button" onclick={() => insertLine("- ")}>List</button><button type="button" onclick={() => insertLine("> ")}>Quote</button><button type="button" onclick={() => formatSelection("`")}>Code</button><button type="button" disabled={!selected} onclick={() => void (editRecording ? stopVoiceEdit() : startVoiceEdit())} aria-label={editRecording ? "Stop voice edit" : "Edit selection with voice"}>{editRecording ? "Stop" : "Voice edit"}</button></div>
-        <textarea bind:this={noteEditor} bind:value={content} onkeydown={handleEditorKeydown} onselect={updateSelection} onmouseup={updateSelection} onkeyup={updateSelection} aria-label={`Edit ${selected.title || titleFor(selected.path)}`} placeholder="Start writing… or type /" spellcheck="true"></textarea>
+        <div class="markdown-tools" aria-label="Formatting tools"><button type="button" onclick={() => insertLine("# ")}>H1</button><button type="button" onclick={() => insertLine("## ")}>H2</button><button type="button" onclick={() => formatSelection("**")}>Bold</button><button type="button" onclick={() => formatSelection("_")}>Italic</button><button type="button" onclick={() => insertLine("- ")}>List</button><button type="button" onclick={() => insertLine("> ")}>Quote</button><button type="button" onclick={() => formatSelection("`")}>Code</button><button type="button" class:active={previewMode} onclick={() => (previewMode = !previewMode)} aria-label={previewMode ? "Hide preview" : "Show preview"}>Preview</button><button type="button" disabled={!selected} onclick={() => void (editRecording ? stopVoiceEdit() : startVoiceEdit())} aria-label={editRecording ? "Stop voice edit" : "Edit selection with voice"}>{editRecording ? "Stop" : "Voice edit"}</button></div>
+        <div class="editor-panes" class:preview={previewMode}>
+          <textarea bind:this={noteEditor} bind:value={content} onkeydown={handleEditorKeydown} onselect={updateSelection} onmouseup={updateSelection} onkeyup={updateSelection} aria-label={`Edit ${selected.title || titleFor(selected.path)}`} placeholder="Start writing… or type /" spellcheck="true" class="editor-pane"></textarea>
+          {#if previewMode}
+            <div class="preview-pane" aria-label="Rendered preview">
+              <div class="markdown-body">{@html previewHtml}</div>
+            </div>
+          {/if}
+        </div>
       </div>
       <footer class="editor-stats"><span>{wordCount} words</span><span>{lineCount} lines</span><span>Markdown</span><span>⌘S reviews changes</span></footer>
     {:else}<div class="empty-editor"><MaterialIcon name="sticky_note_2" size={30} /><h1>Your local vault</h1><p>Open a note or create one to start writing.</p></div>{/if}
@@ -639,7 +642,7 @@
   .notes-heading,.notes-heading div,.notes-heading button,.notes-search,.editor-header,.editor-controls,.context-heading,.context-heading > div,.review-modal header,.review-modal footer { display:flex; align-items:center; }.notes-heading { justify-content:space-between; min-height:28px; padding:0 3px 10px; font-size:13px; font-weight:700; }.notes-heading div,.editor-controls { gap:4px; }.notes-heading button,.context-heading button,.review-modal button { display:grid; place-items:center; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.notes-heading button,.context-heading button { width:27px; height:27px; }.notes-heading button:hover,.context-heading button:hover { background:var(--bg-hover); color:var(--text); }
   .notes-search { gap:6px; padding:8px 9px; background:var(--bg-element); color:var(--text-muted); }.notes-search input,.new-note input { width:100%; border:0; outline:0; background:transparent; color:var(--text); font-size:12px; }.new-note { display:flex; gap:4px; margin:8px 0; padding:5px 7px; background:var(--bg-element); }.new-note button,.note-menu button { border:0; background:transparent; color:var(--text); font-size:12px; cursor:pointer; }.new-note button { padding:3px 5px; }.tree-list { margin-top:10px; font-size:12px; }.tree-list button,summary { display:flex; align-items:center; gap:7px; width:100%; border:0; padding:6px; background:transparent; color:var(--text-muted); text-align:left; cursor:pointer; }summary { list-style:none; }summary::-webkit-details-marker { display:none; }.tree-list button:hover,.tree-list button.active { background:var(--bg-hover); color:var(--text); }.tree-children { margin-left:10px; }.collapsed-new { display:grid; place-items:center; width:26px; height:26px; margin:4px 0 0; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.collapsed-new:hover { color:var(--text); }
   .note-editor { min-width:0; display:flex; flex-direction:column; padding:19px clamp(26px,7vw,112px) 14px; overflow:hidden; }.editor-header { justify-content:space-between; max-width:768px; width:100%; margin:0 auto; color:var(--text-muted); font-size:11px; }.breadcrumb { display:flex; align-items:center; gap:6px; min-width:0; }.breadcrumb span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.editor-controls button { display:grid; place-items:center; width:27px; height:27px; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.editor-controls button:hover { background:var(--bg-hover); color:var(--text); }.draft-status { font-size:11px; }
-  .document-canvas { display:flex; flex:1; flex-direction:column; width:100%; max-width:768px; min-height:0; margin:28px auto 0; }.document-title { width:100%; margin:0 0 18px; border:0; outline:0; background:transparent; color:var(--text); font:700 clamp(30px,4vw,42px)/1.15 system-ui,sans-serif; letter-spacing:-.04em; }.markdown-tools { display:flex; align-items:center; gap:2px; width:max-content; max-width:100%; margin:0 0 14px; padding:3px; overflow:auto; background:var(--bg-element); }.markdown-tools button { flex:0 0 auto; border:0; background:transparent; color:var(--text-muted); padding:5px 8px; font-size:11px; cursor:pointer; }.markdown-tools button:hover { background:var(--bg-hover); color:var(--text); }.document-canvas textarea { flex:1; min-height:0; width:100%; resize:none; border:0; outline:0; background:transparent; color:var(--text); font:16px/1.82 system-ui,sans-serif; tab-size:2; }.document-canvas textarea::placeholder { color:var(--text-muted); }.editor-stats { display:flex; gap:12px; max-width:768px; width:100%; margin:10px auto 0; color:var(--text-muted); font-size:11px; }
+  .document-canvas { display:flex; flex:1; flex-direction:column; width:100%; max-width:768px; min-height:0; margin:28px auto 0; }.document-title { width:100%; margin:0 0 18px; border:0; outline:0; background:transparent; color:var(--text); font:700 clamp(30px,4vw,42px)/1.15 system-ui,sans-serif; letter-spacing:-.04em; }.markdown-tools { display:flex; align-items:center; gap:2px; width:max-content; max-width:100%; margin:0 0 14px; padding:3px; overflow:auto; background:var(--bg-element); }.markdown-tools button { flex:0 0 auto; border:0; background:transparent; color:var(--text-muted); padding:5px 8px; font-size:11px; cursor:pointer; }.markdown-tools button:hover { background:var(--bg-hover); color:var(--text); }.document-canvas textarea { flex:1; min-height:0; width:100%; resize:none; border:0; outline:0; background:transparent; color:var(--text); font:16px/1.82 system-ui,sans-serif; tab-size:2; }.document-canvas textarea::placeholder { color:var(--text-muted); }.editor-panes { flex:1; min-height:0; display:flex; overflow:hidden; }.editor-panes.preview { display:grid; grid-template-columns:1fr 1fr; gap:12px; }.editor-pane { width:100%; height:100%; overflow:auto; }.preview-pane { overflow:auto; padding:16px; border-left:1px solid var(--border-subtle); background:var(--bg-elevated); }.markdown-tools button.active { background:var(--bg-active); color:var(--text); }.markdown-body { color:var(--text); font:16px/1.65 system-ui,sans-serif; }.markdown-body :global(h1),.markdown-body :global(h2),.markdown-body :global(h3),.markdown-body :global(h4),.markdown-body :global(p),.markdown-body :global(pre),.markdown-body :global(ul),.markdown-body :global(ol) { margin:0 0 0.75em; }.markdown-body :global(pre) { padding:10px; background:var(--bg-element); overflow:auto; }.editor-stats { display:flex; gap:12px; max-width:768px; width:100%; margin:10px auto 0; color:var(--text-muted); font-size:11px; }
   .context-heading { justify-content:space-between; gap:8px; min-height:28px; }.context-heading > div { gap:7px; }.context-heading h2 { margin:0; font-size:13px; }.note-outline { display:grid; gap:1px; max-height:158px; overflow:auto; padding:8px 0; border-top:1px solid var(--border-subtle); border-bottom:1px solid var(--border-subtle); }.note-outline > span { padding:0 7px 4px; color:var(--text-muted); font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }.note-outline button { display:block; overflow:hidden; padding:5px 7px; border:0; background:transparent; color:var(--text-muted); font-size:11px; line-height:1.35; text-align:left; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }.note-outline button:hover { background:var(--bg-hover); color:var(--text); }
   .note-chat { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:14px; padding:3px 1px; }.chat-empty { display:grid; place-items:center; gap:10px; min-height:100%; margin:0; color:var(--text-muted); text-align:center; font-size:12px; line-height:1.6; }.chat-empty p { margin:0; }.chat-orb { display:grid; place-items:center; width:30px; height:30px; background:var(--bg-element); color:var(--text); }.note-message { align-self:flex-start; max-width:94%; color:var(--text); font-size:13px; line-height:1.6; overflow-wrap:anywhere; }.note-message.user { align-self:flex-end; padding:9px 11px; background:var(--bg-element); }.note-message > span { display:block; margin-bottom:5px; color:var(--text-muted); font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }.note-message p,.note-message :global(p) { margin:0 0 8px; }.note-message :global(p:last-child) { margin-bottom:0; }.note-message :global(pre) { overflow:auto; padding:9px; background:var(--bg-element); }.note-message :global(code) { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }.note-composer { display:flex; gap:7px; padding:9px; background:var(--bg-element); }.note-composer textarea { min-height:42px; flex:1; resize:none; border:0; outline:0; background:transparent; color:var(--text); font:12px/1.45 system-ui,sans-serif; }.note-composer button { display:grid; place-items:center; align-self:flex-end; width:28px; height:28px; border:0; background:var(--text); color:var(--bg); cursor:pointer; }.note-composer button:disabled { opacity:.35; cursor:default; }
   .empty { padding:12px 6px; color:var(--text-muted); font-size:12px; }.empty-editor { display:grid; place-content:center; justify-items:center; flex:1; text-align:center; }.empty-editor h1 { margin:10px 0 4px; }.empty-editor p,.notes-error { color:var(--text-muted); font-size:12px; }.empty-editor p { margin:0; }.notes-error { margin:8px 0 0; color:var(--danger); }
@@ -649,8 +652,8 @@
   .task-suggestions { display:flex; flex-direction:column; gap:6px; padding:10px; background:var(--bg-element); border-radius:8px; margin:8px 0; }.suggestions-header { display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--text-muted); }.suggestions-header span { font-weight:600; text-transform:uppercase; letter-spacing:.05em; }.suggestions-header button { border:0; background:transparent; color:var(--text-muted); font-size:11px; cursor:pointer; }.suggestions-header button:hover { color:var(--text); }.task-row { display:flex; align-items:flex-start; gap:8px; font-size:12px; color:var(--text); cursor:pointer; }.task-row input { margin-top:3px; }.task-row span { flex:1; }.suggestions-footer { display:flex; justify-content:flex-end; gap:8px; margin-top:4px; }.suggestions-footer button { border:0; padding:6px 10px; border-radius:6px; background:var(--bg-hover); color:var(--text); font-size:11px; cursor:pointer; }.suggestions-footer button.apply { background:var(--accent); color:#fff; }.suggestions-footer button:disabled { opacity:.45; cursor:default; }
   .move-body { padding:18px; }.move-body label { display:block; font-size:12px; color:var(--text-muted); }.move-body input { width:100%; margin-top:6px; padding:8px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-element); color:var(--text); font-size:13px; }
   .tree-list details { margin:0; }.tree-list summary { list-style:none; cursor:pointer; font-weight:600; color:var(--text); }.tree-list summary::-webkit-details-marker { display:none; }.tree-list .tree-children { margin-left:12px; border-left:1px solid var(--border-subtle); padding-left:6px; }
-  .calendar-toggle { display:flex; align-items:center; gap:7px; width:100%; margin-top:10px; padding:6px; border:0; border-top:1px solid var(--border-subtle); background:transparent; color:var(--text-muted); font-size:12px; text-align:left; cursor:pointer; }.calendar-toggle:hover { color:var(--text); }
-  .calendar-list { display:flex; flex-direction:column; gap:4px; max-height:180px; overflow:auto; padding:4px 0; font-size:11px; }.calendar-event { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 6px; color:var(--text); }.calendar-event div { display:flex; flex-direction:column; min-width:0; }.calendar-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.calendar-time { color:var(--text-muted); font-size:10px; }.calendar-event button { display:grid; place-items:center; width:24px; height:24px; flex-shrink:0; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.calendar-event button:hover { background:var(--bg-hover); color:var(--text); }
+
+
   @media (max-width:1080px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:230px minmax(0,1fr); }.notes-shell.context-collapsed,.notes-shell.tree-collapsed.context-collapsed { grid-template-columns:230px minmax(0,1fr); }.note-context { display:none; } }
   @media (max-width:620px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:1fr; }.notes-tree { display:none; }.note-editor { padding:16px; }.document-canvas { margin-top:20px; }.editor-stats span:nth-last-child(-n+2) { display:none; }.diff { grid-template-columns:1fr; }.diff > div + div { border-left:0; border-top:1px solid var(--border-subtle); } }
 </style>

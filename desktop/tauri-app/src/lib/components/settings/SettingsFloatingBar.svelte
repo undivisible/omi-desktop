@@ -1,7 +1,22 @@
 <script lang="ts">
-  import { Switch } from "kumo-svelte";
-  import { app } from "$lib/app.svelte";
-  import { saveSettings } from "$lib/tauri";
+  import { Button, Switch } from "kumo-svelte";
+  import { app, showToast } from "$lib/app.svelte";
+  import { saveSettings, enableNotchMode, disableNotchMode } from "$lib/tauri";
+
+  async function toggleNotchPreview() {
+    try {
+      if (app.settings.notchMode) {
+        await disableNotchMode();
+        app.settings.notchMode = false;
+      } else {
+        await enableNotchMode();
+        app.settings.notchMode = true;
+      }
+      await saveSettings(app.settings);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Notch preview failed");
+    }
+  }
 
   function debouncedSave() {
     if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
@@ -23,6 +38,10 @@
                         <div class="setting-row">
                           <span>Listening</span>
                           <Switch size="sm" checked={app.settings.listeningEnabled} onCheckedChange={(listeningEnabled) => { app.settings.listeningEnabled = listeningEnabled; debouncedSave(); }} aria-label="Listening" />
+                        </div>
+                        <div class="setting-row">
+                          <span></span>
+                          <Button type="button" size="sm" variant="secondary" onclick={() => void toggleNotchPreview()}>{app.settings.notchMode ? "Hide notch" : "Preview notch"}</Button>
                         </div>
                         <p class="sub">Use Cmd+Shift+N to toggle notch from anywhere.</p>
 </div>

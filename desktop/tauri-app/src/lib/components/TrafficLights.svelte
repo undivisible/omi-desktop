@@ -79,6 +79,11 @@
   </div>
 
   <div class="title" data-tauri-drag-region>Omi</div>
+  <button type="button" class="search-trigger" onclick={() => (app.globalSearchOpen = true)} aria-label="Open global search">
+    <MaterialIcon name="search" size={14} />
+    <span>Search…</span>
+    <kbd>⌘K</kbd>
+  </button>
   <div class="spacer" data-tauri-drag-region></div>
 
   <div class="trailing">
@@ -170,6 +175,38 @@
     flex: 1;
     min-width: 8px;
     align-self: stretch;
+  }
+  .search-trigger {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: 12px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-active);
+    color: var(--text-muted);
+    font-size: 12px;
+    cursor: pointer;
+    -webkit-app-region: no-drag;
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+  .search-trigger:hover {
+    background: var(--bg-element);
+    color: var(--text);
+    border-color: var(--border-focus);
+  }
+  .search-trigger span {
+    min-width: 96px;
+    text-align: left;
+  }
+  .search-trigger kbd {
+    font-family: inherit;
+    font-size: 11px;
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: var(--bg-element);
+    color: var(--text-muted);
   }
   .trailing {
     display: flex;

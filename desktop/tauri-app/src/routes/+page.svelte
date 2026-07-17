@@ -9,6 +9,7 @@
   import Notch from "$lib/components/Notch.svelte";
   import MeetingOverlay from "$lib/components/MeetingOverlay.svelte";
   import TrafficLights from "$lib/components/TrafficLights.svelte";
+  import GlobalSearch from "$lib/components/GlobalSearch.svelte";
   import { listeningResumeKey } from "$lib/listening-resume";
   import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
   import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession, saveSettings, dictationStart, dictationStop, typeText } from "$lib/tauri";
@@ -85,6 +86,17 @@
       togglingRecordShortcut = false;
     }
   }
+
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        app.globalSearchOpen = !app.globalSearchOpen;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   onMount(() => {
     let unlistenShortcut: (() => void) | undefined;
@@ -233,6 +245,7 @@
   {:else}
     <div class="shell">
       {#if !app.mobile}<TrafficLights />{/if}
+      <GlobalSearch />
       <div class="body">
         {#if !app.onboarded}
           <div class="fade-shell" in:fade={{ duration: 240 }}>

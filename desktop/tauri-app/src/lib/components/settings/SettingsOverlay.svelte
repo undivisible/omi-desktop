@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { Select } from "kumo-svelte";
-  import { app } from "$lib/app.svelte";
-  import { saveSettings, moveMeetingOverlayToPreset } from "$lib/tauri";
+  import { Button, Select } from "kumo-svelte";
+  import { app, showToast } from "$lib/app.svelte";
+  import { saveSettings, moveMeetingOverlayToPreset, showMeetingOverlay, hideMeetingOverlay } from "$lib/tauri";
+
+  let overlayPreviewOpen = $state(false);
 
   const STYLES = [
     { value: "full", label: "Full" },
@@ -30,6 +32,20 @@
       // Overlay may not be open; ignore.
     }
   }
+
+  async function toggleOverlayPreview() {
+    try {
+      if (overlayPreviewOpen) {
+        await hideMeetingOverlay();
+        overlayPreviewOpen = false;
+      } else {
+        await showMeetingOverlay();
+        overlayPreviewOpen = true;
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error));
+    }
+  }
 </script>
 
 <div class="settings-section">
@@ -54,6 +70,10 @@
   {/if}
   <div class="setting-row"><span>Position preset</span>
     <Select size="sm" value={app.settings.overlayPosition || "top-right"} options={POSITIONS} onValueChange={(value) => { void applyPreset(String(value)); }} aria-label="Overlay position preset" />
+  </div>
+  <div class="setting-row">
+    <span></span>
+    <Button type="button" size="sm" variant="secondary" onclick={() => void toggleOverlayPreview()}>{overlayPreviewOpen ? "Hide overlay" : "Preview overlay"}</Button>
   </div>
   <div class="setting-row"><span>Keyboard move</span><span class="sub">⌘←→↑↓ nudge · ⌘⇧R cycle presets</span></div>
 </div>

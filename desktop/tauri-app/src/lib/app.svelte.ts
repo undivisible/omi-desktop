@@ -22,6 +22,7 @@ export type AppScreen =
   | "chat"
   | "memories"
   | "tasks"
+  | "calendar"
   | "rewind"
   | "focus"
   | "insights"
@@ -63,6 +64,8 @@ export const app = $state({
   companionThreadId: "" as string,
   activeProjectId: "" as string,
   projects: [] as Project[],
+  openNotePath: "" as string,
+  openConversationId: "" as string,
   threadQuery: "" as string,
   nodes: [] as MemoryNode[],
   edges: [] as MemoryEdge[],
@@ -77,6 +80,7 @@ export const app = $state({
   scanning: false,
   screen: "dashboard" as AppScreen,
   settingsSection: "profile" as SettingsSection,
+  globalSearchOpen: false,
   homeCards: [] as HomeCard[],
   proactiveEvents: [] as ProactiveEvent[],
   listening: false,

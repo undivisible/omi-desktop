@@ -18,6 +18,7 @@ export const sidebarItems: SidebarItem[] = [
   { id: "focus", label: "Focus", icon: "center_focus_strong", screen: "focus" },
   { id: "insights", label: "Insights", icon: "lightbulb", screen: "insights" },
   { id: "notes", label: "Notes", icon: "edit_note", screen: "notes" },
+  { id: "calendar", label: "Calendar", icon: "calendar_month", screen: "calendar" },
   { id: "devices", label: "Devices", icon: "bluetooth", screen: "devices" },
 ];
 
