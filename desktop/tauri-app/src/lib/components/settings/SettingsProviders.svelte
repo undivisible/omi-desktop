@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Button, Input, Select } from "kumo-svelte";
+  import { Button, Input, Select, Switch } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import ProviderModelPicker from "$lib/components/ProviderModelPicker.svelte";
@@ -28,6 +28,7 @@
 
   async function loadModels(id: string) {
     const credential = app.providerKeys[id];
+    if (id === "langgraph") return;
     if (!connectedProviders(app.settings, app.providerKeys).includes(id)) return;
     modelsLoading = true;
     modelLoadError = "";
@@ -56,6 +57,26 @@
     app.settings.providerKeys = app.providerKeys;
     modelsOpen = false;
     modelQuery = "";
+    debouncedSave();
+  }
+
+  function setLangGraphEndpoint(endpoint: string) {
+    app.settings.langgraph = { ...(app.settings.langgraph || {}), endpoint };
+    debouncedSave();
+  }
+
+  function setLangGraphApiKey(apiKey: string) {
+    app.settings.langgraph = { ...(app.settings.langgraph || {}), apiKey };
+    debouncedSave();
+  }
+
+  function setLangGraphEnabled(enabled: boolean) {
+    app.settings.langgraph = { ...(app.settings.langgraph || {}), enabled };
+    if (enabled) {
+      app.settings.provider = "langgraph";
+    } else if (app.settings.provider === "langgraph") {
+      app.settings.provider = "";
+    }
     debouncedSave();
   }
 
@@ -197,6 +218,10 @@
                         <div class="setting-row"><span>API key</span><Input type="password" size="sm" style="width:240px" value={app.providerKeys.custom?.key || ""} onValueChange={(key) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || {}), key } }; }} /></div>
                         <div class="setting-row"><span>Model</span><Input size="sm" style="width:240px" placeholder="Optional fallback model" value={app.providerKeys.custom?.model || ""} onValueChange={(model) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), model } }; }} /><Button type="button" size="sm" variant="secondary" onclick={() => void saveProvider("custom")}>Save</Button></div>
                         <div class="setting-row"><span>Embedding model</span><Input size="sm" style="width:240px" placeholder="Used only for file search" value={app.providerKeys.custom?.embeddingModel || ""} onValueChange={(embeddingModel) => { app.providerKeys = { ...app.providerKeys, custom: { ...(app.providerKeys.custom || { key: "" }), embeddingModel } }; }} /></div>
+                        <h3 class="h3">LangGraph</h3>
+                        <div class="setting-row"><span>Endpoint</span><Input size="sm" style="width:240px" placeholder="http://localhost:8000" value={app.settings.langgraph?.endpoint || ""} onValueChange={setLangGraphEndpoint} /></div>
+                        <div class="setting-row"><span>API key</span><Input type="password" size="sm" style="width:240px" placeholder="Optional bearer token" value={app.settings.langgraph?.apiKey || ""} onValueChange={setLangGraphApiKey} /></div>
+                        <div class="setting-row"><span>Use LangGraph for chat</span><Switch size="sm" checked={app.settings.langgraph?.enabled ?? false} onCheckedChange={setLangGraphEnabled} aria-label="Use LangGraph for chat" /></div>
 </div>
 
 <style>

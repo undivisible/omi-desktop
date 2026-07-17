@@ -2,7 +2,7 @@
   import { app, setThreadMessages, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { Textarea } from "kumo-svelte";
-  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, loadChatDraft, readChatAttachment, saveChatDraft, saveSettings, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
+  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, langgraphChat, loadChatDraft, readChatAttachment, saveChatDraft, saveSettings, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
   import { availableProviderModels, connectedProviders } from "$lib/provider-models";
   import ProviderModelPicker from "$lib/components/ProviderModelPicker.svelte";
   import { chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
@@ -84,6 +84,7 @@
 
   async function refreshModels(provider: string) {
     const credential = app.providerKeys[provider];
+    if (provider === "langgraph") return;
     if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) return;
     modelsLoading = true;
     try {
@@ -256,6 +257,34 @@
     const providerMessages = [...existing, { sender: "user", text: promptText, timestamp: "" }];
     setThreadMessages(threadId, threadMessages);
     try {
+      if (activeProvider === "langgraph") {
+        if (!connectedProviders(app.settings, app.providerKeys).includes("langgraph")) {
+          throw new Error("Enable LangGraph in Settings → Providers.");
+        }
+        const systemPrompt = chatSystemPrompt(app.settings.systemPrompt);
+        const langgraphMessages = [
+          ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
+          ...providerMessages.map((m) => ({ role: m.sender === "user" ? "user" : "assistant", content: m.text })),
+        ];
+        const result = await langgraphChat({ messages: langgraphMessages, threadId });
+        if (!streamingThreads.delete(threadId)) {
+          const currentMessages = app.threads.find((thread) => thread.id === threadId)?.messages || threadMessages;
+          setThreadMessages(threadId, [...currentMessages, { sender: "assistant", text: result.content || "", timestamp: "" }]);
+        }
+        const thread = app.threads.find((thread) => thread.id === threadId);
+        if (thread?.title === "New chat") {
+          const title = displayText.slice(0, 48);
+          try {
+            await createChatThread(threadId, title);
+            app.threads = app.threads.map((current) => current.id === threadId ? { ...current, title } : current);
+          } catch {}
+        }
+        const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
+        app.nodes = nodes;
+        app.edges = edges;
+        queueMicrotask(() => scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" }));
+        return;
+      }
       const { provider, key, endpoint, model } = getProviderConfig();
       if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) {
         throw new Error("Connect an AI provider in Settings → Providers.");

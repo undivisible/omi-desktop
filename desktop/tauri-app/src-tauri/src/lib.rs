@@ -346,6 +346,14 @@ fn get_settings(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Str
     if !keys.is_empty() {
         json["providerKeys"] = serde_json::Value::Object(keys);
     }
+    if let Ok(Some(key)) = keychain::get(TAURI_PROVIDER_SERVICE, "langgraph") {
+        if !json["langgraph"].is_object() {
+            json["langgraph"] = serde_json::json!({});
+        }
+        if let Some(langgraph) = json["langgraph"].as_object_mut() {
+            langgraph.insert("apiKey".to_string(), serde_json::Value::String(key));
+        }
+    }
     // Restore auth token if missing from settings but in keychain
     if json
         .get("authToken")
@@ -400,6 +408,19 @@ fn save_settings(app: tauri::AppHandle, settings: String) -> Result<(), String> 
                 *value = serde_json::json!({});
             }
         }
+    }
+    if let Some(api_key) = json.pointer("/langgraph/apiKey").and_then(|v| v.as_str()) {
+        if api_key.is_empty() {
+            let _ = keychain::delete(TAURI_PROVIDER_SERVICE, "langgraph");
+        } else {
+            keychain::set(TAURI_PROVIDER_SERVICE, "langgraph", api_key)?;
+        }
+    }
+    if let Some(langgraph) = json
+        .get_mut("langgraph")
+        .and_then(|value| value.as_object_mut())
+    {
+        langgraph.remove("apiKey");
     }
     #[cfg(desktop)]
     configure_record_shortcut(
@@ -2380,6 +2401,7 @@ async fn langgraph_chat(
     messages: Vec<serde_json::Value>,
     thread_id: Option<String>,
     app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
 ) -> Result<serde_json::Value, String> {
     let settings_path = app
         .path()
@@ -2390,9 +2412,17 @@ async fn langgraph_chat(
     let settings: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
     let config = langgraph::LangGraphConfig::from_settings(&settings);
 
+    let thread_id = thread_id.unwrap_or_else(|| {
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        format!("lg-{millis}")
+    });
+
     let request = langgraph::LangGraphRequest {
         messages: messages
-            .into_iter()
+            .iter()
             .filter_map(|m| {
                 let role = m.get("role")?.as_str()?.to_string();
                 let content = m
@@ -2403,12 +2433,44 @@ async fn langgraph_chat(
                 Some(langgraph::LangGraphMessage { role, content })
             })
             .collect(),
-        thread_id,
+        thread_id: Some(thread_id.clone()),
         tools: Vec::new(),
     };
 
-    langgraph::stream_chat(&config, &request, app).await?;
-    Ok(serde_json::json!({ "status": "streaming" }))
+    let latest_user_message = latest_user_message(&messages);
+    if let Some(text) = latest_user_message.as_ref() {
+        let _ = state.memory.append_chat(
+            &thread_id,
+            &crate::memory::ChatMessage {
+                sender: "user".into(),
+                text: text.clone(),
+                timestamp: String::new(),
+            },
+        );
+    }
+
+    let app_handle = app.clone();
+    let content = langgraph::stream_chat(&config, &request, &thread_id, app_handle).await?;
+
+    let _ = state.memory.append_chat(
+        &thread_id,
+        &crate::memory::ChatMessage {
+            sender: "assistant".into(),
+            text: content.clone(),
+            timestamp: String::new(),
+        },
+    );
+
+    if let Some(user_text) = latest_user_message.as_ref() {
+        spawn_background_extraction(
+            state.inner().memory.clone(),
+            app.clone(),
+            user_text.clone(),
+            content.clone(),
+        );
+    }
+
+    Ok(serde_json::json!({ "status": "ok", "content": content }))
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -9,6 +9,49 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use tauri::Emitter;
 
+fn find_text_delta(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::Object(map) => {
+            for key in ["content", "delta", "text"] {
+                if let Some(serde_json::Value::String(s)) = map.get(key) {
+                    return Some(s.clone());
+                }
+            }
+            for v in map.values() {
+                if let Some(s) = find_text_delta(v) {
+                    return Some(s);
+                }
+            }
+            None
+        }
+        serde_json::Value::Array(arr) => {
+            for v in arr {
+                if let Some(s) = find_text_delta(v) {
+                    return Some(s);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn extract_sse_delta(data: &str) -> String {
+    let trimmed = data.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("[DONE]") {
+        return String::new();
+    }
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            return find_text_delta(&value).unwrap_or_default();
+        }
+        if trimmed.starts_with('[') {
+            return String::new();
+        }
+    }
+    trimmed.to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LangGraphMessage {
     pub role: String,
@@ -49,7 +92,12 @@ impl LangGraphConfig {
         let api_key = settings
             .pointer("/langgraph/apiKey")
             .and_then(|v| v.as_str())
-            .map(str::to_owned);
+            .map(str::to_owned)
+            .or_else(|| {
+                crate::keychain::get(crate::TAURI_PROVIDER_SERVICE, "langgraph")
+                    .ok()
+                    .flatten()
+            });
         Self {
             endpoint: endpoint.to_string(),
             api_key,
@@ -61,8 +109,9 @@ impl LangGraphConfig {
 pub async fn stream_chat(
     config: &LangGraphConfig,
     request: &LangGraphRequest,
+    thread_id: &str,
     app: tauri::AppHandle,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let client = reqwest::Client::new();
     let mut builder = client
         .post(format!("{}/stream", config.endpoint.trim_end_matches('/')))
@@ -82,18 +131,63 @@ pub async fn stream_chat(
     }
 
     let mut stream = response.bytes_stream();
+    let mut buffer = String::new();
+    let mut content = String::new();
     while let Some(chunk) = stream.next().await {
         let bytes = chunk.map_err(|error| format!("LangGraph stream error: {error}"))?;
-        for line in String::from_utf8_lossy(&bytes).lines() {
-            let trimmed = line.trim();
-            if let Some(data) = trimmed.strip_prefix("data: ") {
-                let _ = app.emit("chat-stream", serde_json::json!({ "delta": data }));
-            } else if !trimmed.is_empty() && !trimmed.starts_with(':') {
-                let _ = app.emit("chat-stream", serde_json::json!({ "delta": trimmed }));
+        buffer.push_str(&String::from_utf8_lossy(&bytes));
+        buffer = buffer.replace("\r\n", "\n");
+        while let Some(pos) = buffer.find("\n\n") {
+            let event = buffer[..pos].to_string();
+            buffer = buffer[pos + 2..].to_string();
+            for line in event.lines() {
+                if let Some(rest) = line.trim_start().strip_prefix("data: ") {
+                    let delta = extract_sse_delta(rest);
+                    if !delta.is_empty() {
+                        content.push_str(&delta);
+                        let _ = app.emit(
+                            "chat-stream",
+                            serde_json::json!({
+                                "thread_id": thread_id,
+                                "content": content.clone(),
+                                "done": false,
+                                "interrupted": false,
+                            }),
+                        );
+                    }
+                }
             }
         }
     }
-    Ok(())
+    if !buffer.trim().is_empty() {
+        for line in buffer.lines() {
+            if let Some(rest) = line.trim_start().strip_prefix("data: ") {
+                let delta = extract_sse_delta(rest);
+                if !delta.is_empty() {
+                    content.push_str(&delta);
+                    let _ = app.emit(
+                        "chat-stream",
+                        serde_json::json!({
+                            "thread_id": thread_id,
+                            "content": content.clone(),
+                            "done": false,
+                            "interrupted": false,
+                        }),
+                    );
+                }
+            }
+        }
+    }
+    let _ = app.emit(
+        "chat-stream",
+        serde_json::json!({
+            "thread_id": thread_id,
+            "content": content.clone(),
+            "done": true,
+            "interrupted": false,
+        }),
+    );
+    Ok(content)
 }
 
 #[cfg(test)]
@@ -118,5 +212,24 @@ mod tests {
         let config = LangGraphConfig::from_settings(&settings);
         assert_eq!(config.endpoint, "http://127.0.0.1:9000");
         assert_eq!(config.api_key, Some("secret".to_string()));
+    }
+
+    #[test]
+    fn extracts_plain_text_sse_delta() {
+        assert_eq!(extract_sse_delta("hello"), "hello");
+        assert_eq!(extract_sse_delta(" world "), "world");
+    }
+
+    #[test]
+    fn extracts_nested_json_content_delta() {
+        let json = r#"{"event":"on_chat_model_stream","data":{"chunk":{"content":"Hello"}}}"#;
+        assert_eq!(extract_sse_delta(json), "Hello");
+    }
+
+    #[test]
+    fn ignores_done_terminators_and_empty_data() {
+        assert_eq!(extract_sse_delta("[DONE]"), "");
+        assert_eq!(extract_sse_delta(""), "");
+        assert_eq!(extract_sse_delta("  "), "");
     }
 }

@@ -41,3 +41,15 @@ test("keeps an explicitly selected chat model over the automatic chat tier", () 
   expect(chatProviderConfig(settings, keys, {}, "chat").model).toBe("grok-composer-2.5-fast");
   expect(chatProviderConfig(settings, keys, {}, "notes").model).toBe("grok-4.5");
 });
+
+test("keeps LangGraph out of general chat provider resolution", () => {
+  const settings = defaultSettings();
+  settings.provider = "langgraph";
+  settings.langgraph = { endpoint: "http://127.0.0.1:9000", apiKey: "secret", enabled: true };
+  expect(chatProviderConfig(settings, {}, {}, "chat").provider).toBe("");
+  expect(chatProviderConfig(settings, {}, {}, "notes").provider).toBe("");
+});
+
+test("selects the LangGraph placeholder model", () => {
+  expect(selectedChatModel("langgraph", undefined, undefined, {})).toBe("LangGraph");
+});

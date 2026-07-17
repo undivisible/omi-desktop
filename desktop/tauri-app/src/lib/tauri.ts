@@ -102,12 +102,19 @@ export type AppShortcut = {
   exists: boolean;
 };
 
+export type LangGraphSettings = {
+  endpoint?: string;
+  apiKey?: string;
+  enabled?: boolean;
+};
+
 export type Settings = {
   name: string;
   languages: string[];
   provider: string;
   apiKey: string;
   endpoint: string;
+  langgraph?: LangGraphSettings;
   notchMode: boolean;
   notchEnabled: boolean;
   overlayStyle?: "full" | "minimal" | "invisible";
@@ -245,6 +252,7 @@ export const defaultSettings = (): Settings => ({
   systemAudioCaptureMode: "onlyDuringMeetings",
   computerUseEnabled: false,
   engine: "direct",
+  langgraph: { endpoint: "http://localhost:8000", apiKey: "", enabled: false },
   sidebarOrder: [],
   hiddenSidebarItems: [],
   oauth: {
@@ -269,6 +277,7 @@ function mergeSettings(raw: Partial<Settings>): Settings {
     oauth: { ...base.oauth, ...(raw.oauth ?? {}) },
     providerKeys: { ...(base.providerKeys ?? {}), ...(raw.providerKeys ?? {}) },
     permissions: { ...base.permissions, ...(raw.permissions ?? {}) },
+    langgraph: { ...base.langgraph, ...(raw.langgraph ?? {}) },
   };
 }
 
@@ -690,8 +699,10 @@ export type LangGraphChatRequest = {
   threadId?: string;
 };
 
-export async function langgraphChat(req: LangGraphChatRequest): Promise<{ status: string }> {
-  return invoke("langgraph_chat", req);
+export type LangGraphChatResponse = { status: string; content?: string };
+
+export async function langgraphChat(req: LangGraphChatRequest): Promise<LangGraphChatResponse> {
+  return invoke<LangGraphChatResponse>("langgraph_chat", req);
 }
 
 export async function checkScreenPermission(): Promise<boolean> {

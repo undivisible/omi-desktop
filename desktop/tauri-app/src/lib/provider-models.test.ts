@@ -26,3 +26,9 @@ test("groups discovered models under their connected provider", () => {
     { provider: "grok", model: "grok-4.5", label: "grok · grok-4.5", value: "grok\u0000grok-4.5" },
   ]));
 });
+
+test("includes LangGraph when enabled in settings", () => {
+  const settings = defaultSettings();
+  settings.langgraph = { endpoint: "http://localhost:8000", apiKey: "", enabled: true };
+  expect(connectedProviders(settings, {}).includes("langgraph")).toBe(true);
+});

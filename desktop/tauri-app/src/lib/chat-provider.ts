@@ -18,6 +18,9 @@ export function chatProviderConfig(
   task: ModelTask = "chat",
 ): ChatProviderConfig {
   const provider = settings.provider;
+  if (provider === "langgraph") {
+    return { provider: "", key: "", endpoint: "", model: "" };
+  }
   const credential = keys[provider];
   const tier = (settings.taskModelTiers?.[task] || settings.modelTiers?.[provider] || "balanced") as ModelTier;
   const preferredModel = task === "chat"
@@ -41,7 +44,7 @@ export function selectedChatModel(
 ): string {
   const available = availableProviderModels(provider, credential, models[provider]);
   if (selected && available.includes(selected)) return selected;
-  return credential?.model?.trim() || available[0] || "";
+  return credential?.model?.trim() || available[0] || (provider === "langgraph" ? "LangGraph" : "");
 }
 
 export function chatEndpoint(provider: string, custom?: string): string {
