@@ -130,6 +130,9 @@ export type Settings = {
   systemPrompt?: string;
   chatModel?: string;
   recordShortcut?: string;
+  recordShortcutMode?: "toggle" | "hold";
+  audioDucking?: boolean;
+  dictationAction?: "type" | "copy" | "none";
   mobileSystemPrompt?: string;
   /** manual | budget-auto (pick cheapest capable provider) */
   providerMode?: string;
@@ -199,6 +202,9 @@ export const defaultSettings = (): Settings => ({
   systemPrompt: "",
   chatModel: "gpt-4o-mini",
   recordShortcut: "⌘⇧R",
+  recordShortcutMode: "toggle",
+  audioDucking: true,
+  dictationAction: "type",
   mobileSystemPrompt: "",
   providerMode: "manual",
   batteryOptimization: true,
@@ -1338,6 +1344,18 @@ export async function listeningStop(): Promise<void> {
     return stopMobileCapture();
   }
   return invoke("listening_stop");
+}
+
+export async function dictationStart(apiKey: string, vadGate?: boolean, audioDucking?: boolean): Promise<void> {
+  return invoke("dictation_start", { apiKey, vadGate, audioDucking });
+}
+
+export async function dictationStop(): Promise<string> {
+  return invoke<string>("dictation_stop");
+}
+
+export async function typeText(text: string): Promise<void> {
+  return invoke("type_text", { text });
 }
 
 export async function meetingStart(apiKey: string, title: string, systemAudioCaptureMode?: Settings["systemAudioCaptureMode"], vadGate?: boolean): Promise<void> {

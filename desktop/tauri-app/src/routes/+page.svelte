@@ -11,13 +11,46 @@
   import TrafficLights from "$lib/components/TrafficLights.svelte";
   import { listeningResumeKey } from "$lib/listening-resume";
   import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
-  import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession, saveSettings } from "$lib/tauri";
+  import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession, saveSettings, dictationStart, dictationStop, typeText } from "$lib/tauri";
   import { listen } from "@tauri-apps/api/event";
   import { TooltipProvider } from "kumo-svelte";
 
   let mode = $state<"main" | "notch" | "meeting-overlay">("main");
   let ready = $state(false);
   let togglingRecordShortcut = $state(false);
+  let holdingDictation = $state(false);
+
+  function deepgramKey() {
+    return app.providerKeys.deepgram?.key?.trim() || app.settings.providerKeys?.deepgram?.key?.trim() || "";
+  }
+
+  async function startDictation() {
+    const key = deepgramKey();
+    if (!key) throw new Error("Add a Deepgram key in Settings → Providers.");
+    holdingDictation = true;
+    app.listening = true;
+    await dictationStart(key, app.settings.vadGate, app.settings.audioDucking);
+  }
+
+  async function stopDictationAndAct() {
+    if (!holdingDictation) return;
+    holdingDictation = false;
+    app.listening = false;
+    const transcript = await dictationStop();
+    if (!transcript) return;
+    const action = app.settings.dictationAction || "type";
+    if (action === "copy") {
+      await navigator.clipboard.writeText(transcript);
+      showToast("Dictation copied");
+    } else if (action === "type") {
+      try {
+        await typeText(transcript);
+      } catch (error) {
+        await navigator.clipboard.writeText(transcript);
+        showToast(error instanceof Error ? error.message : "Could not type; copied instead");
+      }
+    }
+  }
 
   async function toggleRecordShortcut() {
     if (togglingRecordShortcut) return;
@@ -50,12 +83,29 @@
       }
 
       if (ownsRecordingShortcut(windowLabel)) {
-        void listen("record-shortcut", () => {
+        let unlistenPressed: (() => void) | undefined;
+        let unlistenReleased: (() => void) | undefined;
+        void listen("record-shortcut-pressed", () => {
           if (app.onboardingVoiceDemo) return;
-          void toggleRecordShortcut().catch((error) => {
-            showToast(error instanceof Error ? error.message : "Could not toggle listening.");
-          });
-        }).then((unlisten) => unlistenShortcut = unlisten);
+          if ((app.settings.recordShortcutMode || "toggle") === "hold") {
+            void startDictation().catch((error) => {
+              holdingDictation = false;
+              showToast(error instanceof Error ? error.message : "Could not start dictation.");
+            });
+          } else {
+            void toggleRecordShortcut().catch((error) => {
+              showToast(error instanceof Error ? error.message : "Could not toggle listening.");
+            });
+          }
+        }).then((unlisten) => { unlistenPressed = unlisten; });
+        void listen("record-shortcut-released", () => {
+          if ((app.settings.recordShortcutMode || "toggle") === "hold") {
+            void stopDictationAndAct().catch((error) => {
+              showToast(error instanceof Error ? error.message : "Could not stop dictation.");
+            });
+          }
+        }).then((unlisten) => { unlistenReleased = unlisten; });
+        unlistenShortcut = () => { unlistenPressed?.(); unlistenReleased?.(); };
       }
 
       if (mode === "main") {
@@ -87,7 +137,7 @@
           app.settings = settings;
           app.providerKeys = settings.providerKeys ?? {};
           const deepgramKey = listeningResumeKey(settings);
-          if (deepgramKey) {
+          if (deepgramKey && (settings.recordShortcutMode || "toggle") === "toggle") {
             try {
               await listeningStart(deepgramKey, settings.systemAudioCaptureMode, settings.vadGate);
               app.listening = true;

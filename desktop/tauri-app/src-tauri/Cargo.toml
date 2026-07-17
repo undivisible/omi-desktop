@@ -54,6 +54,7 @@ rx4 = { version = "0.3", features = ["providers", "builtin-tools", "computer-use
 rs_peekaboo = "0.3"
 thiserror = "2"
 pdf-extract = "0.7"
+enigo = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSPanel", "NSRunningApplication", "NSScreen", "NSView", "NSWindow"] }

@@ -39,6 +39,8 @@
   let onboardingDemo = $state(false);
   let chatPhase = $state<"idle" | "launching" | "skeleton" | "streaming">("idle");
   let flyingText = $state("");
+  let dictating = $state(false);
+  let dictationPreview = $state("");
   let composer: HTMLInputElement | undefined = $state();
   const floatingThreadId = "t-floating-bar";
 
@@ -139,6 +141,26 @@
         chatPhase = "idle";
         flyingText = "";
         expanded = false;
+      }
+    }).then((stop) => stops.push(stop));
+
+    void listen("record-shortcut-pressed", () => {
+      if ((app.settings.recordShortcutMode || "toggle") !== "hold") return;
+      dictating = true;
+      dictationPreview = "";
+    }).then((stop) => stops.push(stop));
+
+    void listen("record-shortcut-released", () => {
+      dictating = false;
+      dictationPreview = "";
+    }).then((stop) => stops.push(stop));
+
+    void listen<{ transcript: string; is_final: boolean }>("stt-transcript", (event) => {
+      if (!dictating) return;
+      if (event.payload.is_final) {
+        dictationPreview = dictationPreview ? `${dictationPreview} ${event.payload.transcript}` : event.payload.transcript;
+      } else {
+        dictationPreview = event.payload.transcript;
       }
     }).then((stop) => stops.push(stop));
 
@@ -338,16 +360,22 @@
     {#if !expanded}
       <div class="flex h-full w-full items-center justify-start gap-2 px-4">
         <MaterialIcon name="auto_awesome" size={16} />
-        <span class="h-1.5 w-1.5 shrink-0 rounded-full {app.listening ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.45)]' : 'bg-[#3a3a35]'}"></span>
+        <span class="h-1.5 w-1.5 shrink-0 rounded-full {(app.listening || dictating) ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.45)]' : 'bg-[#3a3a35]'}"></span>
         <span class="text-[11px] font-semibold tracking-[0.04em] text-[#b5b3ad]">Omi</span>
-        {#if app.listening}<span class="text-[9px] uppercase tracking-[0.06em] text-white">live</span>{/if}
+        {#if app.listening || dictating}<span class="text-[9px] uppercase tracking-[0.06em] text-white">live</span>{/if}
       </div>
     {:else}
       <div class="flex h-full min-h-0 flex-col gap-2 px-3 pb-3 animate-[notchIn_220ms_cubic-bezier(0.22,1,0.36,1)]">
+        {#if dictating}
+          <div class="flex min-h-[28px] items-center gap-2 rounded-[10px] bg-white/[0.08] px-2.5 py-1.5 transition-all" aria-live="polite">
+            <span class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.45)]"></span>
+            <span class="min-w-0 flex-1 truncate text-[11px] leading-snug text-[#eeeeec]">{dictationPreview || "Listening…"}</span>
+          </div>
+        {/if}
         <div class="grid min-h-[42px] grid-cols-[1fr_minmax(120px,180px)_1fr] items-center">
           <div class="flex items-center gap-2">
             <MaterialIcon name="auto_awesome" size={16} />
-            <span class="h-1.5 w-1.5 shrink-0 rounded-full {app.listening ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.45)]' : 'bg-[#3a3a35]'}"></span>
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full {(app.listening || dictating) ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.45)]' : 'bg-[#3a3a35]'}"></span>
             <span class="text-[11px] font-semibold tracking-[0.04em] text-[#b5b3ad]">Omi</span>
           </div>
           <div class="self-stretch rounded-b-[14px] bg-black" aria-hidden="true"></div>

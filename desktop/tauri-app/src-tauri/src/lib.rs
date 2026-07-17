@@ -2,6 +2,7 @@
 mod ai_interop;
 mod assistants;
 mod audio_capture;
+mod audio_ducking;
 pub mod auth_session;
 mod auth_storage_canary;
 mod backend_bridge;
@@ -12,6 +13,7 @@ mod capture_policy;
 mod cloud_sync;
 mod commands;
 mod computer_use;
+mod dictation;
 mod embeddings;
 mod export;
 mod firebase_config;
@@ -1535,6 +1537,39 @@ fn listening_start(
 #[tauri::command]
 fn listening_stop() {
     listening::stop()
+}
+
+#[tauri::command]
+fn dictation_start(
+    api_key: String,
+    vad_gate: Option<bool>,
+    audio_ducking: Option<bool>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    stt::clear_transcript();
+    if audio_ducking.unwrap_or(true) {
+        let _ = audio_ducking::duck(15.0);
+    }
+    listening::start(
+        api_key,
+        capture_policy::SystemAudioCaptureMode::Never,
+        vad_gate.unwrap_or(true),
+        app,
+    )
+}
+
+#[tauri::command]
+fn dictation_stop() -> String {
+    let _ = audio_ducking::restore();
+    listening::stop();
+    let transcript = stt::current_transcript();
+    stt::clear_transcript();
+    transcript.trim().to_string()
+}
+
+#[tauri::command]
+fn type_text(text: String) -> Result<(), String> {
+    dictation::type_text(&text)
 }
 
 #[tauri::command]
@@ -4112,6 +4147,9 @@ pub fn run() {
             upload_speech_profile,
             listening_start,
             listening_stop,
+            dictation_start,
+            dictation_stop,
+            type_text,
             meeting_start,
             meeting_stop,
             meeting_capture_frame,

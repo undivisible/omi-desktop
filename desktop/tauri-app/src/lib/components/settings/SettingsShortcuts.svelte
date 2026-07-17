@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Select, Switch } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
 
@@ -41,10 +42,19 @@
 
                         <p class="sub">Keyboard shortcuts let you control Omi without opening the window.</p>
                         <div class="setting-row"><span>Record with this shortcut</span><button type="button" class="keycap" class:capturing={capturingShortcut} onclick={startCaptureShortcut} disabled={capturingShortcut} aria-label="Set recording shortcut">{capturingShortcut ? "Press keys…" : app.settings.recordShortcut || "⌘⇧R"}</button></div>
+                        <div class="setting-row"><span>Shortcut mode</span>
+                          <Select size="sm" value={app.settings.recordShortcutMode || "toggle"} options={[{ value: "toggle", label: "Tap to start/stop" }, { value: "hold", label: "Hold to talk" }]} onValueChange={(value) => { app.settings.recordShortcutMode = String(value) as "toggle" | "hold"; debouncedSave(); }} aria-label="Recording shortcut mode" />
+                        </div>
+                        <div class="setting-row"><span>After dictation</span>
+                          <Select size="sm" value={app.settings.dictationAction || "type"} options={[{ value: "type", label: "Type at cursor" }, { value: "copy", label: "Copy to clipboard" }, { value: "none", label: "Do nothing" }]} onValueChange={(value) => { app.settings.dictationAction = String(value) as "type" | "copy" | "none"; debouncedSave(); }} aria-label="Dictation action" />
+                        </div>
+                        <div class="setting-row"><span>Duck audio while dictating</span>
+                          <Switch size="sm" checked={app.settings.audioDucking ?? true} onCheckedChange={(audioDucking) => { app.settings.audioDucking = audioDucking; debouncedSave(); }} aria-label="Duck audio while dictating" />
+                        </div>
                         <div class="setting-row"><span>Open Omi</span><span class="keycap">⌘K</span></div>
                         <div class="setting-row"><span>Toggle notch</span><span class="keycap">⌘⇧N</span></div>
                         <div class="setting-row"><span>Ask AI</span><span class="keycap">⌘⇧I</span></div>
-                        <p class="sub">The recording shortcut starts or stops listening immediately.</p>
+                        <p class="sub">The recording shortcut starts or stops listening immediately. Hold-to-talk keeps recording while the shortcut is held and types the result on release.</p>
 </div>
 
 <style>
