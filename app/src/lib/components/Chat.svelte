@@ -53,8 +53,10 @@
   let newProjectName = $state("");
   let contextMenu = $state<{ x: number; y: number; type: "thread" | "project" | "companion"; target: string } | null>(null);
   let predictTimer: ReturnType<typeof setTimeout> | undefined;
-  let railHover = $state(false);
-  let railTimer: ReturnType<typeof setTimeout> | undefined;
+  let leftHover = $state(false);
+  let rightHover = $state(false);
+  let leftTimer: ReturnType<typeof setTimeout> | undefined;
+  let rightTimer: ReturnType<typeof setTimeout> | undefined;
   const streamingThreads = new Set<string>();
 
   onMount(() => {
@@ -456,19 +458,35 @@
     return true;
   }
 
-  function showRails() {
-    if (railTimer) {
-      clearTimeout(railTimer);
-      railTimer = undefined;
+  function showLeft() {
+    if (leftTimer) {
+      clearTimeout(leftTimer);
+      leftTimer = undefined;
     }
-    railHover = true;
+    leftHover = true;
   }
 
-  function hideRails() {
-    if (railTimer) clearTimeout(railTimer);
-    railTimer = window.setTimeout(() => {
-      railHover = false;
-      railTimer = undefined;
+  function hideLeft() {
+    if (leftTimer) clearTimeout(leftTimer);
+    leftTimer = window.setTimeout(() => {
+      leftHover = false;
+      leftTimer = undefined;
+    }, 250);
+  }
+
+  function showRight() {
+    if (rightTimer) {
+      clearTimeout(rightTimer);
+      rightTimer = undefined;
+    }
+    rightHover = true;
+  }
+
+  function hideRight() {
+    if (rightTimer) clearTimeout(rightTimer);
+    rightTimer = window.setTimeout(() => {
+      rightHover = false;
+      rightTimer = undefined;
     }, 250);
   }
 
@@ -743,11 +761,12 @@
   });
 </script>
 
-<div class="chat-layout" class:mobile={app.mobile} class:in-chat={app.chat.length > 0} class:rail-visible={railHover}>
+<div class="chat-layout" class:mobile={app.mobile} class:in-chat={app.chat.length > 0}>
   {#if app.chat.length > 0}
-    <div class="rail-trigger" role="button" tabindex="-1" aria-label="Show rails" onmouseenter={showRails} onmouseleave={hideRails}></div>
+    <div class="rail-trigger left" role="button" tabindex="-1" aria-label="Show chat list" onmouseenter={showLeft} onmouseleave={hideLeft}></div>
+    <div class="rail-trigger right" role="button" tabindex="-1" aria-label="Show mode switcher" onmouseenter={showRight} onmouseleave={hideRight}></div>
   {/if}
-  <aside class="thread-rail" onmouseenter={showRails} onmouseleave={hideRails}>
+  <aside class="thread-rail" class:visible={leftHover || app.chat.length === 0} onmouseenter={showLeft} onmouseleave={hideLeft}>
     <div class="rail-list">
       {#if app.chatMode === "chat" || app.chatMode === "project"}
         {#if app.chatMode === "project"}
@@ -793,7 +812,7 @@
     </div>
   </aside>
 
-  <aside class="mode-rail" onmouseenter={showRails} onmouseleave={hideRails}>
+  <aside class="mode-rail" class:visible={rightHover || app.chat.length === 0} onmouseenter={showRight} onmouseleave={hideRight}>
     <div class="mode-tabs">
       <button
         type="button"
@@ -1044,23 +1063,22 @@
     opacity: 0;
     pointer-events: none;
   }
-  .chat-layout.rail-visible .thread-rail,
-  .chat-layout.rail-visible .mode-rail {
+  .chat-layout .thread-rail.visible,
+  .chat-layout .mode-rail.visible {
     opacity: 1;
     pointer-events: auto;
-  }
-  .chat-layout.rail-visible .thread-rail {
     z-index: 30;
   }
   .rail-trigger {
     position: absolute;
-    left: 0;
     top: 0;
     width: 24px;
     height: 100%;
     z-index: 25;
     pointer-events: auto;
   }
+  .rail-trigger.left { left: 0; }
+  .rail-trigger.right { right: 0; left: auto; }
   .rail-input {
     width: 100%;
     padding: 6px 8px;
