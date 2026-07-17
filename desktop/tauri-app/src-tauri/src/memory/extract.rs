@@ -151,6 +151,16 @@ impl MemoryDb {
             .iter()
             .map(|e| (e.label.to_lowercase(), slugify(&e.label)))
             .collect();
+        let slug_to_type: std::collections::HashMap<String, String> = extraction
+            .entities
+            .iter()
+            .map(|e| {
+                (
+                    slugify(&e.label),
+                    map_entity_type(&e.entity_type).to_string(),
+                )
+            })
+            .collect();
 
         for entity in &extraction.entities {
             let slug = slugify(&entity.label);
@@ -191,16 +201,24 @@ impl MemoryDb {
                 continue;
             }
             // Ensure both nodes exist
+            let source_type = slug_to_type
+                .get(&source_slug)
+                .cloned()
+                .unwrap_or_else(|| "concept".to_string());
+            let target_type = slug_to_type
+                .get(&target_slug)
+                .cloned()
+                .unwrap_or_else(|| "concept".to_string());
             let _ = self.upsert_node(&MemoryNode {
                 id: source_slug.clone(),
                 label: rel.source.clone(),
-                node_type: "concept".into(),
+                node_type: source_type,
                 created_at: String::new(),
             });
             let _ = self.upsert_node(&MemoryNode {
                 id: target_slug.clone(),
                 label: rel.target.clone(),
-                node_type: "concept".into(),
+                node_type: target_type,
                 created_at: String::new(),
             });
 

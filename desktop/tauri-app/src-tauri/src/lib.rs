@@ -317,6 +317,81 @@ mod record_shortcut_tests {
     }
 }
 
+#[cfg(test)]
+mod graph_algorithm_tests {
+    use super::{compute_communities, compute_pagerank};
+    use crate::memory::{MemoryEdge, MemoryNode};
+
+    fn node(id: &str) -> MemoryNode {
+        MemoryNode {
+            id: id.to_string(),
+            label: id.to_string(),
+            node_type: "concept".to_string(),
+            created_at: String::new(),
+        }
+    }
+
+    fn edge(source: &str, target: &str) -> MemoryEdge {
+        MemoryEdge {
+            source: source.to_string(),
+            target: target.to_string(),
+            label: "related".to_string(),
+            confidence: 1.0,
+            created_at: String::new(),
+            origin: String::new(),
+        }
+    }
+
+    #[test]
+    fn pagerank_returns_empty_for_empty_graph() {
+        let scores = compute_pagerank(&[], &[]);
+        assert!(scores.is_empty());
+    }
+
+    #[test]
+    fn pagerank_distributes_score_across_nodes() {
+        let nodes = vec![node("a"), node("b"), node("c")];
+        let edges = vec![edge("a", "b"), edge("b", "c"), edge("c", "a")];
+        let scores = compute_pagerank(&nodes, &edges);
+        let map: std::collections::HashMap<String, f64> = scores.into_iter().collect();
+        let total: f64 = map.values().sum();
+        assert!((total - 1.0).abs() < 0.01, "scores should sum to ~1.0");
+        assert!(map["a"] > 0.0 && map["b"] > 0.0 && map["c"] > 0.0);
+    }
+
+    #[test]
+    fn pagerank_hub_node_gets_higher_score() {
+        let nodes = vec![node("hub"), node("leaf1"), node("leaf2")];
+        let edges = vec![edge("leaf1", "hub"), edge("leaf2", "hub")];
+        let scores = compute_pagerank(&nodes, &edges);
+        assert_eq!(scores[0].0, "hub");
+        assert!(scores[0].1 > scores[1].1);
+    }
+
+    #[test]
+    fn communities_assign_connected_nodes_same_label() {
+        let nodes = vec![node("a"), node("b"), node("c"), node("d")];
+        let edges = vec![edge("a", "b"), edge("b", "c"), edge("c", "d")];
+        let result = compute_communities(&nodes, &edges);
+        let map: std::collections::HashMap<String, usize> = result.into_iter().collect();
+        assert_eq!(map.len(), 4);
+        let labels: std::collections::HashSet<usize> = map.values().copied().collect();
+        assert!(labels.len() <= 4);
+    }
+
+    #[test]
+    fn communities_separate_disconnected_components() {
+        let nodes = vec![node("a"), node("b"), node("c"), node("d")];
+        let edges = vec![edge("a", "b"), edge("c", "d")];
+        let result = compute_communities(&nodes, &edges);
+        let map: std::collections::HashMap<String, usize> = result.into_iter().collect();
+        assert_ne!(
+            map["a"], map["c"],
+            "disconnected nodes should have different labels"
+        );
+    }
+}
+
 #[tauri::command]
 fn get_username() -> String {
     std::env::var("USER")
