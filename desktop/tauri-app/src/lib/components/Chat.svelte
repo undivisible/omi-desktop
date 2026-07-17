@@ -309,7 +309,7 @@
         engine: app.settings.engine ?? "direct",
         computerUse: app.settings.computerUseEnabled ?? false,
         systemPrompt,
-        projectId: app.chatMode === "general" ? app.activeProjectId || undefined : undefined,
+        projectId: app.chatMode === "chat" ? app.activeProjectId || undefined : undefined,
       });
       if (!streamingThreads.delete(threadId)) {
         const currentMessages = app.threads.find((thread) => thread.id === threadId)?.messages || threadMessages;
@@ -521,7 +521,7 @@
   </div>
 
   <div class="mt-auto shrink-0 overflow-hidden rounded-[10px] bg-[var(--bg-active)] font-[system-ui,sans-serif] antialiased [font-synthesis:none]">
-    {#if app.chatMode === "general" && activeProject}
+    {#if app.chatMode === "chat" && activeProject}
       <div class="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)]">
         <MaterialIcon name="folder" size={13} /> <span>{activeProject.name}</span><span>· Omi context</span>
       </div>

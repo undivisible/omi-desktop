@@ -45,13 +45,13 @@
   function selectSource(source: MemorySource) {
     if (source.source_type === "note") {
       app.openNotePath = source.id;
-      app.screen = "notes";
+      app.screen = "workspace"; app.workspaceView = "notes";
     } else if (source.source_type === "conversation") {
       app.openConversationId = source.id;
-      app.screen = "conversations";
+      app.screen = "timeline"; app.timelineView = "conversations";
     } else if (source.source_type === "project") {
       app.activeProjectId = source.id.startsWith("project-item-") ? source.id.replace("project-item-", "") : source.id;
-      app.screen = "projects";
+      app.screen = "workspace"; app.workspaceView = "projects";
     } else if (source.source_type === "file") {
       void navigator.clipboard?.writeText(source.id);
       showToast("File path copied");

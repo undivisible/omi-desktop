@@ -50,6 +50,7 @@ mod scan;
 mod screen_capture;
 mod speech_profile;
 mod stt;
+mod transcript_pipeline;
 mod translation;
 mod vad;
 
@@ -1732,6 +1733,87 @@ async fn extract_from_conversation(
         "relationships_added": report.relationships_added,
         "skipped": report.skipped,
     }))
+}
+
+#[tauri::command]
+async fn sync_conversation(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    conversation_id: String,
+) -> Result<String, String> {
+    let conversation = state
+        .memory
+        .get_conversation(&conversation_id)?
+        .ok_or_else(|| "conversation not found".to_string())?;
+    let segments = state
+        .memory
+        .get_conversation_segments(&conversation_id)
+        .map_err(|e| format!("Failed to load conversation segments: {e}"))?;
+    if segments.is_empty() {
+        return Err("Conversation has no segments to sync".into());
+    }
+
+    let entry_id = transcript_pipeline::stage_conversation_for_sync(&conversation, &segments)?;
+
+    // Trigger memory extraction on the transcript so facts become Memory nodes.
+    let (provider, api_key, endpoint, model) = current_llm_config(&app, "memory");
+    if !provider.is_empty() && !api_key.is_empty() {
+        let memory = state.inner().memory.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = memory
+                .extract_from_conversation(
+                    &segments,
+                    &provider,
+                    &api_key,
+                    endpoint.as_deref(),
+                    &model,
+                )
+                .await;
+        });
+    }
+
+    Ok(entry_id)
+}
+
+#[tauri::command]
+async fn sync_all_pending_conversations(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> Result<u32, String> {
+    let memory = state.memory.clone();
+    let conversations =
+        tauri::async_runtime::spawn_blocking(move || memory.list_conversations(500))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("Failed to list conversations: {e}"))?;
+
+    // Determine which conversations are already staged in the WAL.
+    let existing_ids: std::collections::HashSet<String> = cloud_sync::list_wal_entries()?
+        .into_iter()
+        .filter_map(|entry| entry.conversation_id)
+        .collect();
+
+    let mut staged: u32 = 0;
+    for conversation in &conversations {
+        if existing_ids.contains(&conversation.id) {
+            continue;
+        }
+        let segments = state
+            .memory
+            .get_conversation_segments(&conversation.id)
+            .unwrap_or_default();
+        if segments.is_empty() {
+            continue;
+        }
+        if transcript_pipeline::stage_conversation_for_sync(conversation, &segments).is_ok() {
+            staged += 1;
+        }
+    }
+
+    // Flush staged entries to the cloud.
+    let _ = cloud_sync::sync_staged_wal(app).await;
+
+    Ok(staged)
 }
 
 pub fn current_llm_config(
@@ -3885,25 +3967,38 @@ async fn get_cloud_sync_job_status(
 }
 
 #[tauri::command]
-fn stage_local_wal_audio(
-    file_path: String,
+fn stage_local_transcript(
     conversation_id: Option<String>,
-) -> Result<cloud_sync::WalEntry, String> {
-    cloud_sync::stage_local_audio_file(file_path, conversation_id)
+    title: String,
+    transcript: String,
+    segments: String,
+    segment_count: u32,
+) -> Result<cloud_sync::TranscriptWalEntry, String> {
+    cloud_sync::stage_transcript(
+        conversation_id,
+        &title,
+        &transcript,
+        &segments,
+        segment_count,
+    )
 }
 
 #[tauri::command]
-fn list_local_wal_entries() -> Result<Vec<cloud_sync::WalEntry>, String> {
+fn list_local_wal_entries() -> Result<Vec<cloud_sync::TranscriptWalEntry>, String> {
     cloud_sync::list_wal_entries()
 }
 
 #[tauri::command]
-async fn sync_local_wal(app: tauri::AppHandle) -> Result<Vec<cloud_sync::WalEntry>, String> {
+async fn sync_local_wal(
+    app: tauri::AppHandle,
+) -> Result<Vec<cloud_sync::TranscriptWalEntry>, String> {
     cloud_sync::sync_staged_wal(app).await
 }
 
 #[tauri::command]
-async fn reconcile_local_wal(app: tauri::AppHandle) -> Result<Vec<cloud_sync::WalEntry>, String> {
+async fn reconcile_local_wal(
+    app: tauri::AppHandle,
+) -> Result<Vec<cloud_sync::TranscriptWalEntry>, String> {
     cloud_sync::reconcile_staged_wal(app).await
 }
 
@@ -4745,7 +4840,7 @@ pub fn run() {
             create_customer_portal_session,
             get_crisp_unread,
             get_cloud_sync_job_status,
-            stage_local_wal_audio,
+            stage_local_transcript,
             list_local_wal_entries,
             sync_local_wal,
             reconcile_local_wal,
@@ -4780,6 +4875,8 @@ pub fn run() {
             browser_extension_relay_status,
             extract_knowledge,
             extract_from_conversation,
+            sync_conversation,
+            sync_all_pending_conversations,
             list_rewind_sessions,
             record_rewind_session,
             collect_diag_cmd,

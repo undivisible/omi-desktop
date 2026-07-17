@@ -8,6 +8,9 @@
     showToast,
     type AppScreen,
     type SettingsSection,
+    type TimelineView,
+    type WorkspaceView,
+    type ChatMode,
     setThreadMessages,
   } from "$lib/app.svelte";
   import { isPlaceholderThread } from "$lib/thread-placeholders";
@@ -17,16 +20,13 @@
   import { fade, slide } from "svelte/transition";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import Rewind from "$lib/components/Rewind.svelte";
-  import Focus from "$lib/components/Focus.svelte";
   import Tasks from "$lib/components/Tasks.svelte";
-  import Insight from "$lib/components/Insight.svelte";
   import ProactiveBriefing from "$lib/components/ProactiveBriefing.svelte";
   import Chat from "./Chat.svelte";
   import Notes from "./Notes.svelte";
   import Calendar from "./Calendar.svelte";
   import Research from "./Research.svelte";
   import ProjectSourcesPanel from "./ProjectSourcesPanel.svelte";
-  import OnboardingStepDevice from "./onboarding/OnboardingStepDevice.svelte";
   import Conversations from "./Conversations.svelte";
   import Memories from "./Memories.svelte";
   import LocationMap from "./LocationMap.svelte";
@@ -77,27 +77,11 @@
   let projectInstructions = $state("");
   let projectSaving = $state(false);
   let draggedSidebarItem = $state<string | null>(null);
-  let workspaceExpanded = $state(true);
-  let memoryExpanded = $state(true);
   let locationMemories = $state<LocationMemory[]>([]);
 
   function markHelpRead() {
     app.helpUnread = 0;
     if (app.helpLatestTimestamp) localStorage.setItem("omi-crisp-last-seen", String(app.helpLatestTimestamp));
-  }
-
-  function toggleWorkspace() {
-    workspaceExpanded = !workspaceExpanded;
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem("omi-sidebar-workspace-expanded", String(workspaceExpanded));
-    }
-  }
-
-  function toggleMemory() {
-    memoryExpanded = !memoryExpanded;
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem("omi-sidebar-memory-expanded", String(memoryExpanded));
-    }
   }
 
   async function refreshHelpUnread() {
@@ -174,16 +158,12 @@
 
   onMount(() => {
     restoreSidebarCollapsed();
-    if (typeof localStorage !== "undefined") {
-      workspaceExpanded = localStorage.getItem("omi-sidebar-workspace-expanded") !== "false";
-      memoryExpanded = localStorage.getItem("omi-sidebar-memory-expanded") !== "false";
-    }
     void hydrateWorkspace();
     void listen("proactive-briefing", () => {
       void getProactiveBriefing().then((next) => { briefing = next; }).catch(() => {});
     }).then((unlisten) => { unlistenBriefing = unlisten; });
     graphPoll = window.setInterval(() => {
-      if (app.screen === "context") void refreshGraph();
+      if (app.screen === "timeline" && app.timelineView === "memories") void refreshGraph();
     }, 8000);
     const onKey = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;
@@ -202,16 +182,16 @@
         openSettings("profile");
       } else if (e.key === "1") {
         e.preventDefault();
-        go("dashboard");
+        go("home");
       } else if (e.key === "2") {
         e.preventDefault();
-        go("memories");
+        go("chat");
       } else if (e.key === "3") {
         e.preventDefault();
-        go("settings");
+        go("timeline");
       } else if (e.key === "4") {
         e.preventDefault();
-        go("chat");
+        go("workspace");
       }
     };
     window.addEventListener("keydown", onKey);
@@ -276,13 +256,6 @@
 
   const threads = $derived([...filterThreads(app.threadQuery).filter((thread) => thread.id !== app.companionThreadId)].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt));
   const sidebarNav = $derived(visibleSidebarItems(app.settings.sidebarOrder, app.settings.hiddenSidebarItems));
-  const workspaceIds = new Set(["notes", "calendar", "tasks", "focus", "projects", "research", "location"]);
-  const memoryIds = new Set(["insights", "memories", "rewind"]);
-  const mainIds = new Set(["companion", "conversations", "devices"]);
-  const homeItem = $derived(sidebarNav.find((item) => item.id === "home"));
-  const mainItems = $derived(sidebarNav.filter((item) => mainIds.has(item.id)));
-  const workspaceItems = $derived(sidebarNav.filter((item) => workspaceIds.has(item.id)));
-  const memoryItems = $derived(sidebarNav.filter((item) => memoryIds.has(item.id)));
   const activeProject = $derived(app.projects.find((project) => project.id === app.activeProjectId));
   const cards = $derived(app.homeCards);
 
@@ -329,17 +302,17 @@
     app.threads = [thread, ...app.threads];
     app.activeThreadId = id;
     app.chat = [];
-    app.chatMode = companion ? "companion" : "general";
+    app.chatMode = companion ? "companion" : "chat";
     if (companion) {
       app.companionThreadId = id;
       app.settings.companionThreadId = id;
       await saveSettings(app.settings);
     }
-    app.screen = "dashboard";
+    app.screen = "chat";
   }
 
   function openGeneral() {
-    app.chatMode = "general";
+    app.chatMode = "chat";
     const thread = app.threads.find((item) => item.id !== app.companionThreadId);
     if (thread) openThread(thread.id);
     else void newChat();
@@ -347,11 +320,11 @@
 
   function openThread(id: string) {
     threadMenu = null;
-    app.chatMode = id === app.companionThreadId ? "companion" : "general";
+    app.chatMode = id === app.companionThreadId ? "companion" : "chat";
     app.activeThreadId = id;
     const t = app.threads.find((x) => x.id === id);
     app.chat = t?.messages ?? [];
-    app.screen = "dashboard";
+    app.screen = "chat";
   }
 
   function openThreadFromList(event: MouseEvent, id: string) {
@@ -377,42 +350,20 @@
   }
 
   function sidebarActive(id: string) {
-    if (id === "home") return app.screen === "dashboard" && app.chatMode === "general";
-    if (id === "companion") return app.screen === "dashboard" && app.chatMode === "companion";
     return app.screen === sidebarNav.find((item) => item.id === id)?.screen;
   }
 
   function openSidebarItem(id: string) {
-    if (id === "home") return openGeneral();
-    if (id === "companion") {
-      if (app.companionThreadId && app.threads.some((thread) => thread.id === app.companionThreadId)) {
-        openThread(app.companionThreadId);
-      } else {
-        void newChat(true);
-      }
-      return;
-    }
-    if (id === "projects") {
-      app.chatMode = "general";
-      app.screen = "projects";
-      return;
-    }
+    if (id === "home") { app.screen = "home"; return; }
+    if (id === "chat") { app.screen = "chat"; return; }
+    if (id === "timeline") { app.screen = "timeline"; return; }
+    if (id === "workspace") { app.screen = "workspace"; return; }
     const item = sidebarNav.find((navItem) => navItem.id === id);
     if (item) go(item.screen);
   }
 
   function reorderSidebar(beforeId: string) {
     if (!draggedSidebarItem || draggedSidebarItem === beforeId) {
-      draggedSidebarItem = null;
-      return;
-    }
-    const groupOf = (id: string) => {
-      if (id === "home") return "home";
-      if (workspaceIds.has(id)) return "workspace";
-      if (memoryIds.has(id)) return "memory";
-      return null;
-    };
-    if (groupOf(draggedSidebarItem) !== groupOf(beforeId)) {
       draggedSidebarItem = null;
       return;
     }
@@ -574,8 +525,13 @@
   function openHomeCard(card: HomeCard) {
     if (card.id === "currents-hint") {
       currentsHintOpen = true;
-    } else if (card.target) {
-      app.screen = card.target;
+    } else if (card.target === "tasks") {
+      app.screen = "workspace";
+      app.workspaceView = "tasks";
+    } else if (card.target === "context") {
+      app.screen = "chat";
+    } else if (card.target === "insights") {
+      app.screen = "home";
     }
   }
 
@@ -591,8 +547,8 @@
 
   function go(screen: AppScreen) {
     app.screen = screen;
-    if (screen === "memories" || screen === "context") void refreshGraph();
-    if (screen === "location") void refreshLocationMemories();
+    if (screen === "timeline" && app.timelineView === "memories") void refreshGraph();
+    if (screen === "timeline" && app.timelineView === "location") void refreshLocationMemories();
   }
 
   function openSettings(section: SettingsSection = "profile") {
@@ -615,96 +571,34 @@
   {#if !app.mobile}
     <aside class="border-r border-border-subtle bg-bg-elevated flex flex-col min-h-0 transition-[width,flex-basis] duration-200 ease" class:w-[260px]={!app.sidebarCollapsed} class:flex-[0_0_260px]={!app.sidebarCollapsed} class:w-16={app.sidebarCollapsed} class:flex-[0_0_64px]={app.sidebarCollapsed}>
       {#if !app.sidebarCollapsed}
-        {#if homeItem}
+        {#each sidebarNav as item (item.id)}
           <button
             type="button"
-            class="flex items-center gap-2.5 text-text-soft py-2.5 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease {sidebarActive(homeItem.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
+            class="flex items-center gap-2.5 text-text-soft py-2.5 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
             draggable="true"
-            ondragstart={() => (draggedSidebarItem = homeItem.id)}
+            ondragstart={() => (draggedSidebarItem = item.id)}
             ondragend={() => (draggedSidebarItem = null)}
             ondragover={(event) => event.preventDefault()}
-            ondrop={() => reorderSidebar(homeItem.id)}
-            onclick={() => openSidebarItem(homeItem.id)}
+            ondrop={() => reorderSidebar(item.id)}
+            onclick={() => openSidebarItem(item.id)}
           >
-            <MaterialIcon name={homeItem.icon} size={18} />
-            <span>{homeItem.label}</span>
+            <MaterialIcon name={item.icon} size={18} />
+            <span>{item.label}</span>
           </button>
-        {/if}
-
-        {#if mainItems.length}
-          {#each mainItems as item (item.id)}
-            <button
-              type="button"
-              class="flex items-center gap-2.5 text-text-soft py-2.5 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
-              draggable="true"
-              ondragstart={() => (draggedSidebarItem = item.id)}
-              ondragend={() => (draggedSidebarItem = null)}
-              ondragover={(event) => event.preventDefault()}
-              ondrop={() => reorderSidebar(item.id)}
-              onclick={() => openSidebarItem(item.id)}
-            >
-              <MaterialIcon name={item.icon} size={18} />
-              <span>{item.label}</span>
-            </button>
-          {/each}
-        {/if}
+        {/each}
 
         <div class="h-px bg-border-subtle"></div>
 
-        <div class="flex flex-col mb-2">
-          <button type="button" class="group flex items-center gap-1 w-full py-1.5 px-2.5 text-text-muted text-[11px] font-semibold uppercase tracking-wider text-left cursor-pointer select-none transition-colors duration-100 hover:text-text" onclick={toggleWorkspace} aria-expanded={workspaceExpanded}>
-            <MaterialIcon name="chevron_right" size={14} class={`transition-transform duration-200 ${workspaceExpanded ? 'rotate-90' : ''}`} />
-            Workspace
-          </button>
-          {#if workspaceExpanded}
-            <nav class="flex flex-col gap-0.5 px-2" aria-label="Workspace" transition:slide={{ duration: 150 }}>
-              {#each workspaceItems as item (item.id)}
-                <button
-                  type="button"
-                  class="flex items-center gap-2.5 text-text-soft py-2 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease rounded-md {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
-                  draggable="true"
-                  ondragstart={() => (draggedSidebarItem = item.id)}
-                  ondragend={() => (draggedSidebarItem = null)}
-                  ondragover={(event) => event.preventDefault()}
-                  ondrop={() => reorderSidebar(item.id)}
-                  onclick={() => openSidebarItem(item.id)}
-                >
-                  <MaterialIcon name={item.icon} size={18} />
-                  <span>{item.label}</span>
-                </button>
-              {/each}
-            </nav>
-          {/if}
-        </div>
+        <button
+          type="button"
+          class="flex items-center gap-2.5 text-text-soft py-2.5 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease {app.screen === 'settings' ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
+          onclick={() => openSettings("profile")}
+        >
+          <MaterialIcon name="settings" size={18} />
+          <span>Settings</span>
+        </button>
 
-        <div class="flex flex-col mb-2 border-t border-border-subtle">
-          <button type="button" class="group flex items-center gap-1 w-full py-1.5 px-2.5 text-text-muted text-[11px] font-semibold uppercase tracking-wider text-left cursor-pointer select-none transition-colors duration-100 hover:text-text" onclick={toggleMemory} aria-expanded={memoryExpanded}>
-            <MaterialIcon name="chevron_right" size={14} class={`transition-transform duration-200 ${memoryExpanded ? 'rotate-90' : ''}`} />
-            Memory
-          </button>
-          {#if memoryExpanded}
-            <nav class="flex flex-col gap-0.5 px-2" aria-label="Memory" transition:slide={{ duration: 150 }}>
-              {#each memoryItems as item (item.id)}
-                <button
-                  type="button"
-                  class="flex items-center gap-2.5 text-text-soft py-2 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease rounded-md {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
-                  draggable="true"
-                  ondragstart={() => (draggedSidebarItem = item.id)}
-                  ondragend={() => (draggedSidebarItem = null)}
-                  ondragover={(event) => event.preventDefault()}
-                  ondrop={() => reorderSidebar(item.id)}
-                  onclick={() => openSidebarItem(item.id)}
-                >
-                  <MaterialIcon name={item.icon} size={18} />
-                  <span>{item.label}</span>
-                  {#if item.id === "memories"}
-                    <span class="ml-auto text-[11px] text-text-muted">{app.nodes.length}</span>
-                  {/if}
-                </button>
-              {/each}
-            </nav>
-          {/if}
-        </div>
+        <div class="h-px bg-border-subtle"></div>
 
         <div class="flex-1 flex flex-col">
           <div class="flex-1 min-h-0 flex flex-col">
@@ -717,7 +611,7 @@
                 <div class="thread-row relative group">
                   <button
                     type="button"
-                    class="w-full text-left p-2.5 transition-colors duration-150 ease {t.id === app.activeThreadId && app.screen === 'dashboard' ? 'bg-bg-active' : 'hover:bg-bg-element'}"
+                    class="w-full text-left p-2.5 transition-colors duration-150 ease {t.id === app.activeThreadId && app.screen === 'chat' ? 'bg-bg-active' : 'hover:bg-bg-element'}"
                     onclick={(event) => openThreadFromList(event, t.id)}
                     oncontextmenu={(event) => openThreadMenu(event, t.id)}
                     aria-haspopup="menu"
@@ -779,34 +673,31 @@
         <div class={`absolute inset-0 flex flex-col min-h-0 overflow-auto will-change-[opacity] ${app.screen === 'settings' ? 'p-0' : app.mobile ? 'p-2' : 'p-4'}`} in:fade={{ duration: 160 }}>
             {#if app.screen === "settings"}
               <Settings />
-            {:else if app.screen === "focus"}
-              <Focus />
-            {:else if app.screen === "insights"}
-              <Insight />
-            {:else if app.screen === "rewind"}
-              <Rewind />
-            {:else if app.screen === "memories"}
-              <Memories />
-            {:else if app.screen === "research"}
+            {:else if app.screen === "chat" && app.chatMode === "research"}
               <div class="flex-1 min-h-0 max-w-none flex flex-col"><Research /></div>
-            {:else if app.screen === "location"}
-              <div class="flex-1 min-h-0 max-w-none flex flex-col"><LocationMap memories={locationMemories} authToken={app.settings.authToken} /></div>
-            {:else if app.screen === "notes"}
-              <div class="flex-1 min-h-0 max-w-none flex flex-col"><Notes /></div>
-            {:else if app.screen === "calendar"}
-              <div class="flex-1 min-h-0 max-w-none flex flex-col"><Calendar /></div>
-            {:else if app.screen === "devices"}
-              <div class="flex-1 min-h-0 max-w-none flex flex-col"><OnboardingStepDevice /></div>
-            {:else if app.screen === "conversations"}
-              <div class="flex-1 min-h-0 max-w-none flex flex-col" style="padding:0">
-                <Conversations />
-              </div>
-            {:else if app.screen === "tasks"}
-              <div class="flex-1 min-h-0 max-w-none flex flex-col">
-                <Tasks />
-              </div>
-            {:else if app.screen === "projects"}
-              <div class="h-full overflow-auto py-9 px-[clamp(24px,5vw,72px)] max-[720px]:py-6 max-[720px]:px-4">
+            {:else if app.screen === "timeline"}
+              {#if app.timelineView === "conversations"}
+                <div class="flex-1 min-h-0 max-w-none flex flex-col" style="padding:0">
+                  <Conversations />
+                </div>
+              {:else if app.timelineView === "rewind"}
+                <Rewind />
+              {:else if app.timelineView === "memories"}
+                <Memories />
+              {:else if app.timelineView === "location"}
+                <div class="flex-1 min-h-0 max-w-none flex flex-col"><LocationMap memories={locationMemories} authToken={app.settings.authToken} /></div>
+              {/if}
+            {:else if app.screen === "workspace"}
+              {#if app.workspaceView === "notes"}
+                <div class="flex-1 min-h-0 max-w-none flex flex-col"><Notes /></div>
+              {:else if app.workspaceView === "calendar"}
+                <div class="flex-1 min-h-0 max-w-none flex flex-col"><Calendar /></div>
+              {:else if app.workspaceView === "tasks"}
+                <div class="flex-1 min-h-0 max-w-none flex flex-col">
+                  <Tasks />
+                </div>
+              {:else if app.workspaceView === "projects"}
+                <div class="h-full overflow-auto py-9 px-[clamp(24px,5vw,72px)] max-[720px]:py-6 max-[720px]:px-4">
                 <div class="flex items-end justify-between gap-6 max-w-[1120px] mx-auto mb-7 max-[720px]:flex-col max-[720px]:items-start">
                   <div><h1 class="m-0 text-[22px] tracking-tight">Projects</h1><p class="mt-1.5 text-text-muted text-[13px]">Shared local context for focused work.</p></div>
                   <div class="flex gap-2 items-center"><input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} class="min-w-0 w-full border border-border-subtle bg-bg-elevated text-text text-[13px] py-2 px-2.5" /><button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving} class="py-2 px-2.5 bg-bg-element text-text text-xs border-0 cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default">Create</button></div>
@@ -836,7 +727,8 @@
                     </section>
                   {:else}<div class="text-text-muted py-4.5 border-t border-b border-border-subtle">Create or select a project to set its context.</div>{/if}
                 </div>
-              </div>
+                </div>
+              {/if}
             {:else}
               <!-- Home = chat surface -->
               <div class="flex-1 min-h-0 flex flex-col h-full">
@@ -923,7 +815,7 @@
     <p class="m-0 text-text-soft text-[13px] leading-relaxed">As Omi learns about your work, this space will surface tasks, meeting follow-ups, and other essential updates when they matter.</p>
     <div class="flex justify-end gap-2 mt-4.5">
       <Button type="button" size="sm" variant="secondary" onclick={() => (currentsHintOpen = false)}>Not now</Button>
-      <Button type="button" size="sm" onclick={() => { currentsHintOpen = false; app.screen = "insights"; }}>Open Insights</Button>
+      <Button type="button" size="sm" onclick={() => { currentsHintOpen = false; app.screen = "home"; }}>Open Insights</Button>
     </div>
   </div>
 </Dialog>

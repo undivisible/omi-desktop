@@ -297,6 +297,95 @@ describe("Sync routes", () => {
     const body = await jsonBody(res) as { jobs: unknown[] };
     expect(body.jobs.length).toBe(2);
   });
+
+  it("GET /v2/sync-local-files/:job_id/conversation returns full transcript and segments", async () => {
+    const uploadRes = await app.request("/v2/sync-local-files", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        conversation_id: "conv-detail",
+        title: "Detail conversation",
+        transcript: "Hello world from detail",
+        segments: [
+          { text: "Hello world from detail", speaker: "A", start: 0, end: 2.5 },
+          { text: "Second segment", speaker: "B", start: 2.5, end: 4.0 },
+        ],
+        source: "local",
+      }),
+    }, bindings);
+    const uploadBody = await jsonBody(uploadRes);
+    const jobId = uploadBody.job_id as string;
+
+    const res = await app.request(`/v2/sync-local-files/${jobId}/conversation`, {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res) as {
+      id: string;
+      conversation_id: string;
+      title: string;
+      transcript: string;
+      segments: Array<{ text: string; speaker: string; start: number; end: number }>;
+      segment_count: number;
+      source: string;
+      created_at: number;
+    };
+    expect(body.id).toBe(jobId);
+    expect(body.conversation_id).toBe("conv-detail");
+    expect(body.title).toBe("Detail conversation");
+    expect(body.transcript).toBe("Hello world from detail");
+    expect(body.segments.length).toBe(2);
+    expect(body.segments[0].text).toBe("Hello world from detail");
+    expect(body.segments[0].speaker).toBe("A");
+    expect(body.segments[1].text).toBe("Second segment");
+    expect(body.segment_count).toBe(2);
+    expect(body.source).toBe("local");
+    expect(body.created_at).toBeGreaterThan(0);
+  });
+
+  it("GET /v2/sync-local-files/conversations lists conversations grouped by conversation_id", async () => {
+    await app.request("/v2/sync-local-files", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        conversation_id: "conv-a",
+        title: "Conversation A",
+        transcript: "Alpha",
+        segments: [{ text: "Alpha" }],
+      }),
+    }, bindings);
+    await app.request("/v2/sync-local-files", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        conversation_id: "conv-b",
+        title: "Conversation B",
+        transcript: "Beta",
+        segments: [{ text: "Beta" }, { text: "Gamma" }],
+      }),
+    }, bindings);
+
+    const res = await app.request("/v2/sync-local-files/conversations", {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res) as {
+      conversations: Array<{
+        conversation_id: string;
+        title: string;
+        created_at: number;
+        segment_count: number;
+        status: string;
+      }>;
+    };
+    expect(body.conversations.length).toBe(2);
+    const ids = body.conversations.map((c) => c.conversation_id).sort();
+    expect(ids).toEqual(["conv-a", "conv-b"]);
+    const convB = body.conversations.find((c) => c.conversation_id === "conv-b");
+    expect(convB?.segment_count).toBe(2);
+    expect(convB?.status).toBe("completed");
+  });
+
+  it("GET /v2/sync-local-files/:job_id/conversation returns 404 for unknown job", async () => {
+    const res = await app.request("/v2/sync-local-files/nonexistent-job/conversation", {}, bindings);
+    expect(res.status).toBe(404);
+  });
 });
 
 describe("Speech profile route", () => {

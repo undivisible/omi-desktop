@@ -359,15 +359,20 @@ export class MockD1Database {
       return [{ count: rows.length }];
     }
 
-    // SELECT col1, col2, ... FROM table WHERE ... [ORDER BY ...] [LIMIT ... OFFSET ...]
-    const selectMatch = sql.match(/SELECT\s+(.+?)\s+FROM\s+(\w+)(?:\s+WHERE\s+(.+?))?(?:\s+ORDER\s+BY\s+(.+?))?(?:\s+LIMIT\s+(\d+|\?\d+))?(?:\s+OFFSET\s+(\d+|\?\d+))?$/i);
+    // SELECT col1, col2, ... FROM table WHERE ... [GROUP BY ...] [ORDER BY ...] [LIMIT ... OFFSET ...]
+    const selectMatch = sql.match(/SELECT\s+(.+?)\s+FROM\s+(\w+)(?:\s+WHERE\s+(.+?))?(?:\s+GROUP\s+BY\s+(.+?))?(?:\s+ORDER\s+BY\s+(.+?))?(?:\s+LIMIT\s+(\d+|\?\d+))?(?:\s+OFFSET\s+(\d+|\?\d+))?$/i);
     if (selectMatch) {
-      const [, selectCols, table, whereClause, orderBy, limit, offset] = selectMatch;
+      const [, selectCols, table, whereClause, groupBy, orderBy, limit, offset] = selectMatch;
       let rows = this.getTable(table).map((r) => ({ ...r }));
 
       if (whereClause) {
         const whereCols = this.parseWhereClause(whereClause);
         rows = rows.filter((row) => this.matchesWhere(row, whereCols, params, 0));
+      }
+
+      // GROUP BY with aggregate functions (MAX, SUM, MIN, COUNT, AVG).
+      if (groupBy) {
+        rows = this.applyGroupBy(rows, selectCols, groupBy);
       }
 
       // ORDER BY — handle multiple comma-separated columns.
@@ -400,8 +405,8 @@ export class MockD1Database {
       }
       rows = rows.slice(offsetNum, offsetNum + limitNum);
 
-      // Project columns
-      if (selectCols.trim() !== "*") {
+      // Project columns (skip if GROUP BY already projected via aggregates).
+      if (!groupBy && selectCols.trim() !== "*") {
         const cols = selectCols.split(",").map((c) => c.trim().split(/\s+as\s+/i)[0]);
         rows = rows.map((r) => {
           const projected: Row = {};
@@ -417,6 +422,79 @@ export class MockD1Database {
     }
 
     return [];
+  }
+
+  // Parse a SELECT column list into per-column specs (expr, alias, aggregate).
+  private parseSelectColumns(
+    selectCols: string,
+  ): Array<{ expr: string; alias: string; agg: string | null; aggCol: string }> {
+    const specs: Array<{ expr: string; alias: string; agg: string | null; aggCol: string }> = [];
+    // Split by commas, respecting parentheses (for aggregate function calls).
+    const parts: string[] = [];
+    let current = "";
+    let depth = 0;
+    for (const ch of selectCols) {
+      if (ch === "(") depth++;
+      if (ch === ")") depth--;
+      if (ch === "," && depth === 0) {
+        parts.push(current);
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    if (current.trim()) parts.push(current);
+
+    for (const part of parts) {
+      const trimmed = part.trim();
+      const asMatch = trimmed.match(/^(.+?)\s+as\s+(\w+)$/i);
+      const expr = asMatch ? asMatch[1].trim() : trimmed;
+      const alias = asMatch ? asMatch[2] : trimmed.replace(/^.*\./, "");
+      const aggMatch = expr.match(/^(MAX|MIN|SUM|COUNT|AVG)\s*\(\s*(\*|[^)]+)\s*\)$/i);
+      if (aggMatch) {
+        specs.push({ expr, alias, agg: aggMatch[1].toUpperCase(), aggCol: aggMatch[2].trim() });
+      } else {
+        specs.push({ expr, alias, agg: null, aggCol: "" });
+      }
+    }
+    return specs;
+  }
+
+  // Apply GROUP BY with aggregate functions over a set of rows.
+  private applyGroupBy(rows: Row[], selectCols: string, groupBy: string): Row[] {
+    const groupCols = groupBy.split(",").map((c) => c.trim());
+    const colSpecs = this.parseSelectColumns(selectCols);
+
+    const groups = new Map<string, Row[]>();
+    for (const row of rows) {
+      const key = groupCols.map((c) => String(row[c])).join("\0");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(row);
+    }
+
+    const result: Row[] = [];
+    for (const groupRows of groups.values()) {
+      const projected: Row = {};
+      for (const spec of colSpecs) {
+        if (spec.agg === null) {
+          projected[spec.alias] = groupRows[0][spec.expr];
+        } else if (spec.agg === "MAX") {
+          projected[spec.alias] = Math.max(...groupRows.map((r) => Number(r[spec.aggCol] ?? 0)));
+        } else if (spec.agg === "MIN") {
+          projected[spec.alias] = Math.min(...groupRows.map((r) => Number(r[spec.aggCol] ?? 0)));
+        } else if (spec.agg === "SUM") {
+          projected[spec.alias] = groupRows.reduce((sum, r) => sum + Number(r[spec.aggCol] ?? 0), 0);
+        } else if (spec.agg === "COUNT") {
+          projected[spec.alias] = groupRows.length;
+        } else if (spec.agg === "AVG") {
+          projected[spec.alias] = groupRows.reduce((sum, r) => sum + Number(r[spec.aggCol] ?? 0), 0) / groupRows.length;
+        } else {
+          projected[spec.alias] = groupRows[0][spec.aggCol];
+        }
+      }
+      result.push(projected);
+    }
+    return result;
   }
 
   // Handle FTS5 MATCH queries — simple substring search over the FTS index.

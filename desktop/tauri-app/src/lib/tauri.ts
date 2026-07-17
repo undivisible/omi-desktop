@@ -915,19 +915,36 @@ export async function getCloudSyncJobStatus(jobId: string, authToken: string): P
   return invoke("get_cloud_sync_job_status", { jobId, authToken });
 }
 
-export type LocalWalStatus = "staged" | "uploaded" | "synced" | "corrupted";
+export type LocalWalStatus = "pending" | "synced" | "failed";
 
 export type LocalWalEntry = {
   id: string;
-  file_name: string;
   conversation_id: string | null;
+  title: string;
+  transcript: string;
+  segments: string;
+  segment_count: number;
+  source: string;
   status: LocalWalStatus;
   job_id: string | null;
-  uploaded_at: number | null;
+  created_at: number;
+  synced_at: number | null;
 };
 
-export function stageLocalWalAudio(filePath: string, conversationId?: string): Promise<LocalWalEntry> {
-  return invoke("stage_local_wal_audio", { filePath, conversationId: conversationId || null });
+export function stageLocalTranscript(
+  title: string,
+  transcript: string,
+  segments: string,
+  segmentCount: number,
+  conversationId?: string,
+): Promise<LocalWalEntry> {
+  return invoke("stage_local_transcript", {
+    title,
+    transcript,
+    segments,
+    segmentCount,
+    conversationId: conversationId || null,
+  });
 }
 
 export function listLocalWalEntries(): Promise<LocalWalEntry[]> {

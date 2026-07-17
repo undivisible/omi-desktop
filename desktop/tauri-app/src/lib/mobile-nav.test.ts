@@ -5,17 +5,17 @@ test("mobile nav exposes exactly five tabs", () => {
   expect(mobileNav.length).toBe(5);
 });
 
-test("mobile nav includes Chats, Memories, Research, Notes, and More", () => {
-  expect(mobileNav.map((item) => item.label).join(",")).toBe("Chats,Memories,Research,Notes,More");
+test("mobile nav includes Home, Chat, Timeline, Workspace, and More", () => {
+  expect(mobileNav.map((item) => item.label).join(",")).toBe("Home,Chat,Timeline,Workspace,More");
 });
 
 test("mobile nav surfaces More as the last tab", () => {
   expect(mobileNav.at(-1)?.id).toBe("more");
 });
 
-test("mobile more menu includes Conversations, Insights, Tasks, Focus, Location, Devices, and Settings", () => {
+test("mobile more menu includes Settings, Devices, Account, and Diagnostics", () => {
   expect(mobileMoreItems.map((item) => item.label).join(",")).toBe(
-    "Conversations,Insights,Tasks,Focus,Location,Devices,Settings",
+    "Settings,Devices,Account,Diagnostics",
   );
 });
 
@@ -25,13 +25,13 @@ test("mobile more menu Settings entry has a section", () => {
   expect(settings?.section).toBe("general");
 });
 
-test("desktop nav exposes all ten tabs", () => {
-  expect(desktopNav.length).toBe(10);
+test("desktop nav exposes exactly four tabs", () => {
+  expect(desktopNav.length).toBe(4);
 });
 
-test("desktop nav lists Home, Conversations, Memories, Research, Location, Tasks, Rewind, Focus, Insights, and Notes", () => {
+test("desktop nav lists Home, Chat, Timeline, and Workspace", () => {
   expect(desktopNav.map((item) => item.label).join(",")).toBe(
-    "Home,Conversations,Memories,Research,Location,Tasks,Rewind,Focus,Insights,Notes",
+    "Home,Chat,Timeline,Workspace",
   );
 });
 
@@ -46,7 +46,7 @@ test("navItemsForMobile returns the mobile set when mobile is true", () => {
 
 test("navItemsForMobile returns the desktop set when mobile is false", () => {
   expect(navItemsForMobile(false)).toBe(desktopNav);
-  expect(navItemsForMobile(false).length).toBe(10);
+  expect(navItemsForMobile(false).length).toBe(4);
 });
 
 test("every nav item carries an icon and a non-empty label", () => {

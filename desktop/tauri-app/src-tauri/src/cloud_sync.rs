@@ -1,6 +1,5 @@
 use crate::auth_session;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,27 +24,31 @@ pub struct SyncJobStatus {
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum WalStatus {
-    Staged,
-    Uploaded,
+pub enum TranscriptWalStatus {
+    Pending,
     Synced,
-    Corrupted,
+    Failed,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
-pub struct WalEntry {
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct TranscriptWalEntry {
     pub id: String,
-    pub file_name: String,
     pub conversation_id: Option<String>,
-    pub status: WalStatus,
+    pub title: String,
+    pub transcript: String,
+    pub segments: String,
+    pub segment_count: u32,
+    pub source: String,
+    pub status: TranscriptWalStatus,
     pub job_id: Option<String>,
-    pub uploaded_at: Option<i64>,
+    pub created_at: i64,
+    pub synced_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
-struct WalManifest {
+struct TranscriptWalManifest {
     version: u8,
-    entries: Vec<WalEntry>,
+    entries: Vec<TranscriptWalEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,13 +68,9 @@ fn valid_job_id(job_id: &str) -> bool {
 }
 
 fn base_url() -> String {
-    let base =
-        std::env::var("OMI_PYTHON_API_URL").unwrap_or_else(|_| "https://api.omi.me/".to_string());
-    if base.ends_with('/') {
-        base
-    } else {
-        format!("{base}/")
-    }
+    let base = std::env::var("OMI_DESKTOP_API_URL")
+        .unwrap_or_else(|_| "https://desktop-api.omi.me".to_string());
+    base.trim_end_matches('/').to_string()
 }
 
 fn wal_directory() -> PathBuf {
@@ -79,23 +78,19 @@ fn wal_directory() -> PathBuf {
 }
 
 fn manifest_path(root: &Path) -> PathBuf {
-    root.join("manifest.json")
+    root.join("transcript-manifest.json")
 }
 
-fn files_directory(root: &Path) -> PathBuf {
-    root.join("files")
-}
-
-fn load_manifest(root: &Path) -> Result<WalManifest, String> {
+fn load_manifest(root: &Path) -> Result<TranscriptWalManifest, String> {
     let path = manifest_path(root);
     if !path.exists() {
-        return Ok(WalManifest {
+        return Ok(TranscriptWalManifest {
             version: 1,
             entries: Vec::new(),
         });
     }
     let data = fs::read(&path).map_err(|error| format!("read WAL manifest: {error}"))?;
-    let manifest = serde_json::from_slice::<WalManifest>(&data)
+    let manifest = serde_json::from_slice::<TranscriptWalManifest>(&data)
         .map_err(|error| format!("decode WAL manifest: {error}"))?;
     if manifest.version != 1 {
         return Err("Unsupported WAL manifest version".into());
@@ -103,7 +98,7 @@ fn load_manifest(root: &Path) -> Result<WalManifest, String> {
     Ok(manifest)
 }
 
-fn save_manifest(root: &Path, manifest: &WalManifest) -> Result<(), String> {
+fn save_manifest(root: &Path, manifest: &TranscriptWalManifest) -> Result<(), String> {
     fs::create_dir_all(root).map_err(|error| format!("create WAL directory: {error}"))?;
     let data =
         serde_json::to_vec(manifest).map_err(|error| format!("encode WAL manifest: {error}"))?;
@@ -127,71 +122,41 @@ fn unique_suffix() -> u128 {
         .unwrap_or_default()
 }
 
-fn stage_file(
-    root: &Path,
-    source: &Path,
+pub fn stage_transcript(
     conversation_id: Option<String>,
-) -> Result<WalEntry, String> {
-    let source = source
-        .canonicalize()
-        .map_err(|error| format!("open local audio file: {error}"))?;
-    let metadata =
-        fs::metadata(&source).map_err(|error| format!("inspect local audio file: {error}"))?;
-    if !metadata.is_file() || metadata.len() == 0 {
-        return Err("A non-empty local audio file is required".into());
-    }
-    let bytes = fs::read(&source).map_err(|error| format!("read local audio file: {error}"))?;
-    let digest = Sha256::digest(&bytes);
-    let id = format!("{:x}-{}", digest, unique_suffix());
-    let extension = source
-        .extension()
-        .and_then(|value| value.to_str())
-        .filter(|value| !value.is_empty())
-        .unwrap_or("bin");
-    let file_name = format!("{id}.{extension}");
-    let files = files_directory(root);
-    fs::create_dir_all(&files).map_err(|error| format!("create WAL files directory: {error}"))?;
-    fs::write(files.join(&file_name), bytes)
-        .map_err(|error| format!("stage local audio file: {error}"))?;
-    Ok(WalEntry {
-        id,
-        file_name,
-        conversation_id: conversation_id.filter(|value| !value.trim().is_empty()),
-        status: WalStatus::Staged,
-        job_id: None,
-        uploaded_at: None,
-    })
-}
-
-pub fn stage_local_audio_file(
-    file_path: String,
-    conversation_id: Option<String>,
-) -> Result<WalEntry, String> {
+    title: &str,
+    transcript: &str,
+    segments: &str,
+    segment_count: u32,
+) -> Result<TranscriptWalEntry, String> {
     let root = wal_directory();
     let mut manifest = load_manifest(&root)?;
-    let entry = stage_file(&root, Path::new(&file_path), conversation_id)?;
+    let entry = TranscriptWalEntry {
+        id: format!("{:x}", unique_suffix()),
+        conversation_id: conversation_id.filter(|value| !value.trim().is_empty()),
+        title: title.to_string(),
+        transcript: transcript.to_string(),
+        segments: segments.to_string(),
+        segment_count,
+        source: "local".to_string(),
+        status: TranscriptWalStatus::Pending,
+        job_id: None,
+        created_at: now_secs(),
+        synced_at: None,
+    };
     manifest.entries.push(entry.clone());
     save_manifest(&root, &manifest)?;
     Ok(entry)
 }
 
-pub fn list_wal_entries() -> Result<Vec<WalEntry>, String> {
+pub fn list_wal_entries() -> Result<Vec<TranscriptWalEntry>, String> {
     Ok(load_manifest(&wal_directory())?.entries)
 }
 
-fn entry_path(root: &Path, entry: &WalEntry) -> Option<PathBuf> {
-    let name = Path::new(&entry.file_name);
-    (name
-        .file_name()
-        .is_some_and(|value| value == entry.file_name.as_str())
-        && !entry.file_name.starts_with('.'))
-    .then(|| files_directory(root).join(&entry.file_name))
-}
-
-fn has_pending_entries(entries: &[WalEntry]) -> bool {
+fn has_pending_entries(entries: &[TranscriptWalEntry]) -> bool {
     entries
         .iter()
-        .any(|entry| matches!(entry.status, WalStatus::Staged | WalStatus::Uploaded))
+        .any(|entry| entry.status == TranscriptWalStatus::Pending)
 }
 
 struct WalMaintenanceLease;
@@ -209,41 +174,40 @@ fn claim_wal_maintenance() -> Result<WalMaintenanceLease, String> {
     Ok(WalMaintenanceLease)
 }
 
-fn apply_upload(entry: &mut WalEntry, status: u16, job_id: Option<String>, now: i64) -> bool {
+fn apply_upload(
+    entry: &mut TranscriptWalEntry,
+    status: u16,
+    job_id: Option<String>,
+    now: i64,
+) -> bool {
     match status {
         200 => {
-            entry.status = WalStatus::Synced;
+            entry.status = TranscriptWalStatus::Synced;
             entry.job_id = None;
-            entry.uploaded_at = None;
+            entry.synced_at = Some(now);
             true
         }
-        202 if job_id.as_deref().is_some_and(valid_job_id) => {
-            entry.status = WalStatus::Uploaded;
+        201 if job_id.as_deref().is_some_and(valid_job_id) => {
+            entry.status = TranscriptWalStatus::Synced;
             entry.job_id = job_id;
-            entry.uploaded_at = Some(now);
+            entry.synced_at = Some(now);
             true
         }
         _ => false,
     }
 }
 
-fn apply_reconcile(entry: &mut WalEntry, fetch: &JobFetch, file_exists: bool) -> bool {
+fn apply_reconcile(entry: &mut TranscriptWalEntry, fetch: &JobFetch) -> bool {
     let terminal_failure = matches!(fetch, JobFetch::NotFound | JobFetch::Forbidden)
         || matches!(fetch, JobFetch::Status(status) if status.status == "failed" || status.status == "partial_failure");
     if matches!(fetch, JobFetch::Status(status) if status.status == "completed") {
-        entry.status = WalStatus::Synced;
+        entry.status = TranscriptWalStatus::Synced;
         entry.job_id = None;
-        entry.uploaded_at = None;
         return true;
     }
     if terminal_failure {
-        entry.status = if file_exists {
-            WalStatus::Staged
-        } else {
-            WalStatus::Corrupted
-        };
+        entry.status = TranscriptWalStatus::Failed;
         entry.job_id = None;
-        entry.uploaded_at = None;
         return true;
     }
     false
@@ -257,55 +221,55 @@ async fn current_firebase_token(app: &AppHandle) -> Result<String, String> {
     auth_session::current_token().ok_or("Cloud sync requires a current Firebase session".into())
 }
 
-async fn upload_file(
-    entry: &WalEntry,
-    file: &Path,
+async fn upload_transcript(
+    entry: &TranscriptWalEntry,
     token: &str,
 ) -> Result<(u16, Option<String>), String> {
-    let bytes = fs::read(file).map_err(|error| format!("read staged WAL audio: {error}"))?;
-    let mut url = reqwest::Url::parse(&format!("{}v2/sync-local-files", base_url()))
-        .map_err(|error| format!("build cloud sync URL: {error}"))?;
-    if let Some(conversation_id) = entry.conversation_id.as_deref() {
-        url.query_pairs_mut()
-            .append_pair("conversation_id", conversation_id);
-    }
-    let part = reqwest::multipart::Part::bytes(bytes)
-        .file_name(entry.file_name.clone())
-        .mime_str("application/octet-stream")
-        .map_err(|error| format!("prepare WAL upload: {error}"))?;
+    let url = format!("{}/v2/sync-local-files", base_url());
+    let segments_value =
+        serde_json::from_str::<serde_json::Value>(&entry.segments).unwrap_or_default();
+    let body = serde_json::json!({
+        "conversation_id": entry.conversation_id,
+        "title": entry.title,
+        "transcript": entry.transcript,
+        "segments": segments_value,
+        "source": entry.source,
+    });
     let response = reqwest::Client::new()
-        .post(url)
+        .post(&url)
         .bearer_auth(token)
+        .header("Content-Type", "application/json")
         .header("X-App-Platform", "macos")
         .header("X-App-Version", env!("CARGO_PKG_VERSION"))
-        .multipart(reqwest::multipart::Form::new().part("files", part))
+        .json(&body)
+        .timeout(Duration::from_secs(30))
         .send()
         .await
-        .map_err(|error| format!("WAL upload request failed: {error}"))?;
+        .map_err(|e| format!("Transcript sync request failed: {e}"))?;
     let status = response.status().as_u16();
     let body = response
         .text()
         .await
-        .map_err(|error| format!("WAL upload response failed: {error}"))?;
+        .map_err(|error| format!("Transcript sync response failed: {error}"))?;
     match status {
         200 => {
             serde_json::from_str::<serde_json::Value>(&body)
-                .map_err(|error| format!("WAL upload response invalid: {error}"))?;
+                .map_err(|error| format!("Transcript sync response invalid: {error}"))?;
             Ok((status, None))
         }
-        202 => {
+        201 => {
             let job_id = serde_json::from_str::<serde_json::Value>(&body)
                 .ok()
                 .and_then(|value| value.get("job_id")?.as_str().map(str::to_owned));
             if job_id.as_deref().is_none_or(|value| !valid_job_id(value)) {
-                return Err("WAL upload accepted without a valid job id".into());
+                return Err("Transcript sync accepted without a valid job id".into());
             }
             Ok((status, job_id))
         }
         401 => Err("Cloud sync session expired; sign in again".into()),
         403 => Err("Cloud sync is not available to this account".into()),
-        429 => Err("Cloud sync is rate limited; WAL remains staged".into()),
-        400 | 413 => Err("Staged audio could not be processed by the server".into()),
+        429 => Err("Cloud sync is rate limited; transcript remains pending".into()),
+        400 => Err("Transcript could not be processed by the server".into()),
         status if status >= 500 => Err("Cloud sync server is temporarily unavailable".into()),
         status => Err(format!("Cloud sync upload failed with status {status}")),
     }
@@ -316,7 +280,7 @@ async fn fetch_job_status(job_id: &str, auth_token: &str) -> Result<JobFetch, St
         return Err("Invalid cloud sync job id".into());
     }
     let response = reqwest::Client::new()
-        .get(format!("{}v2/sync-local-files/{job_id}", base_url()))
+        .get(format!("{}/v2/sync-local-files/{job_id}", base_url()))
         .bearer_auth(auth_token)
         .header("X-App-Platform", "macos")
         .header("X-App-Version", env!("CARGO_PKG_VERSION"))
@@ -353,13 +317,13 @@ pub async fn get_sync_job_status(job_id: &str, auth_token: &str) -> Result<SyncJ
     }
 }
 
-async fn sync_staged_wal_inner(app: AppHandle) -> Result<Vec<WalEntry>, String> {
+async fn sync_staged_wal_inner(app: AppHandle) -> Result<Vec<TranscriptWalEntry>, String> {
     let root = wal_directory();
     let mut manifest = load_manifest(&root)?;
     if !manifest
         .entries
         .iter()
-        .any(|entry| entry.status == WalStatus::Staged)
+        .any(|entry| entry.status == TranscriptWalStatus::Pending)
     {
         return Ok(manifest.entries);
     }
@@ -367,20 +331,10 @@ async fn sync_staged_wal_inner(app: AppHandle) -> Result<Vec<WalEntry>, String> 
     let now = now_secs();
     let mut changed = false;
     for entry in &mut manifest.entries {
-        if entry.status != WalStatus::Staged {
+        if entry.status != TranscriptWalStatus::Pending {
             continue;
         }
-        let Some(path) = entry_path(&root, entry) else {
-            entry.status = WalStatus::Corrupted;
-            changed = true;
-            continue;
-        };
-        if !path.is_file() {
-            entry.status = WalStatus::Corrupted;
-            changed = true;
-            continue;
-        }
-        if let Ok((status, job_id)) = upload_file(entry, &path, &token).await {
+        if let Ok((status, job_id)) = upload_transcript(entry, &token).await {
             changed |= apply_upload(entry, status, job_id, now);
         }
     }
@@ -390,13 +344,13 @@ async fn sync_staged_wal_inner(app: AppHandle) -> Result<Vec<WalEntry>, String> 
     Ok(manifest.entries)
 }
 
-async fn reconcile_staged_wal_inner(app: AppHandle) -> Result<Vec<WalEntry>, String> {
+async fn reconcile_staged_wal_inner(app: AppHandle) -> Result<Vec<TranscriptWalEntry>, String> {
     let root = wal_directory();
     let mut manifest = load_manifest(&root)?;
     let jobs: HashSet<String> = manifest
         .entries
         .iter()
-        .filter(|entry| entry.status == WalStatus::Uploaded)
+        .filter(|entry| entry.status == TranscriptWalStatus::Synced)
         .filter_map(|entry| entry.job_id.clone())
         .collect();
     if jobs.is_empty() {
@@ -407,10 +361,9 @@ async fn reconcile_staged_wal_inner(app: AppHandle) -> Result<Vec<WalEntry>, Str
     for job_id in jobs {
         let fetch = fetch_job_status(&job_id, &token).await?;
         for entry in manifest.entries.iter_mut().filter(|entry| {
-            entry.status == WalStatus::Uploaded && entry.job_id.as_deref() == Some(&job_id)
+            entry.status == TranscriptWalStatus::Synced && entry.job_id.as_deref() == Some(&job_id)
         }) {
-            let file_exists = entry_path(&root, entry).is_some_and(|path| path.is_file());
-            changed |= apply_reconcile(entry, &fetch, file_exists);
+            changed |= apply_reconcile(entry, &fetch);
         }
     }
     if changed {
@@ -432,7 +385,7 @@ fn cloud_sync_enabled(app: &AppHandle) -> bool {
         .unwrap_or(true)
 }
 
-pub async fn sync_staged_wal(app: AppHandle) -> Result<Vec<WalEntry>, String> {
+pub async fn sync_staged_wal(app: AppHandle) -> Result<Vec<TranscriptWalEntry>, String> {
     if !cloud_sync_enabled(&app) {
         return Ok(Vec::new());
     }
@@ -440,7 +393,7 @@ pub async fn sync_staged_wal(app: AppHandle) -> Result<Vec<WalEntry>, String> {
     sync_staged_wal_inner(app).await
 }
 
-pub async fn reconcile_staged_wal(app: AppHandle) -> Result<Vec<WalEntry>, String> {
+pub async fn reconcile_staged_wal(app: AppHandle) -> Result<Vec<TranscriptWalEntry>, String> {
     if !cloud_sync_enabled(&app) {
         return Ok(Vec::new());
     }
@@ -478,19 +431,24 @@ pub fn start_wal_maintenance(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_reconcile, apply_upload, entry_path, has_pending_entries, stage_file, JobFetch,
-        SyncJobStatus, WalStatus,
+        apply_reconcile, apply_upload, has_pending_entries, JobFetch, SyncJobStatus,
+        TranscriptWalStatus,
     };
     use tempfile::tempdir;
 
-    fn entry() -> super::WalEntry {
-        super::WalEntry {
+    fn entry() -> super::TranscriptWalEntry {
+        super::TranscriptWalEntry {
             id: "entry".into(),
-            file_name: "entry.bin".into(),
             conversation_id: None,
-            status: WalStatus::Staged,
+            title: "Test".into(),
+            transcript: "Hello world".into(),
+            segments: "[]".into(),
+            segment_count: 0,
+            source: "local".into(),
+            status: TranscriptWalStatus::Pending,
             job_id: None,
-            uploaded_at: None,
+            created_at: 0,
+            synced_at: None,
         }
     }
 
@@ -498,18 +456,19 @@ mod tests {
     fn upload_acknowledgements_are_the_only_sync_transition() {
         let mut entry = entry();
         assert!(!apply_upload(&mut entry, 500, None, 1));
-        assert_eq!(entry.status, WalStatus::Staged);
-        assert!(apply_upload(&mut entry, 202, Some("job-1".into()), 2));
-        assert_eq!(entry.status, WalStatus::Uploaded);
+        assert_eq!(entry.status, TranscriptWalStatus::Pending);
+        assert!(apply_upload(&mut entry, 201, Some("job-1".into()), 2));
+        assert_eq!(entry.status, TranscriptWalStatus::Synced);
         assert_eq!(entry.job_id.as_deref(), Some("job-1"));
         assert!(apply_upload(&mut entry, 200, None, 3));
-        assert_eq!(entry.status, WalStatus::Synced);
+        assert_eq!(entry.status, TranscriptWalStatus::Synced);
+        assert_eq!(entry.job_id, None);
     }
 
     #[test]
-    fn terminal_job_results_reconcile_to_sync_or_retry() {
+    fn terminal_job_results_reconcile_to_synced_or_failed() {
         let mut entry = entry();
-        entry.status = WalStatus::Uploaded;
+        entry.status = TranscriptWalStatus::Synced;
         entry.job_id = Some("job-1".into());
         let completed = JobFetch::Status(SyncJobStatus {
             job_id: "job-1".into(),
@@ -520,39 +479,69 @@ mod tests {
             failed_segments: 0,
             error: None,
         });
-        assert!(apply_reconcile(&mut entry, &completed, true));
-        assert_eq!(entry.status, WalStatus::Synced);
-        entry.status = WalStatus::Uploaded;
+        assert!(apply_reconcile(&mut entry, &completed));
+        assert_eq!(entry.status, TranscriptWalStatus::Synced);
+        assert_eq!(entry.job_id, None);
+        entry.status = TranscriptWalStatus::Synced;
         entry.job_id = Some("job-1".into());
-        assert!(apply_reconcile(&mut entry, &JobFetch::Forbidden, true));
-        assert_eq!(entry.status, WalStatus::Staged);
+        assert!(apply_reconcile(&mut entry, &JobFetch::Forbidden));
+        assert_eq!(entry.status, TranscriptWalStatus::Failed);
     }
 
     #[test]
-    fn staging_copies_local_audio_into_the_manifest_directory() {
-        let source = tempdir().expect("source tempdir");
-        let root = tempdir().expect("manifest tempdir");
-        let audio = source.path().join("audio.bin");
-        std::fs::write(&audio, [1, 2, 3]).expect("audio");
-        let entry = stage_file(root.path(), &audio, None).expect("stage");
-        assert!(root.path().join("files").join(entry.file_name).is_file());
+    fn staging_a_transcript_adds_it_to_the_manifest_without_files() {
+        let dir = tempdir().expect("manifest tempdir");
+        let root = dir.path();
+        let manifest_path = super::manifest_path(root);
+        assert!(!manifest_path.exists());
+        let entry = stage_transcript_in_dir(root, None, "Title", "text", "[]", 0).expect("stage");
+        assert!(manifest_path.is_file());
+        assert_eq!(entry.status, TranscriptWalStatus::Pending);
+        assert_eq!(entry.source, "local");
+        assert_eq!(entry.title, "Title");
+        assert_eq!(entry.transcript, "text");
+        assert!(!root.join("files").exists());
+        let manifest = super::load_manifest(root).expect("load");
+        assert_eq!(manifest.entries.len(), 1);
+        assert_eq!(manifest.entries[0].id, entry.id);
     }
 
     #[test]
-    fn rejects_manifest_file_paths_outside_the_wal_files_directory() {
-        let root = tempdir().expect("manifest tempdir");
-        let mut unsafe_entry = entry();
-        unsafe_entry.file_name = "../audio.wav".into();
-        assert!(entry_path(root.path(), &unsafe_entry).is_none());
+    fn maintenance_only_runs_for_pending_entries() {
+        let mut pending = entry();
+        assert!(has_pending_entries(&[pending.clone()]));
+        pending.status = TranscriptWalStatus::Synced;
+        assert!(!has_pending_entries(&[pending.clone()]));
+        pending.status = TranscriptWalStatus::Failed;
+        assert!(!has_pending_entries(&[pending]));
     }
 
-    #[test]
-    fn maintenance_only_runs_for_staged_or_uploaded_entries() {
-        let mut staged = entry();
-        assert!(has_pending_entries(&[staged.clone()]));
-        staged.status = WalStatus::Uploaded;
-        assert!(has_pending_entries(&[staged.clone()]));
-        staged.status = WalStatus::Synced;
-        assert!(!has_pending_entries(&[staged]));
+    /// Stage a transcript into a specific directory (test helper that mirrors
+    /// the public `stage_transcript` but uses a caller-provided root).
+    fn stage_transcript_in_dir(
+        root: &std::path::Path,
+        conversation_id: Option<String>,
+        title: &str,
+        transcript: &str,
+        segments: &str,
+        segment_count: u32,
+    ) -> Result<super::TranscriptWalEntry, String> {
+        let mut manifest = super::load_manifest(root)?;
+        let entry = super::TranscriptWalEntry {
+            id: format!("{:x}", super::unique_suffix()),
+            conversation_id: conversation_id.filter(|value| !value.trim().is_empty()),
+            title: title.to_string(),
+            transcript: transcript.to_string(),
+            segments: segments.to_string(),
+            segment_count,
+            source: "local".to_string(),
+            status: TranscriptWalStatus::Pending,
+            job_id: None,
+            created_at: super::now_secs(),
+            synced_at: None,
+        };
+        manifest.entries.push(entry.clone());
+        super::save_manifest(root, &manifest)?;
+        Ok(entry)
     }
 }

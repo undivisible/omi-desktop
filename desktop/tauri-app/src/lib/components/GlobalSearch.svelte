@@ -27,13 +27,13 @@
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   const commands: SearchItem[] = [
-    { id: "cmd-new-chat", title: "New chat", icon: "chat", category: "Command", action: () => { app.screen = "dashboard"; app.activeThreadId = ""; app.chatMode = "general"; close(); } },
-    { id: "cmd-new-note", title: "New note", icon: "note_add", category: "Command", action: () => { app.screen = "notes"; app.openNotePath = ""; close(); } },
+    { id: "cmd-new-chat", title: "New chat", icon: "chat", category: "Command", action: () => { app.screen = "home"; app.activeThreadId = ""; app.chatMode = "chat"; close(); } },
+    { id: "cmd-new-note", title: "New note", icon: "note_add", category: "Command", action: () => { app.screen = "workspace"; app.workspaceView = "notes"; app.openNotePath = ""; close(); } },
     { id: "cmd-settings", title: "Settings", icon: "settings", category: "Command", action: () => { app.screen = "settings"; close(); } },
-    { id: "cmd-tasks", title: "Tasks", icon: "task_alt", category: "Command", action: () => { app.screen = "tasks"; close(); } },
-    { id: "cmd-memories", title: "Memories", icon: "psychology", category: "Command", action: () => { app.screen = "memories"; close(); } },
-    { id: "cmd-conversations", title: "Conversations", icon: "forum", category: "Command", action: () => { app.screen = "conversations"; close(); } },
-    { id: "cmd-devices", title: "Devices", icon: "bluetooth", category: "Command", action: () => { app.screen = "devices"; close(); } },
+    { id: "cmd-tasks", title: "Tasks", icon: "task_alt", category: "Command", action: () => { app.screen = "workspace"; app.workspaceView = "tasks"; close(); } },
+    { id: "cmd-memories", title: "Memories", icon: "psychology", category: "Command", action: () => { app.screen = "timeline"; app.timelineView = "memories"; close(); } },
+    { id: "cmd-conversations", title: "Conversations", icon: "forum", category: "Command", action: () => { app.screen = "timeline"; app.timelineView = "conversations"; close(); } },
+    { id: "cmd-devices", title: "Devices", icon: "bluetooth", category: "Command", action: () => { app.screen = "settings"; app.settingsSection = "devices"; close(); } },
   ];
 
   function close() {
@@ -102,7 +102,7 @@
           subtitle: `Memory · ${hit.score}%`,
           icon: "psychology",
           category: "Memories",
-          action: () => { app.screen = "memories"; close(); },
+          action: () => { app.screen = "timeline"; app.timelineView = "memories"; close(); },
         });
       }
     } catch { /* memory search unavailable */ }
@@ -118,7 +118,7 @@
           subtitle: note.summary || note.path,
           icon: "description",
           category: "Notes",
-          action: () => { app.openNotePath = note.path; app.screen = "notes"; close(); },
+          action: () => { app.openNotePath = note.path; app.screen = "workspace"; app.workspaceView = "notes"; close(); },
         });
       }
     } catch { /* notes search unavailable */ }
@@ -133,7 +133,7 @@
           subtitle: conv.snippet,
           icon: "mic",
           category: "Conversations",
-          action: () => { app.openConversationId = String(conv.id); app.screen = "conversations"; close(); },
+          action: () => { app.openConversationId = String(conv.id); app.screen = "timeline"; app.timelineView = "conversations"; close(); },
         });
       }
     } catch { /* conversation search unavailable */ }
@@ -153,7 +153,7 @@
             subtitle: matchMsg ? matchMsg.text.slice(0, 80) : thread.messages.at(-1)?.text.slice(0, 80) || "",
             icon: "chat",
             category: "Chats",
-            action: () => { app.activeThreadId = thread.id; app.chatMode = "general"; app.screen = "dashboard"; close(); },
+            action: () => { app.activeThreadId = thread.id; app.chatMode = "chat"; app.screen = "home"; close(); },
           });
         }
       }

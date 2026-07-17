@@ -23,7 +23,7 @@
     try {
       const note = await createNoteFromCalendarEvent(slug);
       app.openNotePath = note.path;
-      app.screen = "notes";
+      app.screen = "workspace"; app.workspaceView = "notes";
       showToast("Note created from event");
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : "Could not create note from event");

@@ -9,7 +9,7 @@
 </script>
 
 {#if hasBriefing && briefing}
-  <button type="button" class="briefing-card" onclick={() => (app.screen = "tasks")}>
+  <button type="button" class="briefing-card" onclick={() => { app.screen = "workspace"; app.workspaceView = "tasks"; }}>
     <div class="briefing-label"><MaterialIcon name="wb_sunny" size={16} />Morning briefing</div>
     <div class="briefing-summary">{briefing.summary}</div>
     {#each briefing.highlights as highlight (highlight.kind + highlight.title)}

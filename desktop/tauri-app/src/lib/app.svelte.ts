@@ -14,24 +14,22 @@ export type ChatThread = {
   projectId?: string | null;
 };
 
-/** Main content areas matching native Omi sidebar. */
+/** Main content areas — four product spaces plus settings. */
 export type AppScreen =
-  | "dashboard"
-  | "projects"
-  | "conversations"
-  | "chat"
-  | "memories"
-  | "tasks"
-  | "calendar"
-  | "rewind"
-  | "focus"
-  | "insights"
-  | "context"
-  | "notes"
-  | "research"
-  | "location"
-  | "devices"
+  | "home" // what matters now (absorbs dashboard, insights, focus)
+  | "chat" // ask/plan/act (absorbs chat, research, companion)
+  | "timeline" // what happened (absorbs conversations, rewind, memories, location)
+  | "workspace" // deliberate work (absorbs projects, notes, tasks, calendar)
   | "settings";
+
+/** Sub-views within the Timeline space. */
+export type TimelineView = "conversations" | "rewind" | "memories" | "location";
+
+/** Sub-views within the Workspace space. */
+export type WorkspaceView = "projects" | "notes" | "tasks" | "calendar";
+
+/** Chat modes within the Chat space. */
+export type ChatMode = "chat" | "research" | "companion";
 
 export type SettingsSection =
   | "general"
@@ -63,7 +61,7 @@ export const app = $state({
   chat: [] as ChatMessage[],
   threads: [] as ChatThread[],
   activeThreadId: "" as string,
-  chatMode: "general" as "general" | "companion",
+  chatMode: "chat" as ChatMode,
   companionThreadId: "" as string,
   activeProjectId: "" as string,
   projects: [] as Project[],
@@ -81,7 +79,9 @@ export const app = $state({
   step: 0,
   busy: false,
   scanning: false,
-  screen: "dashboard" as AppScreen,
+  screen: "home" as AppScreen,
+  timelineView: "conversations" as TimelineView,
+  workspaceView: "projects" as WorkspaceView,
   settingsSection: "profile" as SettingsSection,
   globalSearchOpen: false,
   homeCards: [] as HomeCard[],

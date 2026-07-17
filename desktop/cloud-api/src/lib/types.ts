@@ -113,6 +113,29 @@ export type SyncJobStatus = {
   error: string | null;
 };
 
+export type ConversationDetail = {
+  id: string;
+  conversation_id: string;
+  title: string;
+  transcript: string;
+  segments: unknown[];
+  segment_count: number;
+  source: string;
+  created_at: number;
+};
+
+export type ConversationListItem = {
+  conversation_id: string;
+  title: string;
+  created_at: number;
+  segment_count: number;
+  status: string;
+};
+
+export type ConversationListResponse = {
+  conversations: ConversationListItem[];
+};
+
 // --- Speech profile ---
 
 export type UploadAudioResponse = {
