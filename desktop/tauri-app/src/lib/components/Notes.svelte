@@ -10,6 +10,8 @@
     createNote,
     createNoteFromCalendarEvent,
     createTask,
+    dictationStart,
+    dictationStop,
     extractNoteTasks,
     getNote,
     listCalendarEvents,
@@ -68,6 +70,10 @@
   let chatScroller = $state<HTMLDivElement>();
   let noteEditor = $state<HTMLTextAreaElement>();
   let renameInput = $state<HTMLInputElement>();
+  let editRecording = $state(false);
+  let editProcessing = $state(false);
+  let editSelectionStart = $state(0);
+  let editSelectionEnd = $state(0);
   let wordCount = $derived(content.trim() ? content.trim().split(/\s+/).length : 0);
   let lineCount = $derived(content ? content.split("\n").length : 0);
   let changed = $derived(Boolean(selected && content !== selected.body));
@@ -312,6 +318,71 @@
     }
   }
 
+  function updateSelection() {
+    if (!noteEditor) return;
+    editSelectionStart = noteEditor.selectionStart;
+    editSelectionEnd = noteEditor.selectionEnd;
+  }
+
+  async function startVoiceEdit() {
+    if (!noteEditor) return;
+    updateSelection();
+    if (editSelectionStart === editSelectionEnd) {
+      showToast("Select some text first");
+      return;
+    }
+    const key = app.providerKeys.deepgram?.key?.trim() || app.settings.providerKeys?.deepgram?.key?.trim() || "";
+    if (!key) {
+      showToast("Add a Deepgram key in Settings → Providers");
+      return;
+    }
+    editRecording = true;
+    try {
+      await dictationStart(key, app.settings.vadGate, app.settings.audioDucking, false);
+    } catch (cause) {
+      editRecording = false;
+      showToast(cause instanceof Error ? cause.message : "Could not start voice edit");
+    }
+  }
+
+  async function stopVoiceEdit() {
+    if (!editRecording) return;
+    editRecording = false;
+    editProcessing = true;
+    try {
+      const instruction = await dictationStop();
+      const selectedText = content.slice(editSelectionStart, editSelectionEnd);
+      if (!instruction.trim() || !selectedText) {
+        showToast("No instruction heard");
+        return;
+      }
+      const { provider, key, endpoint, model } = chatProviderConfig(app.settings, app.providerKeys, app.providerModels, "chat");
+      if (!provider || (!key && provider !== "grok") || !model) throw new Error("Connect a chat provider in Settings → Providers.");
+      const result = await chatCompletion({
+        threadId: `note-edit-${selected?.path ?? "new"}-${Date.now()}`,
+        messages: [
+          { role: "system", content: "You are an editor. Rewrite the selected text according to the user's spoken instruction. Output only the rewritten text, with no explanation, commentary, or markdown code fences." },
+          { role: "user", content: `Selected text:\n"""${selectedText}"""\n\nInstruction: ${instruction.trim()}` },
+        ],
+        model,
+        apiKey: key,
+        endpoint,
+        engine: app.settings.engine ?? "direct",
+        systemPrompt: chatSystemPrompt(app.settings.systemPrompt),
+      });
+      const replacement = result.content.trim();
+      content = `${content.slice(0, editSelectionStart)}${replacement}${content.slice(editSelectionEnd)}`;
+      queueMicrotask(() => {
+        noteEditor?.focus();
+        noteEditor?.setSelectionRange(editSelectionStart, editSelectionStart + replacement.length);
+      });
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : "Voice edit failed");
+    } finally {
+      editProcessing = false;
+    }
+  }
+
   async function askNote() {
     const question = notePrompt.trim();
     if (!selected || !question || asking) return;
@@ -517,8 +588,8 @@
       <div class="document-canvas">
         {#if renamePath === selected.path}<input class="document-title" bind:this={renameInput} bind:value={renameTitle} aria-label="Note title" onkeydown={(event) => { if (event.key === "Enter") void commitRename(); if (event.key === "Escape") cancelRename(); }} onblur={() => void commitRename()} />
         {:else}<h1 class="document-title" ondblclick={() => void beginRename(selected!.path)}>{selected.title || titleFor(selected.path)}</h1>{/if}
-        <div class="markdown-tools" aria-label="Formatting tools"><button type="button" onclick={() => insertLine("# ")}>H1</button><button type="button" onclick={() => insertLine("## ")}>H2</button><button type="button" onclick={() => formatSelection("**")}>Bold</button><button type="button" onclick={() => formatSelection("_")}>Italic</button><button type="button" onclick={() => insertLine("- ")}>List</button><button type="button" onclick={() => insertLine("> ")}>Quote</button><button type="button" onclick={() => formatSelection("`")}>Code</button></div>
-        <textarea bind:this={noteEditor} bind:value={content} onkeydown={handleEditorKeydown} aria-label={`Edit ${selected.title || titleFor(selected.path)}`} placeholder="Start writing… or type /" spellcheck="true"></textarea>
+        <div class="markdown-tools" aria-label="Formatting tools"><button type="button" onclick={() => insertLine("# ")}>H1</button><button type="button" onclick={() => insertLine("## ")}>H2</button><button type="button" onclick={() => formatSelection("**")}>Bold</button><button type="button" onclick={() => formatSelection("_")}>Italic</button><button type="button" onclick={() => insertLine("- ")}>List</button><button type="button" onclick={() => insertLine("> ")}>Quote</button><button type="button" onclick={() => formatSelection("`")}>Code</button><button type="button" disabled={!selected} onclick={() => void (editRecording ? stopVoiceEdit() : startVoiceEdit())} aria-label={editRecording ? "Stop voice edit" : "Edit selection with voice"}>{editRecording ? "Stop" : "Voice edit"}</button></div>
+        <textarea bind:this={noteEditor} bind:value={content} onkeydown={handleEditorKeydown} onselect={updateSelection} onmouseup={updateSelection} onkeyup={updateSelection} aria-label={`Edit ${selected.title || titleFor(selected.path)}`} placeholder="Start writing… or type /" spellcheck="true"></textarea>
       </div>
       <footer class="editor-stats"><span>{wordCount} words</span><span>{lineCount} lines</span><span>Markdown</span><span>⌘S reviews changes</span></footer>
     {:else}<div class="empty-editor"><MaterialIcon name="sticky_note_2" size={30} /><h1>Your local vault</h1><p>Open a note or create one to start writing.</p></div>{/if}
