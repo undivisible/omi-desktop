@@ -1,31 +1,18 @@
 <script lang="ts">
-  import { app, setThreadMessages, showToast } from "$lib/app.svelte";
+  import { app, setThreadMessages, showToast, type OmnibarAttachment } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { Textarea } from "kumo-svelte";
-  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, langgraphChat, loadChatDraft, readChatAttachment, saveChatDraft, saveSettings, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
-  import { availableProviderModels, connectedProviders } from "$lib/provider-models";
-  import ProviderModelPicker from "$lib/components/ProviderModelPicker.svelte";
+  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, langgraphChat, loadChatDraft, saveChatDraft, saveSettings, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
+  import { connectedProviders } from "$lib/provider-models";
   import { chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
   import { chatCommandHelp, parseChatCommand, resolveModelSelection } from "$lib/chat-commands";
   import { chatSystemPrompt } from "$lib/chat-system-prompt";
   import { renderMarkdown } from "$lib/markdown";
   import { refreshProviderModels } from "$lib/provider-model-refresh";
-  import { formatRecordingDuration } from "$lib/recording-duration";
   import { listen } from "@tauri-apps/api/event";
-  import { open } from "@tauri-apps/plugin-dialog";
   import { onMount, type Snippet } from "svelte";
-
-  type ChatAttachment = {
-    id: string;
-    name: string;
-    path: string;
-    sizeLabel: string;
-    content?: string;
-  };
 
   let { children }: { children?: Snippet } = $props();
 
-  let draft = $state("");
   let recording = $state(false);
   let audioLevel = $state(0);
   let levelTimer: number | undefined;
@@ -39,11 +26,7 @@
   let draftReady = $state(false);
   let liveTranscript = $state("");
   let modelsLoading = $state(false);
-  let modelPickerOpen = $state(false);
-  let modelQuery = $state("");
-  let highlightedModel = $state<{ provider: string; model: string } | null>(null);
-  let attachments = $state<ChatAttachment[]>([]);
-  let attaching = $state(false);
+  let menuExpanded = $state(false);
   const streamingThreads = new Set<string>();
 
   onMount(() => {
@@ -53,7 +36,7 @@
     let unlistenAgent: (() => void) | undefined;
     void listen<{ transcript: string; is_final: boolean }>("stt-transcript", (event) => {
       if (event.payload.is_final) {
-        draft = [draft, event.payload.transcript].filter(Boolean).join(" ");
+        app.omnibarDraft = [app.omnibarDraft, event.payload.transcript].filter(Boolean).join(" ");
         liveTranscript = "";
       } else {
         liveTranscript = event.payload.transcript;
@@ -70,7 +53,7 @@
       if (event.payload.done && event.payload.interrupted) showToast("Chat response stalled; kept the partial reply.");
     }).then((stop) => { unlistenChatStream = stop; });
     void listen<string>("agent-message", (event) => {
-      draft = event.payload;
+      app.omnibarDraft = event.payload;
       void send();
     }).then((stop) => { unlistenAgent = stop; });
     if (activeProvider) void refreshModels(activeProvider);
@@ -88,6 +71,49 @@
   const streamingText = $derived(app.busy && app.chat.at(-1)?.sender === "assistant" ? app.chat.at(-1)?.text || "" : "");
   const streamingLine = $derived(streamingText.trim().split(/\n+/).filter(Boolean).at(-1) || "Thinking through your context…");
 
+  const allThreads = $derived(
+    [...app.threads]
+      .filter((thread) => thread.id !== app.companionThreadId)
+      .sort((a, b) => b.updatedAt - a.updatedAt),
+  );
+  const recentThreads = $derived(allThreads.slice(0, 4));
+  const visibleThreads = $derived(menuExpanded ? allThreads : recentThreads);
+
+  const currents = $derived(
+    app.homeCards.filter((card) => ["task", "appointment", "current", "memory"].includes(card.kind)),
+  );
+
+  function threadInitial(title: string) {
+    return title.slice(0, 2).toUpperCase();
+  }
+
+  function openThread(id: string) {
+    app.chatMode = id === app.companionThreadId ? "companion" : "chat";
+    app.activeThreadId = id;
+    const t = app.threads.find((x) => x.id === id);
+    app.chat = t?.messages ?? [];
+  }
+
+  async function openCompanion() {
+    const existing = app.threads.find((t) => t.id === app.companionThreadId);
+    if (existing) {
+      openThread(existing.id);
+      return;
+    }
+    const id = `t-${Date.now()}`;
+    const thread = { id, title: "Companion", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null };
+    try {
+      await createChatThread(id, thread.title);
+      app.threads = [thread, ...app.threads];
+      app.companionThreadId = id;
+      app.settings.companionThreadId = id;
+      await saveSettings(app.settings);
+      openThread(id);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not open companion");
+    }
+  }
+
   async function refreshModels(provider: string) {
     const credential = app.providerKeys[provider];
     if (provider === "langgraph") return;
@@ -102,73 +128,7 @@
     }
   }
 
-  function selectModel(provider: string, model: string) {
-    app.settings.provider = provider;
-    app.settings.chatModel = model;
-    app.providerKeys = { ...app.providerKeys, [provider]: { ...app.providerKeys[provider], key: app.providerKeys[provider]?.key || "", model } };
-    app.settings.providerKeys = app.providerKeys;
-    modelPickerOpen = false;
-    modelQuery = "";
-    highlightedModel = null;
-    void saveSettings(app.settings);
-    showToast(`${provider} · ${model}`);
-  }
-
-  function basename(path: string) {
-    const parts = path.split(/[/\\]/).filter(Boolean);
-    return parts.at(-1) || path;
-  }
-
-  function formatBytes(size: number) {
-    if (size < 1024) return `${size} B`;
-    if (size < 1024 * 1024) return `${Math.round(size / 102.4) / 10} KB`;
-    return `${Math.round(size / (1024 * 102.4)) / 10} MB`;
-  }
-
-  async function addAttachments() {
-    if (attaching || app.busy) return;
-    attaching = true;
-    try {
-      const selected = await open({
-        multiple: true,
-        title: "Attach files",
-        filters: [
-          { name: "Documents", extensions: ["txt", "md", "markdown", "json", "csv", "tsv", "log", "yml", "yaml", "toml", "rs", "ts", "tsx", "js", "jsx", "py", "go", "swift", "java", "kt", "c", "h", "cpp", "hpp", "css", "html", "xml", "sql"] },
-          { name: "All files", extensions: ["*"] },
-        ],
-      });
-      if (!selected) return;
-      const paths = Array.isArray(selected) ? selected : [selected];
-      const next: ChatAttachment[] = [];
-      for (const path of paths) {
-        if (attachments.some((item) => item.path === path) || next.some((item) => item.path === path)) continue;
-        const content = await readChatAttachment(path);
-        next.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          name: basename(path),
-          path,
-          sizeLabel: formatBytes(new TextEncoder().encode(content).length),
-          content,
-        });
-      }
-      if (!next.length) {
-        showToast("No new attachments selected");
-        return;
-      }
-      attachments = [...attachments, ...next].slice(0, 8);
-      showToast(next.length === 1 ? `Attached ${next[0].name}` : `Attached ${next.length} files`);
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not attach files");
-    } finally {
-      attaching = false;
-    }
-  }
-
-  function removeAttachment(id: string) {
-    attachments = attachments.filter((item) => item.id !== id);
-  }
-
-  function buildAttachmentPrompt(content: string, files: ChatAttachment[]) {
+  function buildAttachmentPrompt(content: string, files: OmnibarAttachment[]) {
     if (!files.length) return content;
     const blocks = files.map((file) => {
       const body = (file.content || "").trim();
@@ -178,77 +138,43 @@
     return [content.trim(), blocks.join("\n\n")].filter(Boolean).join("\n\n");
   }
 
-  function openModelPicker(query = "") {
-    if (!chatProviders.length) {
-      showToast("Connect a provider in Settings → Providers.");
-      return;
-    }
-    modelPickerOpen = true;
-    modelQuery = query;
-    if (activeProvider) void refreshModels(activeProvider);
-    queueMicrotask(() => document.getElementById("chat-composer")?.focus());
-  }
-
-  function closeModelPicker() {
-    modelPickerOpen = false;
-    modelQuery = "";
-    highlightedModel = null;
-  }
-
-  function confirmHighlightedModel() {
-    if (!highlightedModel) return;
-    selectModel(highlightedModel.provider, highlightedModel.model);
-  }
-
-  function moveHighlightedModel(delta: number) {
-    const provider = highlightedModel?.provider || activeProvider || chatProviders[0];
-    if (!provider) return;
-    const models = availableProviderModels(provider, app.providerKeys[provider], app.providerModels[provider]).filter((name) => {
-      const term = modelQuery.trim().toLowerCase();
-      return !term || name.toLowerCase().includes(term) || provider.toLowerCase().includes(term);
-    });
-    if (!models.length) return;
-    const current = highlightedModel?.provider === provider ? models.indexOf(highlightedModel.model) : -1;
-    const next = (current < 0 ? 0 : current + delta + models.length) % models.length;
-    highlightedModel = { provider, model: models[next] };
-  }
-
   function handleSlashCommand(content: string): boolean {
     const command = parseChatCommand(content);
     if (!command) return false;
     if (command.kind === "help") {
       showToast(chatCommandHelp());
-      draft = "";
-      resize();
+      app.omnibarDraft = "";
       return true;
     }
     if (command.query) {
       const match = resolveModelSelection(command.query, chatProviders, app.providerKeys, app.providerModels);
       if (match) {
-        selectModel(match.provider, match.model);
-        draft = "";
-        resize();
+        app.settings.provider = match.provider;
+        app.settings.chatModel = match.model;
+        app.providerKeys = { ...app.providerKeys, [match.provider]: { ...app.providerKeys[match.provider], key: app.providerKeys[match.provider]?.key || "", model: match.model } };
+        app.settings.providerKeys = app.providerKeys;
+        void saveSettings(app.settings);
+        showToast(`${match.provider} · ${match.model}`);
+        app.omnibarDraft = "";
         return true;
       }
     }
-    openModelPicker(command.query);
-    draft = "";
-    resize();
+    app.omnibarModelPickerOpen = true;
+    app.omnibarDraft = "";
     return true;
   }
 
   async function send() {
-    if (modelPickerOpen) return;
-    const content = draft.trim();
-    const pendingAttachments = attachments;
+    if (app.omnibarModelPickerOpen) return;
+    const content = app.omnibarDraft.trim();
+    const pendingAttachments = app.omnibarAttachments;
     if ((!content && !pendingAttachments.length) || app.busy) return;
     if (content && handleSlashCommand(content)) return;
     const threadId = app.activeThreadId || `t-${Date.now()}`;
     app.busy = true;
-    draft = "";
-    attachments = [];
+    app.omnibarDraft = "";
+    app.omnibarAttachments = [];
     try { await deleteChatDraft(threadId); } catch {}
-    resize();
     const displayText = content || pendingAttachments.map((file) => file.name).join(", ");
     const promptText = buildAttachmentPrompt(content, pendingAttachments);
     const userMessage = { sender: "user", text: displayText, timestamp: "" };
@@ -328,12 +254,11 @@
       app.edges = edges;
     } catch (err) {
       setThreadMessages(threadId, threadMessages.slice(0, -1));
-      draft = content;
-      attachments = pendingAttachments;
+      app.omnibarDraft = content;
+      app.omnibarAttachments = pendingAttachments;
       showToast(err instanceof Error ? err.message : "Chat failed");
     } finally {
       app.busy = false;
-      queueMicrotask(() => document.getElementById("chat-composer")?.focus());
     }
   }
 
@@ -353,7 +278,6 @@
           recordingSeconds = (Date.now() - recordingStartedAt) / 1000;
         }, 1000);
         showToast("Recording — speak now");
-        // Poll audio level and drive waveform
         levelTimer = window.setInterval(async () => {
           try { audioLevel = await getAudioLevel(); } catch { audioLevel = 0; }
           const level = Math.min(1, audioLevel);
@@ -386,56 +310,6 @@
     if (recordingTimer) clearInterval(recordingTimer);
   });
 
-  function onKey(e: KeyboardEvent) {
-    if (modelPickerOpen) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeModelPicker();
-        return;
-      }
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-        e.preventDefault();
-        moveHighlightedModel(1);
-        return;
-      }
-      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-        e.preventDefault();
-        moveHighlightedModel(-1);
-        return;
-      }
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        confirmHighlightedModel();
-        return;
-      }
-    }
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      void send();
-    }
-  }
-
-  function toggleModelPicker() {
-    if (modelPickerOpen) closeModelPicker();
-    else openModelPicker();
-  }
-
-  async function onAddButton() {
-    if (modelPickerOpen) {
-      closeModelPicker();
-      return;
-    }
-    await addAttachments();
-  }
-
-  function resize() {
-    if (modelPickerOpen) return;
-    const textarea = document.getElementById("chat-composer") as HTMLTextAreaElement | null;
-    if (!textarea) return;
-    textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
-  }
-
   const BOTTOM_THRESHOLD = 50;
 
   function isNearBottom() {
@@ -460,7 +334,7 @@
     draftReady = false;
     void loadChatDraft(threadId)
       .then((savedDraft) => {
-        if (app.activeThreadId === threadId) draft = savedDraft || "";
+        if (app.activeThreadId === threadId) app.omnibarDraft = savedDraft || "";
       })
       .catch(() => {})
       .finally(() => {
@@ -470,11 +344,10 @@
 
   $effect(() => {
     const threadId = app.activeThreadId;
-    draft;
-    queueMicrotask(resize);
+    app.omnibarDraft;
     if (draftTimer) clearTimeout(draftTimer);
     if (!draftReady || !threadId) return;
-    draftTimer = window.setTimeout(() => void saveChatDraft(threadId, draft), 350);
+    draftTimer = window.setTimeout(() => void saveChatDraft(threadId, app.omnibarDraft), 350);
   });
 
   $effect(() => {
@@ -487,62 +360,219 @@
     const pending = app.omnibarPendingMessage;
     if (!pending) return;
     app.omnibarPendingMessage = "";
-    draft = pending;
+    app.omnibarDraft = pending;
     void send();
   });
 </script>
 
-<div class="chat" class:mobile={app.mobile}>
-  <div class="messages" bind:this={scroller}>
-    {#if app.chat.length === 0}
-      {@render children?.()}
-    {:else}
-      {#each app.chat as msg, i (i + msg.sender + msg.text)}
-        {@const isStreaming = msg.sender === "assistant" && app.busy && i === app.chat.length - 1}
-        {@const isSkeleton = isStreaming && !msg.text.trim()}
-        <div
-          class="bubble"
-          class:user={msg.sender === "user"}
-          class:agent={msg.sender !== "user"}
-          class:streaming={isStreaming && !isSkeleton}
-          class:skeleton={isSkeleton}
+<div class="chat-layout" class:mobile={app.mobile}>
+  <aside class="thread-rail" class:expanded={menuExpanded}>
+    <button
+      type="button"
+      class="rail-btn companion"
+      class:active={app.chatMode === "companion"}
+      title="Companion"
+      aria-label="Open companion"
+      onclick={() => void openCompanion()}
+    >
+      <MaterialIcon name="favorite" size={18} />
+      {#if menuExpanded}<span>Companion</span>{/if}
+    </button>
+
+    <div class="rail-list">
+      {#each visibleThreads as thread (thread.id)}
+        <button
+          type="button"
+          class="rail-btn thread"
+          class:active={app.activeThreadId === thread.id}
+          title={thread.title}
+          onclick={() => openThread(thread.id)}
         >
-          <div class="bubble-meta">
-            <div class="who">{msg.sender === "user" ? "You" : "Omi"}</div>
-            {#if isStreaming && !isSkeleton}
-              <div class="stream-marquee" aria-live="polite"><span>{streamingLine}</span></div>
+          {#if menuExpanded}
+            <span class="truncate">{thread.title}</span>
+          {:else}
+            <span class="text-[10px] font-semibold">{threadInitial(thread.title)}</span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+
+    <button
+      type="button"
+      class="rail-btn more"
+      aria-label={menuExpanded ? "Show fewer chats" : "Show more chats"}
+      onclick={() => (menuExpanded = !menuExpanded)}
+    >
+      <MaterialIcon name={menuExpanded ? "expand_less" : "expand_more"} size={18} />
+      {#if menuExpanded}<span>Show less</span>{/if}
+    </button>
+  </aside>
+
+  <div class="chat">
+    <div class="messages" bind:this={scroller}>
+      {#if app.chat.length === 0}
+        <div class="empty-chat">
+          {#if currents.length > 0}
+            <div class="currents-shell">
+              <div class="currents-title">
+                <MaterialIcon name="auto_awesome" size={16} />
+                <span>Currents</span>
+              </div>
+              <div class="currents-grid">
+                {#each currents.slice(0, 6) as card (card.id)}
+                  <button type="button" class="current-card" onclick={() => { if (card.target === "workspace") { app.screen = "workspace"; if (card.kind === "task") app.workspaceView = "tasks"; } else if (card.target === "timeline") { app.screen = "timeline"; app.timelineView = "memories"; } else { app.screen = "chat"; } }}>
+                    <div class="current-icon">
+                      <MaterialIcon name={card.kind === "task" ? "task_alt" : card.kind === "appointment" ? "event" : card.kind === "memory" ? "psychology" : "notifications"} size={16} />
+                    </div>
+                    <div class="current-text">
+                      <div class="current-title">{card.title}</div>
+                      {#if card.body}<div class="current-body">{card.body}</div>{/if}
+                    </div>
+                    {#if card.when}<div class="current-when">{card.when}</div>{/if}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+          {@render children?.()}
+        </div>
+      {:else}
+        {#each app.chat as msg, i (i + msg.sender + msg.text)}
+          {@const isStreaming = msg.sender === "assistant" && app.busy && i === app.chat.length - 1}
+          {@const isSkeleton = isStreaming && !msg.text.trim()}
+          <div
+            class="bubble"
+            class:user={msg.sender === "user"}
+            class:agent={msg.sender !== "user"}
+            class:streaming={isStreaming && !isSkeleton}
+            class:skeleton={isSkeleton}
+          >
+            <div class="bubble-meta">
+              <div class="who">{msg.sender === "user" ? "You" : "Omi"}</div>
+              {#if isStreaming && !isSkeleton}
+                <div class="stream-marquee" aria-live="polite"><span>{streamingLine}</span></div>
+              {/if}
+            </div>
+            {#if isSkeleton}
+              <div class="skeleton-loader" role="status" aria-live="polite">
+                <span class="skeleton-line" aria-hidden="true"></span>
+                <span class="skeleton-line" aria-hidden="true"></span>
+                <span class="skeleton-line" aria-hidden="true"></span>
+                <span class="sr-only">Omi is thinking</span>
+              </div>
+            {:else}
+              <div class="text">{#if msg.sender === "assistant"}{@html renderMarkdown(msg.text)}{:else}{msg.text}{/if}</div>
             {/if}
           </div>
-          {#if isSkeleton}
-            <div class="skeleton-loader" role="status" aria-live="polite">
-              <span class="skeleton-line" aria-hidden="true"></span>
-              <span class="skeleton-line" aria-hidden="true"></span>
-              <span class="skeleton-line" aria-hidden="true"></span>
-              <span class="sr-only">Omi is thinking</span>
-            </div>
-          {:else}
-            <div class="text">{#if msg.sender === "assistant"}{@html renderMarkdown(msg.text)}{:else}{msg.text}{/if}</div>
-          {/if}
-        </div>
-      {/each}
+        {/each}
+      {/if}
+    </div>
+
+    {#if app.busy}
+      <div class="thinking-bar">
+        <MaterialIcon name="progress_activity" size={14} />
+        <span>Omi is thinking…</span>
+      </div>
     {/if}
   </div>
-
-  {#if app.busy}
-    <div class="flex h-9 items-center gap-2 px-4 text-xs text-text-muted border-t border-border-subtle">
-      <MaterialIcon name="progress_activity" size={14} />
-      <span>Omi is thinking…</span>
-    </div>
-  {/if}
 </div>
 
 <style>
+  .chat-layout {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+  }
+  .thread-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 6px;
+    background: var(--bg-elevated);
+    border-right: 1px solid var(--border-subtle);
+    width: 56px;
+    transition: width 180ms ease;
+    flex-shrink: 0;
+  }
+  .thread-rail.expanded {
+    width: 184px;
+    align-items: stretch;
+  }
+  .rail-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+  .thread-rail.expanded .rail-list {
+    align-items: stretch;
+  }
+  .rail-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .rail-btn:hover {
+    background: var(--bg-element);
+    color: var(--text);
+  }
+  .rail-btn.active {
+    background: var(--bg-active);
+    color: var(--text);
+  }
+  .rail-btn.companion {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+  .rail-btn.companion.active {
+    color: #f43f5e;
+  }
+  .rail-btn.thread {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    overflow: hidden;
+  }
+  .thread-rail.expanded .rail-btn.thread {
+    width: auto;
+    height: 34px;
+    padding: 0 10px;
+    justify-content: flex-start;
+  }
+  .rail-btn.more {
+    width: 40px;
+    height: 32px;
+    padding: 0;
+  }
+  .thread-rail.expanded .rail-btn.more {
+    width: auto;
+    padding: 0 10px;
+    justify-content: flex-start;
+  }
+  .rail-btn span {
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .chat {
     display: flex;
     flex-direction: column;
-    height: 100%;
+    flex: 1;
     min-height: 0;
-    gap: 0;
   }
   .messages {
     flex: 1;
@@ -551,7 +581,94 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 0 0 16px;
+    padding: 0 16px 80px;
+    max-width: 880px;
+    margin: 0 auto;
+    width: 100%;
+  }
+  .empty-chat {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 0;
+  }
+  .currents-shell {
+    width: min(520px, 92%);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .currents-title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-soft);
+  }
+  .currents-grid {
+    display: grid;
+    gap: 8px;
+  }
+  .current-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    text-align: left;
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 10px 12px;
+    background: var(--bg-element);
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 120ms ease, transform 120ms ease;
+  }
+  .current-card:hover {
+    border-color: var(--border-focus);
+    transform: translateY(-1px);
+  }
+  .current-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--bg-active);
+    display: grid;
+    place-items: center;
+    color: var(--text-soft);
+    flex-shrink: 0;
+  }
+  .current-text {
+    flex: 1;
+    min-width: 0;
+  }
+  .current-title {
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .current-body {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 2px;
+    line-height: 1.4;
+    display: -webkit-box;
+    line-clamp: 2;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .current-when {
+    font-size: 10px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    flex-shrink: 0;
   }
   .bubble {
     max-width: 88%;
@@ -637,15 +754,39 @@
     color: inherit;
     text-decoration: underline;
   }
-  .chat.mobile .messages {
-    padding: 0 0 8px;
+  .chat-layout.mobile .thread-rail {
+    width: 48px;
+    padding: 8px 4px;
   }
-  .chat.mobile .bubble {
+  .chat-layout.mobile .thread-rail.expanded {
+    width: 152px;
+  }
+  .chat-layout.mobile .rail-btn.companion,
+  .chat-layout.mobile .rail-btn.thread {
+    width: 36px;
+    height: 36px;
+  }
+  .chat-layout.mobile .messages {
+    padding: 0 10px 72px;
+  }
+  .chat-layout.mobile .bubble {
     max-width: 94%;
     padding: 8px 10px;
   }
-  .chat.mobile .text {
+  .chat-layout.mobile .text {
     font-size: 13px;
+  }
+  .thinking-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px;
+    font-size: 12px;
+    color: var(--text-muted);
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    flex-shrink: 0;
   }
   .skeleton-loader {
     display: flex;

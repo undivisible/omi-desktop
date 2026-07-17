@@ -6,7 +6,7 @@ export type HomeCard = {
   title: string;
   body: string;
   when?: string;
-  target?: "home" | "timeline" | "workspace";
+  target?: "chat" | "timeline" | "workspace";
 };
 
 export function homeCardsFromMemory(
@@ -54,7 +54,7 @@ export function homeCardsFromMemory(
         kind: "current",
         title: "These are Currents",
         body: "Essential notifications will appear here.",
-        target: "home",
+        target: "chat",
       });
     }
   }

@@ -3,6 +3,14 @@ import { defaultSettings, getMemoryGraph } from "./tauri";
 import { homeCardsFromMemory, type HomeCard } from "./home-cards";
 import { isMobileUserAgent } from "./runtime";
 
+export type OmnibarAttachment = {
+  id: string;
+  name: string;
+  path: string;
+  sizeLabel: string;
+  content?: string;
+};
+
 export type ChatThread = {
   id: string;
   title: string;
@@ -14,12 +22,11 @@ export type ChatThread = {
   projectId?: string | null;
 };
 
-/** Main content areas — four product spaces plus settings. */
+/** Main content areas — three product spaces plus settings. */
 export type AppScreen =
-  | "home" // what matters now (absorbs dashboard, insights, focus)
-  | "chat" // ask/plan/act (absorbs chat, research, companion)
-  | "timeline" // what happened (absorbs conversations, rewind, memories, location)
-  | "workspace" // deliberate work (absorbs projects, notes, tasks, calendar)
+  | "chat" // ask/plan/act
+  | "timeline" // what happened (conversations, rewind, memories, location)
+  | "workspace" // deliberate work (projects, notes, tasks, calendar)
   | "settings";
 
 /** Sub-views within the Timeline space. */
@@ -79,15 +86,17 @@ export const app = $state({
   step: 0,
   busy: false,
   scanning: false,
-  screen: "home" as AppScreen,
+  screen: "chat" as AppScreen,
   timelineView: "conversations" as TimelineView,
   workspaceView: "projects" as WorkspaceView,
   settingsSection: "profile" as SettingsSection,
   globalSearchOpen: false,
+  globalSearchQuery: "" as string,
   omnibarDraft: "" as string,
   omnibarPendingMessage: "" as string,
+  omnibarAttachments: [] as OmnibarAttachment[],
+  omnibarModelPickerOpen: false,
   omnibarFocused: false,
-  sidebarVisible: true,
   homeCards: [] as HomeCard[],
   proactiveEvents: [] as ProactiveEvent[],
   listening: false,
@@ -95,7 +104,6 @@ export const app = $state({
   helpUnread: 0,
   helpLatestTimestamp: 0,
   capturing: false,
-  sidebarCollapsed: false,
   /** Saved API keys map (persisted inside settings JSON under providerKeys if present) */
   providerKeys: {} as Record<string, { key: string; endpoint?: string; model?: string; embeddingModel?: string }>,
   providerModels: {} as Record<string, string[]>,
@@ -109,27 +117,6 @@ export const app = $state({
     }
   },
 });
-
-export function toggleSidebar() {
-  app.sidebarCollapsed = !app.sidebarCollapsed;
-  if (typeof localStorage !== "undefined") {
-    localStorage.setItem("omi-sidebar-collapsed", String(app.sidebarCollapsed));
-  }
-}
-
-export function toggleSidebarVisible() {
-  app.sidebarVisible = !app.sidebarVisible;
-  if (typeof localStorage !== "undefined") {
-    localStorage.setItem("omi-sidebar-visible", String(app.sidebarVisible));
-  }
-}
-
-export function restoreSidebarCollapsed() {
-  if (typeof localStorage !== "undefined") {
-    app.sidebarCollapsed = localStorage.getItem("omi-sidebar-collapsed") === "true";
-    app.sidebarVisible = localStorage.getItem("omi-sidebar-visible") !== "false";
-  }
-}
 
 export function showToast(message: string, ms = 2800) {
   app.toast = message;

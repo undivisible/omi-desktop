@@ -8,7 +8,6 @@ export type SidebarItem = {
 };
 
 export const sidebarItems: SidebarItem[] = [
-  { id: "home", label: "Home", icon: "home", screen: "home" },
   { id: "chat", label: "Chat", icon: "chat", screen: "chat" },
   { id: "timeline", label: "Timeline", icon: "timeline", screen: "timeline" },
   { id: "workspace", label: "Workspace", icon: "work", screen: "workspace" },

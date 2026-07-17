@@ -34,7 +34,7 @@ test("routes workspace index cards to the timeline", () => {
   expect(cards[0].target).toBe("timeline");
   expect(cards.length).toBe(2);
   expect(cards[1].title).toBe("These are Currents");
-  expect(cards[1].target).toBe("home");
+  expect(cards[1].target).toBe("chat");
 });
 
 test("replaces the Currents hint with real proactive work", () => {

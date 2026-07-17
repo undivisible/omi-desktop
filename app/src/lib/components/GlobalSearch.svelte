@@ -239,7 +239,9 @@
 
   $effect(() => {
     if (app.globalSearchOpen && inputEl) {
+      query = app.globalSearchQuery || query;
       queueMicrotask(() => inputEl?.focus());
+      if (query.trim()) void runSearch(query);
     }
   });
 </script>

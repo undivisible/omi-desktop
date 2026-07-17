@@ -1,22 +1,23 @@
 import type { AppScreen } from "./app.svelte";
 
-export type NavItem = { id: AppScreen | "more"; label: string; icon: string };
+export type NavItem = { id: AppScreen; label: string; icon: string };
 
-export const mobileNav: NavItem[] = [
-  { id: "home", label: "Home", icon: "home" },
+export const mainNav: NavItem[] = [
   { id: "chat", label: "Chat", icon: "chat" },
   { id: "timeline", label: "Timeline", icon: "timeline" },
   { id: "workspace", label: "Workspace", icon: "work" },
-  { id: "more", label: "More", icon: "menu" },
 ];
 
-export const mobileMoreItems: { label: string; icon: string; screen: AppScreen; section?: import("./app.svelte").SettingsSection }[] = [
-  { label: "Settings", icon: "settings", screen: "settings", section: "general" },
-  { label: "Devices", icon: "bluetooth", screen: "settings", section: "devices" },
-  { label: "Account", icon: "person", screen: "settings", section: "account" },
-  { label: "Diagnostics", icon: "bug_report", screen: "settings", section: "diagnostics" },
+export const timelineSubNav: { id: import("./app.svelte").TimelineView; label: string; icon: string }[] = [
+  { id: "conversations", label: "Conversations", icon: "forum" },
+  { id: "rewind", label: "Rewind", icon: "history" },
+  { id: "memories", label: "Memories", icon: "psychology" },
+  { id: "location", label: "Location", icon: "location_on" },
 ];
 
-export function navItemsForMobile(mobile: boolean): NavItem[] {
-  return mobileNav;
-}
+export const workspaceSubNav: { id: import("./app.svelte").WorkspaceView; label: string; icon: string }[] = [
+  { id: "projects", label: "Projects", icon: "folder" },
+  { id: "notes", label: "Notes", icon: "edit_note" },
+  { id: "tasks", label: "Tasks", icon: "task_alt" },
+  { id: "calendar", label: "Calendar", icon: "calendar_month" },
+];
