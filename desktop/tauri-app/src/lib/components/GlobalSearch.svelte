@@ -27,7 +27,7 @@
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   const commands: SearchItem[] = [
-    { id: "cmd-new-chat", title: "New chat", icon: "chat", category: "Command", action: () => { app.screen = "home"; app.activeThreadId = ""; app.chatMode = "chat"; close(); } },
+    { id: "cmd-new-chat", title: "New chat", icon: "chat", category: "Command", action: () => { app.screen = "chat"; app.activeThreadId = ""; app.chatMode = "chat"; close(); } },
     { id: "cmd-new-note", title: "New note", icon: "note_add", category: "Command", action: () => { app.screen = "workspace"; app.workspaceView = "notes"; app.openNotePath = ""; close(); } },
     { id: "cmd-settings", title: "Settings", icon: "settings", category: "Command", action: () => { app.screen = "settings"; close(); } },
     { id: "cmd-tasks", title: "Tasks", icon: "task_alt", category: "Command", action: () => { app.screen = "workspace"; app.workspaceView = "tasks"; close(); } },
@@ -153,7 +153,7 @@
             subtitle: matchMsg ? matchMsg.text.slice(0, 80) : thread.messages.at(-1)?.text.slice(0, 80) || "",
             icon: "chat",
             category: "Chats",
-            action: () => { app.activeThreadId = thread.id; app.chatMode = "chat"; app.screen = "home"; close(); },
+            action: () => { app.activeThreadId = thread.id; app.chatMode = "chat"; app.screen = "chat"; close(); },
           });
         }
       }

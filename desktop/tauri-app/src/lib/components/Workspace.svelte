@@ -22,6 +22,8 @@
   import Rewind from "$lib/components/Rewind.svelte";
   import Tasks from "$lib/components/Tasks.svelte";
   import ProactiveBriefing from "$lib/components/ProactiveBriefing.svelte";
+  import Insight from "$lib/components/Insight.svelte";
+  import Focus from "$lib/components/Focus.svelte";
   import Chat from "./Chat.svelte";
   import Notes from "./Notes.svelte";
   import Calendar from "./Calendar.svelte";
@@ -602,10 +604,11 @@
 
         <div class="flex-1 flex flex-col">
           <div class="flex-1 min-h-0 flex flex-col">
-            <label class="flex items-center gap-2 py-2.5 px-2.5 border-y border-border-subtle bg-bg text-text-muted transition-colors duration-100 hover:bg-white/[0.04] focus-within:bg-white/[0.06]">
+            <button type="button" class="flex items-center gap-2 py-2.5 px-2.5 border-y border-border-subtle bg-bg text-text-muted transition-colors duration-100 hover:bg-white/[0.04] w-full text-left" onclick={() => (app.globalSearchOpen = true)}>
               <MaterialIcon name="search" size={15} />
-              <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" class="flex-1 border-0 outline-none bg-transparent text-text text-xs" />
-            </label>
+              <span class="text-xs">Search…</span>
+              <span class="ml-auto text-[10px] text-text-muted/60 font-mono">⌘K</span>
+            </button>
             <div class="flex-1 min-h-0 overflow-auto flex flex-col">
               {#each threads as t (t.id)}
                 <div class="thread-row relative group">
@@ -650,6 +653,17 @@
         </div>
       {:else}
         <div class="flex flex-col items-center py-2 gap-1 flex-1 min-h-0 overflow-auto" aria-label="Collapsed sidebar">
+          <div class="group relative">
+            <button
+              type="button"
+              class="flex items-center justify-center w-12 h-11 p-0 rounded-lg text-text-soft text-[13px] font-medium cursor-pointer transition-colors duration-150 ease hover:bg-bg-element hover:text-text"
+              onclick={() => (app.globalSearchOpen = true)}
+              aria-label="Search"
+            >
+              <MaterialIcon name="search" size={22} />
+            </button>
+            <span class="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md bg-bg-elevated px-2 py-1 text-[11px] font-medium text-text opacity-0 shadow-lg border border-border-subtle transition-opacity duration-100 group-hover:opacity-100">Search</span>
+          </div>
           {#each sidebarNav as item (item.id)}
             <div class="group relative">
               <button
@@ -673,90 +687,129 @@
         <div class={`absolute inset-0 flex flex-col min-h-0 overflow-auto will-change-[opacity] ${app.screen === 'settings' ? 'p-0' : app.mobile ? 'p-2' : 'p-4'}`} in:fade={{ duration: 160 }}>
             {#if app.screen === "settings"}
               <Settings />
-            {:else if app.screen === "chat" && app.chatMode === "research"}
-              <div class="flex-1 min-h-0 max-w-none flex flex-col"><Research /></div>
-            {:else if app.screen === "timeline"}
-              {#if app.timelineView === "conversations"}
-                <div class="flex-1 min-h-0 max-w-none flex flex-col" style="padding:0">
-                  <Conversations />
-                </div>
-              {:else if app.timelineView === "rewind"}
-                <Rewind />
-              {:else if app.timelineView === "memories"}
-                <Memories />
-              {:else if app.timelineView === "location"}
-                <div class="flex-1 min-h-0 max-w-none flex flex-col"><LocationMap memories={locationMemories} authToken={app.settings.authToken} /></div>
-              {/if}
-            {:else if app.screen === "workspace"}
-              {#if app.workspaceView === "notes"}
-                <div class="flex-1 min-h-0 max-w-none flex flex-col"><Notes /></div>
-              {:else if app.workspaceView === "calendar"}
-                <div class="flex-1 min-h-0 max-w-none flex flex-col"><Calendar /></div>
-              {:else if app.workspaceView === "tasks"}
-                <div class="flex-1 min-h-0 max-w-none flex flex-col">
-                  <Tasks />
-                </div>
-              {:else if app.workspaceView === "projects"}
-                <div class="h-full overflow-auto py-9 px-[clamp(24px,5vw,72px)] max-[720px]:py-6 max-[720px]:px-4">
-                <div class="flex items-end justify-between gap-6 max-w-[1120px] mx-auto mb-7 max-[720px]:flex-col max-[720px]:items-start">
-                  <div><h1 class="m-0 text-[22px] tracking-tight">Projects</h1><p class="mt-1.5 text-text-muted text-[13px]">Shared local context for focused work.</p></div>
-                  <div class="flex gap-2 items-center"><input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} class="min-w-0 w-full border border-border-subtle bg-bg-elevated text-text text-[13px] py-2 px-2.5" /><button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving} class="py-2 px-2.5 bg-bg-element text-text text-xs border-0 cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default">Create</button></div>
-                </div>
-                <div class="grid grid-cols-[minmax(200px,260px)_minmax(0,720px)] gap-10 max-w-[1120px] mx-auto max-[720px]:grid-cols-1 max-[720px]:gap-7">
-                  <div class="flex flex-col min-h-[180px] m-0 border-t border-b border-border-subtle" aria-label="Projects">
-                    {#each app.projects as project (project.id)}<button type="button" class={`flex items-center justify-between gap-3 p-3 text-left rounded-lg mb-1 border-0 cursor-pointer text-xs transition-colors duration-100 ${project.id === app.activeProjectId ? 'bg-bg-active' : 'bg-transparent hover:bg-bg-active'}`} onclick={() => void selectProject(project.id)}><div class="flex items-center gap-2.5 min-w-0"><MaterialIcon name="folder" size={18} class="text-text-muted" /><span class="overflow-hidden text-ellipsis whitespace-nowrap text-text">{project.name}</span></div><small class="flex-[0_0_auto] text-text-muted text-[11px]">{project.files.length + project.sources.length} sources</small></button>{/each}
-                    {#if !app.projects.length}<p class="m-0 p-3 text-text-muted text-xs leading-relaxed">Create a project to give Omi shared context.</p>{/if}
-                  </div>
-                  {#if activeProject}
-                    <section class="min-w-0">
-                      <header class="flex items-start justify-between gap-5 pb-6 border-b border-border-subtle max-[720px]:flex-col max-[720px]:items-start">
-                        <div><h2 class="m-0 text-[22px] tracking-tight">{activeProject.name}</h2><p class="mt-1.5 text-text-muted text-[13px]">Omi's local context is included automatically.</p></div>
-                        <div class="flex items-center gap-2 flex-wrap">
-                          <button type="button" class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer bg-bg-active text-text hover:bg-bg-element disabled:opacity-50 disabled:cursor-default" onclick={() => void chatWithProject()} disabled={projectSaving}><MaterialIcon name="chat" size={16} /> Chat</button>
-                          <button type="button" class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer bg-text text-bg hover:opacity-90 disabled:opacity-50 disabled:cursor-default" onclick={() => void addFilesToProject()} disabled={projectSaving}><MaterialIcon name="add" size={16} /> Add source</button>
-                        </div>
-                      </header>
-                      <div class="flex gap-7 py-5 border-b border-border-subtle">
-                        <div class="grid gap-0.5"><strong class="text-sm text-text">{activeProject.files.length + activeProject.sources.length}</strong><span class="text-text-muted text-xs">sources</span></div>
-                        <div class="grid gap-0.5"><strong class="text-sm text-text">Local</strong><span class="text-text-muted text-xs">files and embeddings stay on this device</span></div>
-                      </div>
-                      <label for="project-instructions" class="block mt-6 mb-2 text-text text-[13px] font-semibold">Project instructions</label>
-                      <textarea id="project-instructions" bind:value={projectInstructions} placeholder="How should Omi use this project's context?" class="min-w-0 w-full min-h-[112px] resize-y leading-relaxed border border-border-subtle bg-bg-elevated text-text text-[13px] py-2 px-2.5"></textarea>
-                      <div class="flex justify-between items-center gap-4 mt-2"><span class="text-text-muted text-xs">Applied before project context.</span><button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default" onclick={() => void saveProjectInstructions()} disabled={projectSaving}>Save</button></div>
-                      <section class="mt-7" aria-label="Project sources"><h3 class="m-0 mb-2.5 text-text text-[13px]">Context</h3><ProjectSourcesPanel projectId={activeProject.id} onSourceClick={(source) => showToast(`Source: ${source.title}`)} /></section>
-                    </section>
-                  {:else}<div class="text-text-muted py-4.5 border-t border-b border-border-subtle">Create or select a project to set its context.</div>{/if}
-                </div>
-                </div>
-              {/if}
-            {:else}
-              <!-- Home = chat surface -->
+            {:else if app.screen === "home"}
               <div class="flex-1 min-h-0 flex flex-col h-full">
                 <ProactiveBriefing {briefing} />
-                <div class="flex-1 min-h-0 flex flex-col">
-                  <Chat>
-                    <div class="flex-1 min-h-0 flex flex-col justify-center gap-2">
-                      <div class="text-center mb-2">
-                        <div class="text-[32px] font-bold mb-1 bg-gradient-to-br from-text to-accent bg-clip-text text-transparent">Hi {app.settings.name || "there"}</div>
-                        <div class="text-[22px] font-normal text-text-soft">What should Omi work on?</div>
-                      </div>
-                      {#if cards.length}
-                        <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),280px))] justify-center gap-2.5 w-[min(920px,100%)] mx-auto">
-                          {#each cards as c (c.id)}
-                            <button type="button" class="text-left border border-border-subtle bg-bg-elevated rounded-2xl p-3 text-inherit cursor-pointer transition-[border-color,transform] duration-150 ease hover:border-border-focus hover:-translate-y-px disabled:cursor-default" disabled={!c.target} onclick={() => openHomeCard(c)}>
-                              <div class="flex items-center gap-2 text-text-soft mb-2">
-                                <MaterialIcon name={iconFor(c.kind)} size={18} />
-                                <span class="text-[10px] uppercase tracking-wider">{c.kind}</span>
-                                {#if c.when}<span class="ml-auto text-[11px] text-text-muted">{c.when}</span>{/if}
-                              </div>
-                              <div class="text-sm font-semibold">{c.title}</div>
-                              <div class="mt-1 text-xs text-text-muted leading-relaxed">{c.body}</div>
-                            </button>
-                          {/each}
-                        </div>
-                      {/if}
+                <div class="flex-1 min-h-0 overflow-auto">
+                  <div class="flex flex-col items-center justify-center gap-2 px-4 pt-[6vh] pb-12">
+                    <div class="text-center mb-2">
+                      <div class="text-[32px] font-bold mb-1 bg-gradient-to-br from-text to-accent bg-clip-text text-transparent">Hi {app.settings.name || "there"}</div>
+                      <div class="text-[22px] font-normal text-text-soft">What should Omi work on?</div>
                     </div>
-                  </Chat>
+                    {#if cards.length}
+                      <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),280px))] justify-center gap-2.5 w-[min(920px,100%)] mx-auto">
+                        {#each cards as c (c.id)}
+                          <button type="button" class="text-left border border-border-subtle bg-bg-elevated rounded-2xl p-3 text-inherit cursor-pointer transition-[border-color,transform] duration-150 ease hover:border-border-focus hover:-translate-y-px disabled:cursor-default" disabled={!c.target} onclick={() => openHomeCard(c)}>
+                            <div class="flex items-center gap-2 text-text-soft mb-2">
+                              <MaterialIcon name={iconFor(c.kind)} size={18} />
+                              <span class="text-[10px] uppercase tracking-wider">{c.kind}</span>
+                              {#if c.when}<span class="ml-auto text-[11px] text-text-muted">{c.when}</span>{/if}
+                            </div>
+                            <div class="text-sm font-semibold">{c.title}</div>
+                            <div class="mt-1 text-xs text-text-muted leading-relaxed">{c.body}</div>
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                  <Insight />
+                  <Focus />
+                </div>
+              </div>
+            {:else if app.screen === "chat"}
+              <div class="flex-1 min-h-0 flex flex-col h-full">
+                <div class="flex items-center gap-1 px-2 py-1.5 border-b border-border-subtle">
+                  {#each [{ id: "chat", label: "Chat", icon: "chat" }, { id: "research", label: "Research", icon: "hub" }, { id: "companion", label: "Companion", icon: "favorite" }] as mode (mode.id)}
+                    <button type="button" class={`flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border-0 rounded-md cursor-pointer transition-colors duration-100 ${app.chatMode === mode.id ? 'bg-bg-active text-text' : 'bg-transparent text-text-muted hover:bg-bg-element hover:text-text'}`} onclick={() => { app.chatMode = mode.id as ChatMode; if (mode.id === "companion") { if (app.companionThreadId && app.threads.some((thread) => thread.id === app.companionThreadId)) openThread(app.companionThreadId); else void newChat(true); } }}>
+                      <MaterialIcon name={mode.icon} size={15} />
+                      {mode.label}
+                    </button>
+                  {/each}
+                </div>
+                <div class="flex-1 min-h-0 flex flex-col">
+                  {#if app.chatMode === "research"}
+                    <div class="flex-1 min-h-0 max-w-none flex flex-col"><Research /></div>
+                  {:else}
+                    <Chat />
+                  {/if}
+                </div>
+              </div>
+            {:else if app.screen === "timeline"}
+              <div class="flex-1 min-h-0 flex flex-col h-full">
+                <div class="flex items-center gap-1 px-2 py-1.5 border-b border-border-subtle">
+                  {#each [{ id: "conversations", label: "Conversations", icon: "forum" }, { id: "rewind", label: "Rewind", icon: "history" }, { id: "memories", label: "Memories", icon: "psychology" }, { id: "location", label: "Location", icon: "location_on" }] as tab (tab.id)}
+                    <button type="button" class={`flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border-0 rounded-md cursor-pointer transition-colors duration-100 ${app.timelineView === tab.id ? 'bg-bg-active text-text' : 'bg-transparent text-text-muted hover:bg-bg-element hover:text-text'}`} onclick={() => { app.timelineView = tab.id as TimelineView; if (tab.id === "memories") void refreshGraph(); if (tab.id === "location") void refreshLocationMemories(); }}>
+                      <MaterialIcon name={tab.icon} size={15} />
+                      {tab.label}
+                    </button>
+                  {/each}
+                </div>
+                <div class="flex-1 min-h-0 flex flex-col">
+                  {#if app.timelineView === "conversations"}
+                    <div class="flex-1 min-h-0 max-w-none flex flex-col" style="padding:0">
+                      <Conversations />
+                    </div>
+                  {:else if app.timelineView === "rewind"}
+                    <Rewind />
+                  {:else if app.timelineView === "memories"}
+                    <Memories />
+                  {:else if app.timelineView === "location"}
+                    <div class="flex-1 min-h-0 max-w-none flex flex-col"><LocationMap memories={locationMemories} authToken={app.settings.authToken} /></div>
+                  {/if}
+                </div>
+              </div>
+            {:else if app.screen === "workspace"}
+              <div class="flex-1 min-h-0 flex flex-col h-full">
+                <div class="flex items-center gap-1 px-2 py-1.5 border-b border-border-subtle">
+                  {#each [{ id: "projects", label: "Projects", icon: "folder" }, { id: "notes", label: "Notes", icon: "edit_note" }, { id: "tasks", label: "Tasks", icon: "task_alt" }, { id: "calendar", label: "Calendar", icon: "calendar_month" }] as tab (tab.id)}
+                    <button type="button" class={`flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium border-0 rounded-md cursor-pointer transition-colors duration-100 ${app.workspaceView === tab.id ? 'bg-bg-active text-text' : 'bg-transparent text-text-muted hover:bg-bg-element hover:text-text'}`} onclick={() => (app.workspaceView = tab.id as WorkspaceView)}>
+                      <MaterialIcon name={tab.icon} size={15} />
+                      {tab.label}
+                    </button>
+                  {/each}
+                </div>
+                <div class="flex-1 min-h-0 flex flex-col">
+                  {#if app.workspaceView === "projects"}
+                    <div class="h-full overflow-auto py-9 px-[clamp(24px,5vw,72px)] max-[720px]:py-6 max-[720px]:px-4">
+                      <div class="flex items-end justify-between gap-6 max-w-[1120px] mx-auto mb-7 max-[720px]:flex-col max-[720px]:items-start">
+                        <div><h1 class="m-0 text-[22px] tracking-tight">Projects</h1><p class="mt-1.5 text-text-muted text-[13px]">Shared local context for focused work.</p></div>
+                        <div class="flex gap-2 items-center"><input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} class="min-w-0 w-full border border-border-subtle bg-bg-elevated text-text text-[13px] py-2 px-2.5" /><button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving} class="py-2 px-2.5 bg-bg-element text-text text-xs border-0 cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default">Create</button></div>
+                      </div>
+                      <div class="grid grid-cols-[minmax(200px,260px)_minmax(0,720px)] gap-10 max-w-[1120px] mx-auto max-[720px]:grid-cols-1 max-[720px]:gap-7">
+                        <div class="flex flex-col min-h-[180px] m-0 border-t border-b border-border-subtle" aria-label="Projects">
+                          {#each app.projects as project (project.id)}<button type="button" class={`flex items-center justify-between gap-3 p-3 text-left rounded-lg mb-1 border-0 cursor-pointer text-xs transition-colors duration-100 ${project.id === app.activeProjectId ? 'bg-bg-active' : 'bg-transparent hover:bg-bg-active'}`} onclick={() => void selectProject(project.id)}><div class="flex items-center gap-2.5 min-w-0"><MaterialIcon name="folder" size={18} class="text-text-muted" /><span class="overflow-hidden text-ellipsis whitespace-nowrap text-text">{project.name}</span></div><small class="flex-[0_0_auto] text-text-muted text-[11px]">{project.files.length + project.sources.length} sources</small></button>{/each}
+                          {#if !app.projects.length}<p class="m-0 p-3 text-text-muted text-xs leading-relaxed">Create a project to give Omi shared context.</p>{/if}
+                        </div>
+                        {#if activeProject}
+                          <section class="min-w-0">
+                            <header class="flex items-start justify-between gap-5 pb-6 border-b border-border-subtle max-[720px]:flex-col max-[720px]:items-start">
+                              <div><h2 class="m-0 text-[22px] tracking-tight">{activeProject.name}</h2><p class="mt-1.5 text-text-muted text-[13px]">Omi's local context is included automatically.</p></div>
+                              <div class="flex items-center gap-2 flex-wrap">
+                                <button type="button" class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer bg-bg-active text-text hover:bg-bg-element disabled:opacity-50 disabled:cursor-default" onclick={() => void chatWithProject()} disabled={projectSaving}><MaterialIcon name="chat" size={16} /> Chat</button>
+                                <button type="button" class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer bg-text text-bg hover:opacity-90 disabled:opacity-50 disabled:cursor-default" onclick={() => void addFilesToProject()} disabled={projectSaving}><MaterialIcon name="add" size={16} /> Add source</button>
+                              </div>
+                            </header>
+                            <div class="flex gap-7 py-5 border-b border-border-subtle">
+                              <div class="grid gap-0.5"><strong class="text-sm text-text">{activeProject.files.length + activeProject.sources.length}</strong><span class="text-text-muted text-xs">sources</span></div>
+                              <div class="grid gap-0.5"><strong class="text-sm text-text">Local</strong><span class="text-text-muted text-xs">files and embeddings stay on this device</span></div>
+                            </div>
+                            <label for="project-instructions" class="block mt-6 mb-2 text-text text-[13px] font-semibold">Project instructions</label>
+                            <textarea id="project-instructions" bind:value={projectInstructions} placeholder="How should Omi use this project's context?" class="min-w-0 w-full min-h-[112px] resize-y leading-relaxed border border-border-subtle bg-bg-elevated text-text text-[13px] py-2 px-2.5"></textarea>
+                            <div class="flex justify-between items-center gap-4 mt-2"><span class="text-text-muted text-xs">Applied before project context.</span><button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default" onclick={() => void saveProjectInstructions()} disabled={projectSaving}>Save</button></div>
+                            <section class="mt-7" aria-label="Project sources"><h3 class="m-0 mb-2.5 text-text text-[13px]">Context</h3><ProjectSourcesPanel projectId={activeProject.id} onSourceClick={(source) => showToast(`Source: ${source.title}`)} /></section>
+                          </section>
+                        {:else}<div class="text-text-muted py-4.5 border-t border-b border-border-subtle">Create or select a project to set its context.</div>{/if}
+                      </div>
+                    </div>
+                  {:else if app.workspaceView === "notes"}
+                    <div class="flex-1 min-h-0 max-w-none flex flex-col"><Notes /></div>
+                  {:else if app.workspaceView === "tasks"}
+                    <div class="flex-1 min-h-0 max-w-none flex flex-col">
+                      <Tasks />
+                    </div>
+                  {:else if app.workspaceView === "calendar"}
+                    <div class="flex-1 min-h-0 max-w-none flex flex-col"><Calendar /></div>
+                  {/if}
                 </div>
               </div>
             {/if}
@@ -767,6 +820,14 @@
 
   {#if app.mobile}
     <nav class="fixed bottom-0 left-0 right-0 h-14 flex items-stretch justify-around border-t border-border-subtle bg-bg-elevated z-50" style="padding-bottom: env(safe-area-inset-bottom, 0);" aria-label="Mobile navigation">
+      <button
+        type="button"
+        class="flex-1 flex items-center justify-center border-0 bg-transparent cursor-pointer min-h-11 text-text-muted transition-colors duration-150 ease hover:text-text"
+        onclick={() => (app.globalSearchOpen = true)}
+        aria-label="Search"
+      >
+        <MaterialIcon name="search" size={22} />
+      </button>
       {#each mobileNav as item (item.id)}
         <button
           type="button"
