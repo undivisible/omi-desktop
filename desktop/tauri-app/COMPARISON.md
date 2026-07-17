@@ -90,6 +90,8 @@ Rust `cfg` gates hide or clearly fail unsupported native paths. Desktop still sh
 - macOS notch (`NSPanel`), meeting capture policies, Rewind timeline
 - Cross-platform BLE via `btleplug` (macOS CoreBluetooth, Linux BlueZ, Windows WinRT)
 - Cross-platform local model extraction when the OS exposes an on-device runtime
+- Push-to-talk dictation with live Notch preview, system cursor insertion, audio ducking, and optional context-aware LLM cleanup
+- Local Whisper transcription with model caching, CoreML/ANE/Metal GPU acceleration, and Hugging Face model management
 - Responsive mobile layouts and onboarding over shared Svelte/Rust
 - Offline-capable export and deterministic local proactive surfaces
 

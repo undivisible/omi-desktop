@@ -121,9 +121,11 @@ flowchart LR
 | `meeting_profiles.rs` | Six meeting profiles (interview, sales, meeting, presentation, negotiation, exam) with tailored system prompts; process-global current profile |
 | `meeting_overlay.rs` | macOS stealth `NSPanel` overlay: always-on-top, click-through, content protection (`NSWindowSharingType::None`), Dock hiding, all-Spaces, emergency erase, position presets, invisible/minimal/full style modes |
 | `screen_capture.rs` | Display/window capture via `rs_peekaboo` + `screencapture` CLI; base64 JPEG; vision analysis (Gemini → OpenAI → Ollama); periodic capture loop |
-| `audio_capture.rs` | System audio tap via `corti_coreaudio` (macOS); 16 kHz mono PCM resampling; configurable transcription provider (Deepgram WebSocket streaming by default, OpenAI Whisper, or opt-in local Whisper through CoreML/ANE via `whispercpp`); feeds `meeting::next_insight_with_local_inference` |
-| `local_stt.rs` | `whispercpp`-based transcription of 16 kHz mono f32 PCM (CoreML/ANE opt-in); gated by the `local-stt` Cargo feature |
+| `audio_capture.rs` | System audio tap via `corti_coreaudio` (macOS); 16 kHz mono PCM resampling; configurable transcription provider (Deepgram WebSocket streaming by default, OpenAI Whisper, or opt-in local Whisper through CoreML/ANE/Metal via `whispercpp`); feeds `meeting::next_insight_with_local_inference` |
+| `local_stt.rs` | `whispercpp`-based transcription of 16 kHz mono f32 PCM (CoreML/ANE/Metal opt-in); cached `Context` with 5-minute idle eviction; gated by the `local-stt` Cargo feature |
 | `local_stt_manager.rs` | Model cache in `~/.cache/omi/models/stt`; downloads `ggml-*` checkpoints from ggerganov/whisper.cpp on Hugging Face; list/download/delete commands and `localSttModel` setting resolution |
+|| `dictation.rs` | Text insertion at the system cursor via `enigo`; context capture and optional LLM cleanup; deterministic dictionary replacement |
+|| `audio_ducking.rs` | macOS system output volume ducking/restoration via AppleScript for push-to-talk dictation |
 | `meeting.rs` | Meeting session state, heuristic + local-inference insight classification (decision/action/response), rate limiting, inference permit |
 
 ### Rotary engine module
