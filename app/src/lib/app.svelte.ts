@@ -104,6 +104,7 @@ export const app = $state({
   omnibarModelPickerOpen: false,
   omnibarFocused: false,
   omnibarSubmittedAt: 0 as number,
+  predictedNextQuestion: "" as string,
   homeCards: [] as HomeCard[],
   proactiveEvents: [] as ProactiveEvent[],
   listening: false,

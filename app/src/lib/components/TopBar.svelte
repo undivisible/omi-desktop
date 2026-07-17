@@ -23,7 +23,17 @@
     { id: "calendar", label: "calendars" },
   ];
 
+  function resetChat() {
+    app.activeThreadId = "";
+    app.chat = [];
+    app.chatMode = "chat";
+  }
+
   function go(screen: AppScreen) {
+    if (screen === "chat" && app.screen === "chat") {
+      resetChat();
+      return;
+    }
     app.screen = screen;
   }
 
@@ -83,29 +93,46 @@
   }
 </script>
 
-<div class="flex items-center gap-3 h-14 px-3 bg-[#111111]" data-tauri-drag-region style="-webkit-app-region: drag">
-  {#if !app.mobile}
-    <div class="hidden sm:flex items-center gap-2 h-10 px-3 rounded-[20px] bg-[#191919] transition-all duration-200 ease-out" style="-webkit-app-region: no-drag">
-      <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] bg-[#ff5f57] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Close" onclick={() => void close()}><span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none" aria-hidden="true">×</span></button>
-      <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] bg-[#febc2e] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Minimize" onclick={() => void minimize()}><span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none" aria-hidden="true">−</span></button>
-      <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] bg-[#28c840] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Zoom" onclick={() => void toggleMax()}><span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none" aria-hidden="true">+</span></button>
-    </div>
-  {/if}
+<div class="flex items-center justify-center h-14 px-3 bg-[#111111]" data-tauri-drag-region style="-webkit-app-region: drag">
+  <div class="flex items-center p-1 rounded-[20px] bg-[#191919] overflow-x-auto scrollbar-none transition-all duration-200" role="tablist">
+    {#if !app.mobile}
+      <div class="flex items-center gap-2 h-9 px-2 transition-all duration-200">
+        <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] group bg-[#ff5f57] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Close" onclick={() => void close()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">×</span></button>
+        <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] group bg-[#febc2e] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Minimize" onclick={() => void minimize()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">−</span></button>
+        <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] group bg-[#28c840] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Zoom" onclick={() => void toggleMax()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">+</span></button>
+      </div>
+    {/if}
 
-  <div class="flex-1 flex justify-center min-w-0">
-    <div class="flex items-center p-1 rounded-[20px] bg-[#191919] overflow-x-auto scrollbar-none transition-all duration-200 ease-out" role="tablist" style="-webkit-app-region: no-drag">
-      {#each mainTabs as tab (tab.id)}
-        {#if app.screen === tab.id}
-          <div role="tab" aria-selected={true} class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 text-white transition-all duration-200 ease-out" style="-webkit-app-region: no-drag">
+    {#each mainTabs as tab (tab.id)}
+      {#if app.screen === tab.id}
+        {#if tab.id === "chat"}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={true}
+            class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 gap-1 text-white transition-all duration-200"
+            style="-webkit-app-region: no-drag"
+            onclick={() => go("chat")}
+          >
+            <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
+          </button>
+        {:else}
+          <div
+            role="tab"
+            aria-selected={true}
+            tabindex="0"
+            class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 gap-1 text-white transition-all duration-200"
+            style="-webkit-app-region: no-drag"
+          >
             <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
             {#if tab.id === "timeline"}
-              <div class="flex items-center h-7 rounded-full bg-[#252525] p-1 gap-1 transition-all duration-200 ease-out">
+              <div class="flex items-center h-7 rounded-full p-1 gap-1 transition-all duration-200">
                 {#each timelineSubTabs as st (st.id)}
                   <button
                     type="button"
                     role="tab"
                     aria-selected={app.timelineView === st.id}
-                    class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 ease-out {app.timelineView === st.id ? 'bg-white text-black' : 'bg-[#333] text-white hover:bg-[#3d3d3d]'}"
+                    class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.timelineView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
                     style="-webkit-app-region: no-drag"
                     onclick={() => setTimelineView(st.id)}
                   >
@@ -114,13 +141,13 @@
                 {/each}
               </div>
             {:else if tab.id === "workspace"}
-              <div class="flex items-center h-7 rounded-full bg-[#252525] p-1 gap-1 transition-all duration-200 ease-out">
+              <div class="flex items-center h-7 rounded-full p-1 gap-1 transition-all duration-200">
                 {#each workspaceSubTabs as st (st.id)}
                   <button
                     type="button"
                     role="tab"
                     aria-selected={app.workspaceView === st.id}
-                    class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 ease-out {app.workspaceView === st.id ? 'bg-white text-black' : 'bg-[#333] text-white hover:bg-[#3d3d3d]'}"
+                    class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.workspaceView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
                     style="-webkit-app-region: no-drag"
                     onclick={() => setWorkspaceView(st.id)}
                   >
@@ -130,26 +157,37 @@
               </div>
             {/if}
           </div>
-        {:else}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={false}
-            class="h-9 px-3 rounded-full text-[13px] font-medium text-text-muted hover:text-text hover:bg-bg-element transition-all duration-200 ease-out"
-            style="-webkit-app-region: no-drag"
-            onclick={() => go(tab.id)}
-          >
-            {tab.label}
-          </button>
         {/if}
-      {/each}
-    </div>
-  </div>
+      {:else}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={false}
+          class="h-9 px-3 rounded-full text-[13px] font-medium text-text-muted hover:text-text hover:bg-bg-element transition-all duration-200"
+          style="-webkit-app-region: no-drag"
+          onclick={() => go(tab.id)}
+        >
+          {tab.label}
+        </button>
+      {/if}
+    {/each}
 
-  <div class="flex items-center h-10 p-1 rounded-[20px] bg-[#191919] gap-1 transition-all duration-200 ease-out" style="-webkit-app-region: no-drag">
+    {#if app.screen === "chat"}
+      <button
+        type="button"
+        class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text flex items-center justify-center"
+        style="-webkit-app-region: no-drag"
+        title="New chat"
+        aria-label="New chat"
+        onclick={() => resetChat()}
+      >
+        <MaterialIcon name="add" size={18} />
+      </button>
+    {/if}
+
     <button
       type="button"
-      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 ease-out hover:bg-bg-element hover:text-text flex items-center justify-center"
+      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.settings.notchMode}
       class:text-text={app.settings.notchMode}
       style="-webkit-app-region: no-drag"
@@ -161,7 +199,7 @@
     </button>
     <button
       type="button"
-      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 ease-out hover:bg-bg-element hover:text-text flex items-center justify-center"
+      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.settingsSection === "devices"}
       class:text-text={app.settingsSection === "devices"}
       style="-webkit-app-region: no-drag"
@@ -173,7 +211,7 @@
     </button>
     <button
       type="button"
-      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 ease-out hover:bg-bg-element hover:text-text flex items-center justify-center"
+      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.screen === "settings" && app.settingsSection !== "devices"}
       class:text-text={app.screen === "settings" && app.settingsSection !== "devices"}
       style="-webkit-app-region: no-drag"

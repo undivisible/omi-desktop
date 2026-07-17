@@ -45,6 +45,7 @@
   import RewindFilmstrip from "$lib/components/RewindFilmstrip.svelte";
   import RewindLightbox from "$lib/components/RewindLightbox.svelte";
   import { Select } from "kumo-svelte";
+  import { scale } from "svelte/transition";
 
   let sessions = $state<RewindSession[]>([]);
   let loading = $state(true);
@@ -240,6 +241,12 @@
     }
   });
 
+  $effect(() => {
+    if (!meetingActive) {
+      meetingTitle = app.globalSearchQuery;
+    }
+  });
+
   async function advanceGoal(goal: GoalRecord) {
     if (goal.id == null) return;
     const current = Math.min(goal.current + 1, goal.target ?? goal.current + 1);
@@ -351,7 +358,7 @@
 <div class="rewind">
   <div class="rewind-header">
     <div><strong>Rewind</strong><span>Capture and revisit local context.</span></div>
-    <button type="button" class="ghost sm" onclick={startRecording} disabled={recordingNew}>
+    <button type="button" class="ghost sm transition-all duration-200" onclick={startRecording} disabled={recordingNew}>
       <MaterialIcon name="fiber_manual_record" size={14} />
       {recordingNew ? "Capturing…" : "Capture frame"}
     </button>
@@ -402,7 +409,7 @@
                 {#each brief.research as item (item)}
                   {@const parts = item.split(": ")}
                   {@const href = parts.slice(1).join(": ")}
-                  <button type="button" class="link" onclick={() => { if (href) window.open(href, "_blank", "noopener,noreferrer"); }}>{parts[0]}</button>
+                  <button type="button" class="link transition-all duration-200" onclick={() => { if (href) window.open(href, "_blank", "noopener,noreferrer"); }}>{parts[0]}</button>
                 {/each}
               </div>
             {/if}
@@ -436,26 +443,18 @@
         else void refreshBrief();
       }}
     >
-      <div class="meeting-input">
-        <input
-          bind:value={meetingTitle}
-          placeholder="Person or meeting to research…"
-          disabled={meetingActive}
-          aria-label="Person or meeting to research"
-        />
-      </div>
       <div class="meeting-toolbar">
         <div class="meeting-hint">{meetingActive ? "Live meeting capture" : "Research first · then start"}</div>
         <div class="meeting-actions">
           {#if !meetingActive}
-            <button type="submit" class="text-btn" disabled={!meetingTitle.trim()}>Research</button>
+            <button type="submit" class="text-btn transition-all duration-200" disabled={!meetingTitle.trim()}>Research</button>
           {/if}
-          <button type="button" class="text-btn" class:recording={meetingActive} onclick={() => void toggleMeeting()}>
+          <button type="button" class="text-btn transition-all duration-200" class:recording={meetingActive} onclick={() => void toggleMeeting()}>
             <MaterialIcon name={meetingActive ? "stop" : "mic"} size={14} />
             {meetingActive ? "Stop" : "Start"}
           </button>
           {#if meetingActive}
-            <button type="button" class="text-btn" onclick={() => void sampleMeetingFrame()}><MaterialIcon name="photo_camera" size={14} /></button>
+            <button type="button" class="text-btn transition-all duration-200" onclick={() => void sampleMeetingFrame()}><MaterialIcon name="photo_camera" size={14} /></button>
           {/if}
         </div>
       </div>
@@ -463,29 +462,29 @@
 
     {#if meetingActive}
       <div class="meeting-capture">
-        <form class="compact-form" onsubmit={(event) => { event.preventDefault(); void addMeetingRecord("note"); }}><input bind:value={meetingNote} placeholder="Capture a note or decision…" aria-label="Meeting note" /><button type="submit" class="ghost xs">Note</button><button type="button" class="ghost xs" onclick={() => void addMeetingRecord("decision")}>Decision</button></form>
-        <form class="compact-form" onsubmit={(event) => { event.preventDefault(); void addMeetingAction(); }}><input bind:value={meetingAction} placeholder="Capture an action…" aria-label="Meeting action" /><button type="submit" class="ghost xs">Action</button></form>
+        <form class="compact-form" onsubmit={(event) => { event.preventDefault(); void addMeetingRecord("note"); }}><input bind:value={meetingNote} placeholder="Capture a note or decision…" aria-label="Meeting note" /><button type="submit" class="ghost xs transition-all duration-200">Note</button><button type="button" class="ghost xs transition-all duration-200" onclick={() => void addMeetingRecord("decision")}>Decision</button></form>
+        <form class="compact-form" onsubmit={(event) => { event.preventDefault(); void addMeetingAction(); }}><input bind:value={meetingAction} placeholder="Capture an action…" aria-label="Meeting action" /><button type="submit" class="ghost xs transition-all duration-200">Action</button></form>
       </div>
-      {#if meetingInsights.length}<div class="meeting-insights">{#each meetingInsights as insight, index (`${insight.kind}-${index}`)}<button type="button" class="ghost xs" onclick={() => insight.kind === "action" ? void addMeetingAction(insight.source_text) : void addMeetingRecord(insight.kind === "decision" ? "decision" : "note", insight.source_text)}>{insight.text}</button>{/each}</div>{/if}
+      {#if meetingInsights.length}<div class="meeting-insights">{#each meetingInsights as insight, index (`${insight.kind}-${index}`)}<button type="button" class="ghost xs transition-all duration-200" onclick={() => insight.kind === "action" ? void addMeetingAction(insight.source_text) : void addMeetingRecord(insight.kind === "decision" ? "decision" : "note", insight.source_text)}>{insight.text}</button>{/each}</div>{/if}
     {/if}
   </section>
 
   {#if loading}
-    <div class="rewind-skeleton" aria-label="Loading rewind sessions" aria-busy="true"><span></span><span></span><span></span></div>
+    <div class="rewind-skeleton" aria-label="Loading rewind sessions" aria-busy="true" in:scale={{ duration: 200, start: 0.96, opacity: 0 }}><span></span><span></span><span></span></div>
   {:else if sessions.length === 0 && timeline.length === 0}
-    <div class="empty">
+    <div class="empty" in:scale={{ duration: 200, start: 0.96, opacity: 0 }}>
       <MaterialIcon name="history" size={48} />
       <p>No rewind sessions yet.</p>
       <p class="sub">Screen recordings appear here as they're captured.</p>
     </div>
   {:else}
     {#if stats}
-      <div class="stats"><span>{stats.total_observations} observations</span><span>{stats.metadata_indexed_observations} screen metadata</span><span>{stats.ocr_indexed_observations} OCR</span><span>{stats.total_action_items} actions</span><span>{stats.total_goals} goals</span></div>
+      <div class="stats" in:scale={{ duration: 200, start: 0.96, opacity: 0 }}><span>{stats.total_observations} observations</span><span>{stats.metadata_indexed_observations} screen metadata</span><span>{stats.ocr_indexed_observations} OCR</span><span>{stats.total_action_items} actions</span><span>{stats.total_goals} goals</span></div>
     {/if}
-    <div class="rewind-panel"><RewindFilmstrip frames={frameTimeline} activeFrameId={lightboxFrameId} onSelectFrame={(index) => openLightbox(index)} /></div>
-    <div class="session-list">
+    <div class="rewind-panel" in:scale={{ duration: 200, start: 0.96, opacity: 0 }}><RewindFilmstrip frames={frameTimeline} activeFrameId={lightboxFrameId} onSelectFrame={(index) => openLightbox(index)} /></div>
+    <div class="session-list" in:scale={{ duration: 200, start: 0.96, opacity: 0 }}>
       {#each sessions as s (s.id)}
-        <div class="session-card">
+        <div class="session-card transition-all duration-200">
           <div class="session-main">
             <MaterialIcon name="videocam" size={20} />
             <div class="session-info">
@@ -500,11 +499,11 @@
       {/each}
     </div>
     <div class="rewind-grid">
-      <section class="rewind-panel">
-        <div class="timeline-heading"><h3>Timeline</h3><button type="button" class="ghost xs" onclick={() => void openPlayback()} disabled={!frameTimeline.length}><MaterialIcon name="play_arrow" size={14} />Playback</button></div>
+      <section class="rewind-panel" in:scale={{ duration: 200, start: 0.96, opacity: 0 }}>
+        <div class="timeline-heading"><h3>Timeline</h3><button type="button" class="ghost xs transition-all duration-200" onclick={() => void openPlayback()} disabled={!frameTimeline.length}><MaterialIcon name="play_arrow" size={14} />Playback</button></div>
 
         {#each timeline as item (item.id)}
-          <button type="button" class="compact-row action" onclick={() => void selectTimelineItem(item)}>
+          <button type="button" class="compact-row action transition-all duration-200" onclick={() => void selectTimelineItem(item)}>
             <span class="timeline-time">{formatTime(item.start_timestamp)}</span>
             <span>{item.app_name || item.segment_type}</span>
             <span class="timeline-preview">{item.preview_text || "Captured context"}</span>
@@ -528,18 +527,18 @@
           {/if}
         {:else}<p class="sub">No captured context yet.</p>{/each}
       </section>
-      <section class="rewind-panel">
+      <section class="rewind-panel" in:scale={{ duration: 200, start: 0.96, opacity: 0 }}>
         <h3>Action items</h3>
-        <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void addAction(); }}><input bind:value={actionDraft} placeholder="Add action…" /><button type="submit" class="ghost xs">Add</button></form>
+        <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void addAction(); }}><input bind:value={actionDraft} placeholder="Add action…" /><button type="submit" class="ghost xs transition-all duration-200">Add</button></form>
         {#each actions as item (item.id)}
-          <button type="button" class="compact-row action" onclick={() => item.id && toggleActionItem(item.id).then(load)}>{item.text}</button>
+          <button type="button" class="compact-row action transition-all duration-200" onclick={() => item.id && toggleActionItem(item.id).then(load)}>{item.text}</button>
         {:else}<p class="sub">No open actions.</p>{/each}
       </section>
-      <section class="rewind-panel">
+      <section class="rewind-panel" in:scale={{ duration: 200, start: 0.96, opacity: 0 }}>
         <h3>Goals</h3>
-        <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void addGoal(); }}><input bind:value={goalDraft} placeholder="Add goal…" /><button type="submit" class="ghost xs">Add</button></form>
+        <form class="compact-form" onsubmit={(e) => { e.preventDefault(); void addGoal(); }}><input bind:value={goalDraft} placeholder="Add goal…" /><button type="submit" class="ghost xs transition-all duration-200">Add</button></form>
         {#each goals as goal (goal.id)}
-          <button type="button" class="compact-row action" onclick={() => void advanceGoal(goal)}><span>{goal.name}</span><span>{goal.current}/{goal.target ?? 1}</span></button>
+          <button type="button" class="compact-row action transition-all duration-200" onclick={() => void advanceGoal(goal)}><span>{goal.name}</span><span>{goal.current}/{goal.target ?? 1}</span></button>
         {:else}<p class="sub">No goals yet.</p>{/each}
       </section>
     </div>
@@ -548,15 +547,15 @@
 
 {#if playbackOpen}
   <div class="playback-backdrop">
-    <div class="playback" role="dialog" aria-modal="true" aria-label="Rewind frame playback" tabindex="-1">
-      <div class="playback-header"><span>{playbackIndex + 1} / {frameTimeline.length}</span><button type="button" class="ghost xs" onclick={closePlayback} aria-label="Close playback"><MaterialIcon name="close" size={14} /></button></div>
+    <div class="playback" role="dialog" aria-modal="true" aria-label="Rewind frame playback" tabindex="-1" in:scale={{ duration: 200, start: 0.96, opacity: 0 }}>
+      <div class="playback-header"><span>{playbackIndex + 1} / {frameTimeline.length}</span><button type="button" class="ghost xs transition-all duration-200" onclick={closePlayback} aria-label="Close playback"><MaterialIcon name="close" size={14} /></button></div>
       <div class="playback-frame">
         {#if playbackLoading}<MaterialIcon name="progress_activity" size={32} />
         {:else if playbackFrame}<img src={playbackFrame} alt="Rewind frame at {formatDate(frameTimeline[playbackIndex]?.start_timestamp || '')}" />
         {:else}<span>Frame is no longer available.</span>{/if}
       </div>
       <input class="playback-slider" type="range" min="0" max={Math.max(0, frameTimeline.length - 1)} step="1" value={playbackIndex} oninput={(event) => void showPlaybackFrame(Number((event.currentTarget as HTMLInputElement).value))} aria-label="Rewind timeline" />
-      <div class="playback-controls"><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(0)} disabled={playbackIndex === 0}><MaterialIcon name="first_page" size={16} /></button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(playbackIndex - 1)} disabled={playbackIndex === 0}><MaterialIcon name="skip_previous" size={16} /></button><button type="button" class="ghost sm" onclick={togglePlayback}><MaterialIcon name={playbackRunning ? 'pause' : 'play_arrow'} size={16} />{playbackRunning ? 'Pause' : 'Play'}</button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(playbackIndex + 1)} disabled={playbackIndex >= frameTimeline.length - 1}><MaterialIcon name="skip_next" size={16} /></button><button type="button" class="ghost xs" onclick={() => void showPlaybackFrame(frameTimeline.length - 1)} disabled={playbackIndex >= frameTimeline.length - 1}><MaterialIcon name="last_page" size={16} /></button><Select size="sm" value={playbackSpeed} options={[0.5, 1, 2, 4].map((value) => ({ value, label: `${value}×` }))} onValueChange={(speed) => { playbackSpeed = Number(speed); if (playbackRunning) { stopPlayback(); togglePlayback(); } }} aria-label="Playback speed" /></div>
+      <div class="playback-controls"><button type="button" class="ghost xs transition-all duration-200" onclick={() => void showPlaybackFrame(0)} disabled={playbackIndex === 0}><MaterialIcon name="first_page" size={16} /></button><button type="button" class="ghost xs transition-all duration-200" onclick={() => void showPlaybackFrame(playbackIndex - 1)} disabled={playbackIndex === 0}><MaterialIcon name="skip_previous" size={16} /></button><button type="button" class="ghost sm transition-all duration-200" onclick={togglePlayback}><MaterialIcon name={playbackRunning ? 'pause' : 'play_arrow'} size={16} />{playbackRunning ? 'Pause' : 'Play'}</button><button type="button" class="ghost xs transition-all duration-200" onclick={() => void showPlaybackFrame(playbackIndex + 1)} disabled={playbackIndex >= frameTimeline.length - 1}><MaterialIcon name="skip_next" size={16} /></button><button type="button" class="ghost xs transition-all duration-200" onclick={() => void showPlaybackFrame(frameTimeline.length - 1)} disabled={playbackIndex >= frameTimeline.length - 1}><MaterialIcon name="last_page" size={16} /></button><Select size="sm" value={playbackSpeed} options={[0.5, 1, 2, 4].map((value) => ({ value, label: `${value}×` }))} onValueChange={(speed) => { playbackSpeed = Number(speed); if (playbackRunning) { stopPlayback(); togglePlayback(); } }} aria-label="Playback speed" /></div>
       {#if frameTimeline[playbackIndex]}<p class="playback-info">{frameTimeline[playbackIndex].app_name || 'Screen'} · {formatDate(frameTimeline[playbackIndex].start_timestamp)}</p>{/if}
     </div>
   </div>
@@ -572,7 +571,7 @@
     flex-direction: column;
     height: 100%;
     gap: 16px;
-    padding: 0;
+    padding: 0 clamp(20px, 5vw, 80px);
   }
   .rewind-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
   .rewind-header div { display:grid; gap:3px; font-size:13px; color:var(--text); }
@@ -602,9 +601,6 @@
   .link { border:0; background:transparent; color:#b7dbff; font:inherit; font-size:11px; text-decoration:none; cursor:pointer; padding:0; }
   .link:hover { text-decoration:underline; }
   .meeting-composer { overflow:hidden; border-radius:14px; background:#3b2a32; padding:8px; }
-  .meeting-input { border-radius:12px; background:#2a1f24; padding:12px 14px; }
-  .meeting-input input { width:100%; border:0; background:transparent; color:var(--text); font:inherit; font-size:15px; line-height:1.4; outline:none; }
-  .meeting-input input::placeholder { color:var(--text-muted); }
   .meeting-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:32px; padding:4px 4px 0; }
   .meeting-hint { color:#efb7c8; font-size:11px; }
   .meeting-actions { display:flex; align-items:center; gap:10px; }

@@ -1,7 +1,26 @@
 <script lang="ts">
   import { app, setThreadMessages, showToast, type OmnibarAttachment } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { chatCompletion, createChatThread, deleteChatDraft, getAudioLevel, getMemoryGraph, langgraphChat, linkProjectChat, loadChatDraft, saveChatDraft, saveSettings, startCapture, stopCapture, sttStart, sttStop } from "$lib/tauri";
+  import {
+    chatCompletion,
+    createChatThread,
+    createProject,
+    deleteChatDraft,
+    deleteChatThread,
+    getAudioLevel,
+    getMemoryGraph,
+    langgraphChat,
+    linkProjectChat,
+    loadChatDraft,
+    renameChatThread,
+    saveChatDraft,
+    saveSettings,
+    setChatThreadPinned,
+    startCapture,
+    stopCapture,
+    sttStart,
+    sttStop,
+  } from "$lib/tauri";
   import { connectedProviders } from "$lib/provider-models";
   import { chatProviderConfig, selectedChatModel } from "$lib/chat-provider";
   import { chatCommandHelp, parseChatCommand, resolveModelSelection } from "$lib/chat-commands";
@@ -10,6 +29,7 @@
   import { refreshProviderModels } from "$lib/provider-model-refresh";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, type Snippet } from "svelte";
+  import { slide } from "svelte/transition";
 
   let { children }: { children?: Snippet } = $props();
 
@@ -29,6 +49,12 @@
   let companionFormOpen = $state(false);
   let newCompanionName = $state("");
   let newCompanionPersonality = $state("");
+  let projectFormOpen = $state(false);
+  let newProjectName = $state("");
+  let contextMenu = $state<{ x: number; y: number; type: "thread" | "project" | "companion"; target: string } | null>(null);
+  let predictTimer: ReturnType<typeof setTimeout> | undefined;
+  let railHover = $state(false);
+  let railTimer: ReturnType<typeof setTimeout> | undefined;
   const streamingThreads = new Set<string>();
 
   onMount(() => {
@@ -85,19 +111,32 @@
   const streamingText = $derived(app.busy && app.chat.at(-1)?.sender === "assistant" ? app.chat.at(-1)?.text || "" : "");
   const streamingLine = $derived(streamingText.trim().split(/\n+/).filter(Boolean).at(-1) || "Thinking through your context…");
 
-  const normalThreads = $derived(
+  const railThreads = $derived(
     [...app.threads]
-      .filter((thread) => !thread.isCompanion && thread.id !== app.companionThreadId && !app.companionThreads.some((c) => c.id === thread.id))
-      .sort((a, b) => b.updatedAt - a.updatedAt),
+      .filter((thread) => {
+        if (app.chatMode === "chat") return !thread.isCompanion && !thread.projectId;
+        if (app.chatMode === "project") {
+          if (app.activeProjectId) return thread.projectId === app.activeProjectId;
+          return !!thread.projectId;
+        }
+        if (app.chatMode === "companion") return thread.isCompanion || app.companionThreads.some((c) => c.id === thread.id);
+        return true;
+      })
+      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt),
   );
 
   const currents = $derived(
     app.homeCards.filter((card) => ["task", "appointment", "current", "memory"].includes(card.kind)),
   );
 
+  const currentsCols = $derived(
+    currents.length === 1 ? 1 : currents.length === 2 ? 2 : currents.length === 3 ? 3 : currents.length === 4 ? 2 : 3,
+  );
+
   function openThread(id: string) {
     const t = app.threads.find((x) => x.id === id);
     if (!t) return;
+    app.predictedNextQuestion = "";
     app.activeThreadId = id;
     app.chat = t.messages;
     app.activeProjectId = t.projectId || "";
@@ -202,16 +241,12 @@
       app.threads = [thread, ...app.threads];
       app.activeThreadId = id;
       app.chat = [];
+      app.predictedNextQuestion = "";
       app.chatMode = "chat";
       app.activeProjectId = "";
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not create chat");
     }
-  }
-
-  function openCreateProject() {
-    app.workspaceView = "projects";
-    app.screen = "workspace";
   }
 
   async function createCompanion() {
@@ -237,6 +272,137 @@
     newCompanionName = "";
     newCompanionPersonality = "";
     companionFormOpen = false;
+  }
+
+  async function submitNewProject() {
+    const name = newProjectName.trim();
+    if (!name) return;
+    const id = `p-${Date.now()}`;
+    try {
+      await createProject(id, name);
+      app.projects = [
+        { id, name, instructions: "", created_at: "", updated_at: "", files: [], sources: [] },
+        ...app.projects,
+      ];
+      newProjectName = "";
+      projectFormOpen = false;
+      await openProject(id);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not create project");
+    }
+  }
+
+  function handleProjectKeydown(event: KeyboardEvent) {
+    if (event.key === "Enter") void submitNewProject();
+  }
+
+  function openContextMenu(event: MouseEvent, type: "thread" | "project" | "companion", target: string) {
+    event.preventDefault();
+    contextMenu = { x: event.clientX, y: event.clientY, type, target };
+  }
+
+  function closeContextMenu() {
+    contextMenu = null;
+  }
+
+  function renameThread(id: string) {
+    const thread = app.threads.find((t) => t.id === id);
+    if (!thread) return;
+    const title = prompt("Rename thread", thread.title);
+    if (!title || title.trim() === thread.title) return;
+    const trimmed = title.trim();
+    app.threads = app.threads.map((t) => (t.id === id ? { ...t, title: trimmed } : t));
+    if (thread.isCompanion) {
+      app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, title: trimmed } : c));
+    }
+    void renameChatThread(id, trimmed).catch(() => {});
+  }
+
+  function togglePinThread(id: string) {
+    const thread = app.threads.find((t) => t.id === id);
+    if (!thread) return;
+    const pinned = !thread.pinned;
+    app.threads = app.threads.map((t) => (t.id === id ? { ...t, pinned } : t));
+    void setChatThreadPinned(id, pinned).catch(() => {});
+  }
+
+  async function deleteThread(id: string) {
+    const wasActive = app.activeThreadId === id;
+    app.threads = app.threads.filter((t) => t.id !== id);
+    app.companionThreads = app.companionThreads.filter((c) => c.id !== id);
+    if (wasActive) {
+      app.activeThreadId = "";
+      app.chat = [];
+      app.predictedNextQuestion = "";
+    }
+    try {
+      await deleteChatThread(id);
+    } catch {}
+  }
+
+  function renameProject(projectId: string) {
+    const project = app.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    const name = prompt("Rename project", project.name);
+    if (!name || name.trim() === project.name) return;
+    const trimmed = name.trim();
+    app.projects = app.projects.map((p) => (p.id === projectId ? { ...p, name: trimmed } : p));
+    app.threads = app.threads.map((t) =>
+      t.projectId === projectId && t.title === project.name ? { ...t, title: trimmed } : t,
+    );
+  }
+
+  async function deleteProject(projectId: string) {
+    const associated = app.threads.filter((t) => t.projectId === projectId);
+    app.projects = app.projects.filter((p) => p.id !== projectId);
+    app.threads = app.threads.filter((t) => t.projectId !== projectId);
+    if (app.activeProjectId === projectId) app.activeProjectId = "";
+    if (associated.some((t) => t.id === app.activeThreadId)) {
+      app.activeThreadId = "";
+      app.chat = [];
+    }
+    for (const t of associated) {
+      try {
+        await deleteChatThread(t.id);
+      } catch {}
+    }
+  }
+
+  function renameCompanion(id: string) {
+    const companion = app.companionThreads.find((c) => c.id === id);
+    const thread = app.threads.find((t) => t.id === id);
+    const title = prompt("Rename companion", companion?.title || thread?.title || "");
+    if (!title || title.trim() === (companion?.title || thread?.title || "")) return;
+    const trimmed = title.trim();
+    app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, title: trimmed } : c));
+    if (thread) {
+      app.threads = app.threads.map((t) => (t.id === id ? { ...t, title: trimmed } : t));
+    }
+  }
+
+  function editCompanionPersonality(id: string) {
+    const companion = app.companionThreads.find((c) => c.id === id);
+    const thread = app.threads.find((t) => t.id === id);
+    const personality = prompt("Edit personality", companion?.personality || thread?.personality || "");
+    if (personality === null) return;
+    const trimmed = personality.trim();
+    app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, personality: trimmed } : c));
+    if (thread) {
+      app.threads = app.threads.map((t) => (t.id === id ? { ...t, personality: trimmed } : t));
+    }
+  }
+
+  async function deleteCompanion(id: string) {
+    const wasActive = app.activeThreadId === id;
+    app.companionThreads = app.companionThreads.filter((c) => c.id !== id);
+    app.threads = app.threads.filter((t) => t.id !== id);
+    if (wasActive) {
+      app.activeThreadId = "";
+      app.chat = [];
+    }
+    try {
+      await deleteChatThread(id);
+    } catch {}
   }
 
   function buildAttachmentPrompt(content: string, files: OmnibarAttachment[]) {
@@ -275,6 +441,57 @@
     return true;
   }
 
+  function showRails() {
+    if (railTimer) {
+      clearTimeout(railTimer);
+      railTimer = undefined;
+    }
+    railHover = true;
+  }
+
+  function hideRails() {
+    if (railTimer) clearTimeout(railTimer);
+    railTimer = window.setTimeout(() => {
+      railHover = false;
+      railTimer = undefined;
+    }, 250);
+  }
+
+  async function predictNextQuestion() {
+    const provider = activeProvider;
+    const model = activeModel;
+    if (!provider || !model || !chatProviders.includes(provider)) {
+      app.predictedNextQuestion = "";
+      return;
+    }
+    const { key, endpoint } = getProviderConfig();
+    if (!key && provider !== "grok") {
+      app.predictedNextQuestion = "";
+      return;
+    }
+    const recent = app.chat.slice(-6);
+    const systemContent = "Predict the single most likely follow-up question the user will ask next. Return only the question.";
+    try {
+      const result = await chatCompletion({
+        threadId: "prediction",
+        messages: [
+          { role: "system", content: systemContent },
+          ...recent.map((m) => ({ role: m.sender === "user" ? "user" : "assistant", content: m.text })),
+        ],
+        model,
+        apiKey: key,
+        endpoint,
+        stream: false,
+        engine: app.settings.engine ?? "direct",
+        systemPrompt: systemContent,
+      });
+      const text = result.content.trim();
+      app.predictedNextQuestion = text.length > 80 ? text.slice(0, 80) : text;
+    } catch {
+      app.predictedNextQuestion = "";
+    }
+  }
+
   async function send() {
     if (app.omnibarModelPickerOpen) return;
     const content = app.omnibarDraft.trim();
@@ -282,6 +499,7 @@
     if ((!content && !pendingAttachments.length) || app.busy) return;
     if (content && handleSlashCommand(content)) return;
     const threadId = app.activeThreadId || `t-${Date.now()}`;
+    app.predictedNextQuestion = "";
     app.busy = true;
     app.omnibarDraft = "";
     app.omnibarAttachments = [];
@@ -485,29 +703,58 @@
   $effect(() => {
     localStorage.setItem("omi_companions", JSON.stringify(app.companionThreads));
   });
+
+  $effect(() => {
+    const chat = app.chat;
+    const last = chat.at(-1);
+    const busy = app.busy;
+    void last?.text;
+    if (predictTimer) {
+      clearTimeout(predictTimer);
+      predictTimer = undefined;
+    }
+    if (chat.length > 1 && last?.sender === "assistant" && !busy && !app.predictedNextQuestion) {
+      predictTimer = window.setTimeout(() => {
+        predictTimer = undefined;
+        void predictNextQuestion();
+      }, 400);
+    }
+    return () => {
+      if (predictTimer) {
+        clearTimeout(predictTimer);
+        predictTimer = undefined;
+      }
+    };
+  });
 </script>
 
-<div class="chat-layout" class:mobile={app.mobile}>
-  <aside class="thread-rail">
-    <button
-      type="button"
-      class="rail-btn companion"
-      class:active={app.chatMode === "companion"}
-      title="Companion"
-      aria-label="Open companion"
-      onclick={() => void openCompanion()}
-    >
-      <span class="truncate">companion</span>
-    </button>
+<div class="chat-layout" class:mobile={app.mobile} class:in-chat={app.chat.length > 0} class:rail-visible={railHover}>
+  {#if app.chat.length > 0}
+    <div class="rail-trigger" role="button" tabindex="-1" aria-label="Show rails" onmouseenter={showRails} onmouseleave={hideRails}></div>
+  {/if}
+  <aside class="thread-rail" onmouseenter={showRails} onmouseleave={hideRails}>
+    {#if app.chatMode !== "project"}
+      <button
+        type="button"
+        class="rail-btn companion"
+        class:active={app.chatMode === "companion"}
+        title="Companion"
+        aria-label="Open companion"
+        onclick={() => void openCompanion()}
+      >
+        <span class="truncate">companion</span>
+      </button>
+    {/if}
 
     <div class="rail-list">
-      {#each normalThreads as thread (thread.id)}
+      {#each railThreads as thread (thread.id)}
         <button
           type="button"
           class="rail-btn thread"
           class:active={app.activeThreadId === thread.id}
           title={thread.title}
           onclick={() => openThread(thread.id)}
+          oncontextmenu={(event) => openContextMenu(event, "thread", thread.id)}
         >
           <span class="truncate">{thread.title}</span>
         </button>
@@ -515,7 +762,7 @@
     </div>
   </aside>
 
-  <aside class="mode-rail">
+  <aside class="mode-rail" onmouseenter={showRails} onmouseleave={hideRails}>
     <div class="mode-tabs">
       <button
         type="button"
@@ -538,7 +785,7 @@
     </div>
 
     {#if app.chatMode === "project"}
-      <div class="rail-section">
+      <div class="rail-section" transition:slide={{ duration: 200 }}>
         <div class="rail-scroll">
           {#each app.projects as project (project.id)}
             <button
@@ -546,15 +793,26 @@
               class="rail-btn"
               class:active={app.activeProjectId === project.id}
               onclick={() => void openProject(project.id)}
+              oncontextmenu={(event) => openContextMenu(event, "project", project.id)}
             >
               <span class="truncate">{project.name}</span>
             </button>
           {/each}
         </div>
-        <button type="button" class="rail-btn action" onclick={openCreateProject}>Create project</button>
+        {#if projectFormOpen}
+          <input
+            type="text"
+            class="rail-input"
+            placeholder="Project name…"
+            bind:value={newProjectName}
+            onkeydown={handleProjectKeydown}
+          />
+        {:else}
+          <button type="button" class="rail-btn action" onclick={() => (projectFormOpen = true)}>Create project</button>
+        {/if}
       </div>
     {:else if app.chatMode === "companion"}
-      <div class="rail-section">
+      <div class="rail-section" transition:slide={{ duration: 200 }}>
         <div class="rail-scroll">
           {#each app.companionThreads as companion (companion.id)}
             <button
@@ -562,13 +820,14 @@
               class="rail-btn"
               class:active={app.activeThreadId === companion.id}
               onclick={() => void openCompanion(companion.id)}
+              oncontextmenu={(event) => openContextMenu(event, "companion", companion.id)}
             >
               <span class="truncate">{companion.title}</span>
             </button>
           {/each}
         </div>
         {#if companionFormOpen}
-          <div class="companion-form">
+          <div class="companion-form" transition:slide={{ duration: 200 }}>
             <input type="text" placeholder="Name" bind:value={newCompanionName} />
             <textarea placeholder="Personality" bind:value={newCompanionPersonality}></textarea>
             <div class="form-actions">
@@ -589,7 +848,7 @@
         <div class="empty-chat">
           {#if currents.length > 0}
             <div class="currents-shell">
-              <div class="currents-grid">
+              <div class="currents-grid" style="--cols: {currentsCols}">
                 {#each currents.slice(0, 6) as card (card.id)}
                   <button type="button" class="current-card" onclick={() => { if (card.target === "workspace") { app.screen = "workspace"; if (card.kind === "task") app.workspaceView = "tasks"; } else if (card.target === "timeline") { app.screen = "timeline"; app.timelineView = "memories"; } else { app.screen = "chat"; } }}>
                     <div class="current-icon">
@@ -648,6 +907,35 @@
   </div>
 </div>
 
+{#if contextMenu}
+  <button
+    type="button"
+    class="context-backdrop"
+    aria-label="Close menu"
+    onclick={closeContextMenu}
+  ></button>
+  <div
+    class="context-menu"
+    style="left: {contextMenu.x}px; top: {contextMenu.y}px;"
+    role="menu"
+  >
+    {#if contextMenu.type === "thread"}
+      {@const thread = app.threads.find((t) => t.id === contextMenu!.target)}
+      <button type="button" class="context-item" role="menuitem" onclick={() => { renameThread(contextMenu!.target); closeContextMenu(); }}>Rename</button>
+      <button type="button" class="context-item" role="menuitem" onclick={() => { togglePinThread(contextMenu!.target); closeContextMenu(); }}>{thread?.pinned ? "Unpin" : "Pin"}</button>
+      <button type="button" class="context-item danger" role="menuitem" onclick={() => { deleteThread(contextMenu!.target); closeContextMenu(); }}>Delete</button>
+    {:else if contextMenu.type === "project"}
+      <button type="button" class="context-item" role="menuitem" onclick={() => { renameProject(contextMenu!.target); closeContextMenu(); }}>Rename</button>
+      <button type="button" class="context-item" role="menuitem" onclick={() => { void openProject(contextMenu!.target); closeContextMenu(); }}>Create chat</button>
+      <button type="button" class="context-item danger" role="menuitem" onclick={() => { void deleteProject(contextMenu!.target); closeContextMenu(); }}>Delete</button>
+    {:else if contextMenu.type === "companion"}
+      <button type="button" class="context-item" role="menuitem" onclick={() => { renameCompanion(contextMenu!.target); closeContextMenu(); }}>Rename</button>
+      <button type="button" class="context-item" role="menuitem" onclick={() => { editCompanionPersonality(contextMenu!.target); closeContextMenu(); }}>Edit personality</button>
+      <button type="button" class="context-item danger" role="menuitem" onclick={() => { void deleteCompanion(contextMenu!.target); closeContextMenu(); }}>Delete</button>
+    {/if}
+  </div>
+{/if}
+
 <style>
   .chat-layout {
     position: relative;
@@ -658,19 +946,23 @@
   .thread-rail {
     position: absolute;
     left: 12px;
-    top: 72px;
+    top: 50%;
+    transform: translateY(-50%);
     z-index: 20;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 8px;
-    background: #191919;
-    border: 1px solid #252525;
-    border-radius: 16px;
-    box-shadow: 2px 4px 12px rgba(0, 0, 0, 0.35);
+    padding: 8px 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
     width: 150px;
-    max-height: 260px;
+    max-height: min(70vh, 420px);
     overflow-y: auto;
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity 200ms ease;
   }
   .rail-list {
     display: flex;
@@ -688,25 +980,22 @@
     min-height: 32px;
     padding: 6px 8px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 0;
     background: transparent;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-muted);
     font-size: 12px;
     text-align: left;
     cursor: pointer;
-    transition: background 120ms ease, color 120ms ease;
+    transition: color 120ms ease, opacity 120ms ease, transform 120ms ease;
   }
   .rail-btn:hover {
-    background: #252525;
-    color: #ffffff;
+    color: var(--text);
   }
   .rail-btn.active {
-    background: #333333;
-    color: #ffffff;
+    color: var(--text);
   }
   .rail-btn.companion.active {
-    color: #f43f5e;
-    background: rgba(244, 63, 94, 0.12);
+    color: var(--danger);
   }
   .rail-btn span {
     display: block;
@@ -715,20 +1004,109 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .mode-rail .rail-btn {
+    justify-content: flex-end;
+    text-align: right;
+  }
   .mode-rail {
     position: absolute;
     right: 12px;
-    top: 72px;
+    top: 50%;
+    transform: translateY(-50%);
     z-index: 20;
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 8px;
-    background: #191919;
-    border: 1px solid #252525;
-    border-radius: 16px;
-    box-shadow: -2px 4px 12px rgba(0, 0, 0, 0.35);
+    padding: 8px 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
     width: 150px;
+    max-height: min(70vh, 420px);
+    overflow-y: auto;
+    text-align: right;
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity 200ms ease;
+  }
+  .chat-layout.in-chat .thread-rail,
+  .chat-layout.in-chat .mode-rail {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .chat-layout.rail-visible .thread-rail,
+  .chat-layout.rail-visible .mode-rail {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .chat-layout.rail-visible .thread-rail {
+    z-index: 30;
+  }
+  .rail-trigger {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 24px;
+    height: 100%;
+    z-index: 25;
+    pointer-events: auto;
+  }
+  .rail-input {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    background: var(--bg-elevated);
+    color: var(--text);
+    font-size: 12px;
+    outline: none;
+  }
+  .rail-input::placeholder {
+    color: var(--text-muted);
+  }
+  .context-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    cursor: default;
+  }
+  .context-menu {
+    position: fixed;
+    z-index: 100;
+    min-width: 120px;
+    padding: 4px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .context-item {
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .context-item:hover {
+    background: var(--bg-element);
+  }
+  .context-item.danger {
+    color: var(--danger);
+  }
+  .context-item.danger:hover {
+    background: rgba(239, 68, 68, 0.12);
   }
   .mode-tabs {
     display: flex;
@@ -752,11 +1130,10 @@
     overflow-y: auto;
   }
   .rail-btn.action {
-    background: #252525;
-    color: #ffffff;
+    color: var(--text-muted);
   }
   .rail-btn.action:hover {
-    background: #333333;
+    color: var(--text);
   }
   .companion-form {
     display: flex;
@@ -813,6 +1190,7 @@
     align-items: center;
     justify-content: center;
     padding: 24px 0;
+    animation: fade-scale-in 260ms ease-out both;
   }
   .currents-shell {
     width: min(520px, 92%);
@@ -826,6 +1204,7 @@
     display: grid;
     width: 100%;
     gap: 8px;
+    grid-template-columns: repeat(var(--cols), 1fr);
   }
   .current-card {
     display: flex;
@@ -838,11 +1217,14 @@
     background: var(--bg-element);
     color: var(--text);
     cursor: pointer;
-    transition: border-color 120ms ease, transform 120ms ease;
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+    animation: card-in 220ms ease-out forwards;
+    transition: border-color 120ms ease, opacity 200ms ease, transform 200ms ease;
   }
   .current-card:hover {
     border-color: var(--border-focus);
-    transform: translateY(-1px);
+    transform: translateY(-1px) scale(1.01);
   }
   .current-icon {
     width: 28px;
@@ -1024,7 +1406,17 @@
   @keyframes shimmer-text { to { background-position: -220% 0; } }
   @keyframes stream-marquee { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(-100%); } }
   @keyframes skeleton-shimmer { to { background-position: -200% 0; } }
+  @keyframes fade-scale-in {
+    from { opacity: 0; transform: scale(0.98); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes card-in {
+    from { opacity: 0; transform: translateY(4px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .stream-marquee span, .streaming .text, .skeleton-line { animation: none; }
+    .stream-marquee span, .streaming .text, .skeleton-line, .empty-chat, .current-card { animation: none; }
+    .thread-rail, .mode-rail, .rail-section, .rail-btn, .current-card { transition: none; }
+    .current-card { opacity: 1; transform: none; }
   }
 </style>

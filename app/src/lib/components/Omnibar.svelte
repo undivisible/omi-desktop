@@ -20,6 +20,7 @@
     createTask,
     extractKnowledge,
   } from "$lib/tauri";
+  import { fade } from "svelte/transition";
 
   type ContextKey = "chat" | "settings" | "conversations" | "rewind" | "memories" | "location" | "projects" | "notes" | "tasks" | "calendar";
 
@@ -72,7 +73,6 @@
   const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
   const chatProviders = $derived(connectedProviders(app.settings, app.providerKeys));
 
-  const staticPlaceholder = $derived(context.placeholder);
   const fallbackHint = $derived(contextKey === "chat" || contextKey === "conversations" ? "Search conversations…" : context.placeholder);
   const hints = $derived(
     contextKey === "chat" || contextKey === "conversations"
@@ -680,7 +680,7 @@
     </div>
   {/if}
 
-  <div class="flex items-center gap-1 px-2 py-2 rounded-full bg-[#191919] border border-[#252525] shadow-lg transition-colors focus-within:border-[var(--omni-accent)]" role="search">
+  <div class="flex items-center gap-1 px-2 py-2 rounded-full bg-[#191919] border border-[#252525] shadow-lg transition-all duration-200 focus-within:border-[var(--omni-accent)]" role="search">
     <button
       type="button"
       class="flex items-center justify-center w-10 h-10 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text"
@@ -698,13 +698,13 @@
       onkeydown={onKeydown}
       onfocus={onFocus}
       onblur={onBlur}
-      placeholder={staticPlaceholder}
+      placeholder={contextKey === "chat" ? app.predictedNextQuestion : ""}
       aria-label="{context.label} — type to search or chat"
       class="flex-1 min-w-0 bg-transparent border-0 text-text text-sm outline-none placeholder:text-text-muted"
     />
 
-    {#if !query && !app.omnibarFocused}
-      <div class="omnibar-hint-track pointer-events-none text-sm text-text-muted" aria-hidden="true">
+    {#if !query && !app.omnibarFocused && contextKey !== "chat"}
+      <div class="omnibar-hint-track pointer-events-none text-sm text-text-muted" aria-hidden="true" transition:fade={{ duration: 200 }}>
         <div class="omnibar-hints">
           {#each hintList as hint, index (index)}
             <span>{hint}</span>
@@ -727,7 +727,7 @@
 
     <button
       type="button"
-      class="flex items-center justify-center w-10 h-10 rounded-full border-0 cursor-pointer transition-opacity flex-shrink-0"
+      class="flex items-center justify-center w-10 h-10 rounded-full border-0 cursor-pointer transition-all duration-200 flex-shrink-0"
       class:bg-[var(--omni-accent)]={query.trim() || app.omnibarAttachments.length > 0}
       class:text-bg={query.trim() || app.omnibarAttachments.length > 0}
       class:bg-[#252525]={!query.trim() && app.omnibarAttachments.length === 0}
