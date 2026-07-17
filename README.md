@@ -32,6 +32,16 @@ cd src-tauri && cargo check && cargo test
 
 The app keeps its memory, chat history, workspace scan results, tasks, goals, insights, and Rewind data locally. Cloud providers are direct, user-configured routes; see the architecture document for the exact boundary. iOS and Android targets are generated inside `app/src-tauri/gen` and share the same Svelte and Rust application layers.
 
+## Rollback pin
+
+To return to the UI before the top-tabs / omnibar / Paper redesign, check out the pre-redesign commit:
+
+```sh
+git checkout b39c5c2f1f
+```
+
+You can also use the local `pre-redesign` tag if it exists.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
