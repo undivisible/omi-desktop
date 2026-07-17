@@ -234,6 +234,7 @@
     -webkit-app-region: no-drag;
   }
   .tool {
+    -webkit-app-region: no-drag;
     width: 30px;
     height: 30px;
     border: 0;
@@ -243,6 +244,7 @@
     display: grid;
     place-items: center;
     cursor: pointer;
+    flex-shrink: 0;
     transition:
       background 140ms ease,
       color 140ms ease;
@@ -253,8 +255,8 @@
     color: var(--text);
   }
   .tool.collapse {
-    -webkit-app-region: no-drag;
-    color: var(--text-muted);
+    color: var(--text-soft, var(--text));
+    background: var(--bg-active);
   }
   .tool.collapse:hover {
     color: var(--text);

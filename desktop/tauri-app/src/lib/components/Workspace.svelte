@@ -858,13 +858,16 @@
     flex: 1;
     min-height: 0;
   }
+  .sidebar-section:first-of-type {
+    margin-top: 4px;
+  }
   .group-label {
     display: flex;
     align-items: center;
     gap: 4px;
     width: 100%;
     padding: 6px 10px;
-    margin: 8px 8px 4px;
+    margin: 0;
     border: 0;
     background: transparent;
     color: var(--text-muted);
@@ -926,7 +929,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 4px 8px 10px;
+    padding: 0;
   }
   .nav-item {
     display: flex;
@@ -935,7 +938,7 @@
     border: 0;
     background: transparent;
     color: var(--text-soft);
-    border-radius: 4px;
+    border-radius: 0;
     padding: 10px 10px;
     font: inherit;
     font-size: 13px;
