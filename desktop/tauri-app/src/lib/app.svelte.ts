@@ -89,6 +89,7 @@ export const app = $state({
   helpUnread: 0,
   helpLatestTimestamp: 0,
   capturing: false,
+  sidebarCollapsed: false,
   /** Saved API keys map (persisted inside settings JSON under providerKeys if present) */
   providerKeys: {} as Record<string, { key: string; endpoint?: string; model?: string; embeddingModel?: string }>,
   providerModels: {} as Record<string, string[]>,
@@ -103,6 +104,19 @@ export const app = $state({
   },
 });
 
+export function toggleSidebar() {
+  app.sidebarCollapsed = !app.sidebarCollapsed;
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem("omi-sidebar-collapsed", String(app.sidebarCollapsed));
+  }
+}
+
+export function restoreSidebarCollapsed() {
+  if (typeof localStorage !== "undefined") {
+    app.sidebarCollapsed = localStorage.getItem("omi-sidebar-collapsed") === "true";
+  }
+}
+
 export function showToast(message: string, ms = 2800) {
   app.toast = message;
   if (app.toastTimer) window.clearTimeout(app.toastTimer);
@@ -113,14 +127,6 @@ export function showToast(message: string, ms = 2800) {
 
 export function activeThread(): ChatThread | undefined {
   return app.threads.find((t) => t.id === app.activeThreadId);
-}
-
-export function goHome() {
-  app.chatMode = "general";
-  const thread = app.threads.find((t) => t.id !== app.companionThreadId);
-  app.activeThreadId = thread?.id ?? "";
-  app.chat = thread?.messages ?? [];
-  app.screen = "dashboard";
 }
 
 export function setThreadMessages(threadId: string, messages: ChatMessage[]) {

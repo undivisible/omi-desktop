@@ -3,6 +3,7 @@
   import {
     app,
     filterThreads,
+    restoreSidebarCollapsed,
     seedHomeCardsFromMemory,
     showToast,
     type AppScreen,
@@ -72,12 +73,6 @@
   let projectInstructions = $state("");
   let projectSaving = $state(false);
   let draggedSidebarItem = $state<string | null>(null);
-  let sidebarCollapsed = $state(false);
-
-  function toggleSidebar() {
-    sidebarCollapsed = !sidebarCollapsed;
-    localStorage.setItem("omi-sidebar-collapsed", String(sidebarCollapsed));
-  }
 
   function markHelpRead() {
     app.helpUnread = 0;
@@ -157,7 +152,7 @@
   }
 
   onMount(() => {
-    sidebarCollapsed = localStorage.getItem("omi-sidebar-collapsed") === "true";
+    restoreSidebarCollapsed();
     void hydrateWorkspace();
     void listen("proactive-briefing", () => {
       void getProactiveBriefing().then((next) => { briefing = next; }).catch(() => {});
@@ -258,6 +253,7 @@
   const sidebarNav = $derived(visibleSidebarItems(app.settings.sidebarOrder, app.settings.hiddenSidebarItems));
   const workspaceIds = new Set(["notes", "calendar", "tasks", "focus", "projects", "research"]);
   const memoryIds = new Set(["insights", "memories", "rewind"]);
+  const homeItem = $derived(sidebarNav.find((item) => item.id === "home"));
   const workspaceItems = $derived(sidebarNav.filter((item) => workspaceIds.has(item.id)));
   const memoryItems = $derived(sidebarNav.filter((item) => memoryIds.has(item.id)));
   const activeProject = $derived(app.projects.find((project) => project.id === app.activeProjectId));
@@ -315,6 +311,13 @@
     app.screen = "dashboard";
   }
 
+  function openGeneral() {
+    app.chatMode = "general";
+    const thread = app.threads.find((item) => item.id !== app.companionThreadId);
+    if (thread) openThread(thread.id);
+    else void newChat();
+  }
+
   function openThread(id: string) {
     threadMenu = null;
     app.chatMode = id === app.companionThreadId ? "companion" : "general";
@@ -347,10 +350,12 @@
   }
 
   function sidebarActive(id: string) {
+    if (id === "home") return app.screen === "dashboard" && app.chatMode === "general";
     return app.screen === sidebarNav.find((item) => item.id === id)?.screen;
   }
 
   function openSidebarItem(id: string) {
+    if (id === "home") return openGeneral();
     if (id === "projects") {
       app.chatMode = "general";
       app.screen = "projects";
@@ -561,23 +566,25 @@
 
 <div class="workspace" class:mobile={app.mobile}>
   {#if !app.mobile}
-    <aside class="sidebar" class:collapsed={sidebarCollapsed}>
-      <div class="sidebar-header" class:collapsed={sidebarCollapsed}>
-        {#if !sidebarCollapsed}
-          <span class="sidebar-title">Omi</span>
+    <aside class="sidebar" class:collapsed={app.sidebarCollapsed}>
+      {#if !app.sidebarCollapsed}
+        {#if homeItem}
+          <button
+            type="button"
+            class="nav-item home"
+            class:on={sidebarActive(homeItem.id)}
+            draggable="true"
+            ondragstart={() => (draggedSidebarItem = homeItem.id)}
+            ondragend={() => (draggedSidebarItem = null)}
+            ondragover={(event) => event.preventDefault()}
+            ondrop={() => reorderSidebar(homeItem.id)}
+            onclick={() => openSidebarItem(homeItem.id)}
+          >
+            <MaterialIcon name={homeItem.icon} size={18} />
+            <span>{homeItem.label}</span>
+          </button>
         {/if}
-        <button
-          type="button"
-          class="collapse-btn"
-          onclick={toggleSidebar}
-          aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-        >
-          <MaterialIcon name={sidebarCollapsed ? "left_panel_open" : "left_panel_close"} size={20} />
-        </button>
-      </div>
 
-      {#if !sidebarCollapsed}
         <div class="sidebar-section">
           <div class="group-label">Workspace</div>
           <nav class="side-nav" aria-label="Workspace">
@@ -853,32 +860,6 @@
     width: 64px;
     flex: 0 0 64px;
   }
-  .sidebar-header {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    padding: 10px;
-    height: 48px;
-    border-bottom: 1px solid var(--border-subtle);
-    flex: 0 0 auto;
-  }
-  .collapse-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: background 120ms ease, color 120ms ease;
-  }
-  .collapse-btn:hover {
-    background: var(--bg-active);
-    color: var(--text);
-  }
   .sidebar-collapsed {
     display: flex;
     flex-direction: column;
@@ -920,6 +901,10 @@
   .nav-item.on {
     background: var(--bg-active);
     color: var(--text);
+  }
+  .nav-item.home {
+    border-radius: 0;
+    margin-top: 2px;
   }
   .nav-item.icon-only {
     justify-content: center;

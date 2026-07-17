@@ -8,9 +8,8 @@ test("sidebar keeps valid items in a saved order and ignores stale entries", () 
   expect(sidebarItemIds.includes("devices")).toBe(false);
   expect(sidebarItemIds.includes("companion")).toBe(false);
   expect(sidebarItemIds.includes("conversations")).toBe(false);
-  expect(sidebarItemIds.includes("home")).toBe(false);
 });
 
 test("sidebar reordering moves one item before another", () => {
-  expect(moveSidebarItem([], "projects", "notes").slice(0, 2).join(",")).toBe("projects,notes");
+  expect(moveSidebarItem([], "notes", "home").slice(0, 2).join(",")).toBe("notes,home");
 });

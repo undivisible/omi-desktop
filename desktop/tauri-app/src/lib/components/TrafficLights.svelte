@@ -1,11 +1,16 @@
 <script lang="ts">
-  import { app, goHome, showToast } from "$lib/app.svelte";
+  import { onMount } from "svelte";
+  import { app, restoreSidebarCollapsed, showToast, toggleSidebar } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import {
     disableNotchMode,
     enableNotchMode,
     saveSettings,
   } from "$lib/tauri";
+
+  onMount(() => {
+    restoreSidebarCollapsed();
+  });
 
   async function win() {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -81,13 +86,12 @@
   <div class="title" data-tauri-drag-region>Omi</div>
   <button
     type="button"
-    class="tool home"
-    class:on={app.screen === "dashboard" && app.chatMode === "general"}
-    title="Home"
-    aria-label="Home"
-    onclick={() => goHome()}
+    class="tool collapse"
+    title={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+    aria-label={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+    onclick={toggleSidebar}
   >
-    <MaterialIcon name="home" size={16} />
+    <MaterialIcon name={app.sidebarCollapsed ? "left_panel_open" : "left_panel_close"} size={18} />
   </button>
   <button type="button" class="search-trigger" onclick={() => (app.globalSearchOpen = true)} aria-label="Open global search">
     <MaterialIcon name="search" size={14} />
