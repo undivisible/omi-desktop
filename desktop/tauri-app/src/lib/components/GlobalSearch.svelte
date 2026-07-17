@@ -214,7 +214,12 @@
 
   onMount(() => {
     void load();
-    queueMicrotask(() => inputEl?.focus());
+  });
+
+  $effect(() => {
+    if (app.globalSearchOpen && inputEl) {
+      queueMicrotask(() => inputEl?.focus());
+    }
   });
 </script>
 

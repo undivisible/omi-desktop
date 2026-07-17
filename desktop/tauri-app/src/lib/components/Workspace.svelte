@@ -632,10 +632,10 @@
       <div class="sidebar-section chats-section">
         <div class="group-label">Chats</div>
         <div class="thread-block">
-          <div class="search">
+          <label class="search">
             <MaterialIcon name="search" size={15} />
             <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" />
-          </div>
+          </label>
           <div class="thread-list">
             {#each threads as t (t.id)}
               <div class="thread-row" class:menu-open={threadMenu === t.id}>
