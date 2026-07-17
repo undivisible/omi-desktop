@@ -18,15 +18,23 @@
   let editingText = $state("");
   let speakerNames = $state<Record<number, string>>({});
 
+  const meColor = "#a78bfa";
+
+  function speakerColorFor(seg: ConversationSegment): string {
+    if (seg.is_user) return meColor;
+    const colors = ["#4ade80", "#60a5fa", "#f472b6", "#fbbf24", "#fb923c", "#34d399"];
+    return colors[seg.speaker_index % colors.length];
+  }
+
+  function defaultSpeakerLabel(seg: ConversationSegment): string {
+    if (seg.is_user) return "Me";
+    return seg.speaker_label ?? `Speaker ${seg.speaker_index + 1}`;
+  }
+
   function formatTime(secs: number): string {
     const m = Math.floor(secs / 60);
     const s = Math.floor(secs % 60);
     return `${m}:${s.toString().padStart(2, "0")}`;
-  }
-
-  function speakerColor(i: number): string {
-    const colors = ["#4ade80", "#60a5fa", "#f472b6", "#fbbf24", "#fb923c", "#34d399"];
-    return colors[i % colors.length];
   }
 
   function startEditing(segment: ConversationSegment) {
@@ -69,13 +77,14 @@
   {:else}
     <div class="segments">
       {#each segments as seg (seg.id)}
-        <div class="segment">
-          <div class="speaker" style="color:{speakerColor(seg.speaker_index)}">
-            <span class="dot" style="background:{speakerColor(seg.speaker_index)}"></span>
+        <div class="segment" class:me={seg.is_user}>
+          <div class="speaker" style="color:{speakerColorFor(seg)}">
+            <span class="dot" style="background:{speakerColorFor(seg)}"></span>
+            {#if seg.is_user}<MaterialIcon name="person" size={13} />{/if}
             <input
               class="speaker-name"
               aria-label={`Name speaker ${seg.speaker_index + 1}`}
-              value={speakerNames[seg.speaker_index] ?? seg.speaker_label ?? `Speaker ${seg.speaker_index + 1}`}
+              value={speakerNames[seg.speaker_index] ?? defaultSpeakerLabel(seg)}
               oninput={(event) => { speakerNames[seg.speaker_index] = event.currentTarget.value; }}
               onchange={() => void saveSpeaker(seg).catch((error) => showToast(error instanceof Error ? error.message : "Could not rename speaker"))}
             />
@@ -125,6 +134,7 @@
   .badge.finalized { background: #1a3a2a; color: #4ade80; }
   .segments { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 8px 0; }
   .segment { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .segment.me { padding-left: 8px; border-left: 2px solid #a78bfa; }
   .speaker { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
   .speaker-name { min-width: 0; max-width: 180px; border: 0; border-bottom: 1px solid transparent; background: transparent; color: inherit; font: inherit; padding: 0; }
   .speaker-name:focus { outline: 0; border-bottom-color: currentColor; }

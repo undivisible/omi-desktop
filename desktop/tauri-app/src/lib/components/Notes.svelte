@@ -292,7 +292,9 @@
     summarizing = true;
     try {
       const summary = await summarizeNote(selected.path);
-      noteChat = [...noteChat, { role: "assistant", text: `**Summary**\n\n${summary}` }];
+      const marker = "\n\n## Summary\n\n";
+      content = content.trimEnd() + marker + summary;
+      noteChat = [...noteChat, { role: "assistant", text: "Summary inserted at the end of the note." }];
       queueMicrotask(() => chatScroller?.scrollTo({ top: chatScroller.scrollHeight, behavior: "smooth" }));
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : "Could not summarize note");
@@ -309,7 +311,10 @@
       for (const title of tasks.slice(0, 10)) {
         await createTask(title, "note");
       }
+      const list = tasks.slice(0, 10).map((title) => `- ${title}`).join("\n");
+      noteChat = [...noteChat, { role: "assistant", text: `**Extracted ${tasks.length} task${tasks.length === 1 ? "" : "s"}**\n\n${list}` }];
       showToast(`${tasks.length} task${tasks.length === 1 ? "" : "s"} extracted`);
+      queueMicrotask(() => chatScroller?.scrollTo({ top: chatScroller.scrollHeight, behavior: "smooth" }));
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : "Could not extract tasks");
     } finally {
