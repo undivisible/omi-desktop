@@ -75,7 +75,11 @@
   const chatProviders = $derived(connectedProviders(app.settings, app.providerKeys));
 
   const fallbackHint = $derived(context.placeholder);
-  const hints = $derived(context.hints || []);
+  const hints = $derived(
+    contextKey === "conversations"
+      ? (app.conversationSearchHints.length ? app.conversationSearchHints : context.hints || [])
+      : (context.hints || [])
+  );
   const hintList = $derived(
     hints.length >= 3
       ? hints.slice(0, 3)
@@ -695,7 +699,7 @@
       onkeydown={onKeydown}
       onfocus={onFocus}
       onblur={onBlur}
-      placeholder={contextKey === "chat" ? app.predictedNextQuestion : ""}
+      placeholder={contextKey === "chat" ? (app.predictedNextQuestion || context.placeholder) : ""}
       aria-label="{context.label} — type to search or chat"
       class="flex-1 min-w-0 bg-transparent border-0 text-text text-sm outline-none placeholder:text-text-muted"
     />

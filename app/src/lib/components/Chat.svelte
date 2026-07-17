@@ -138,7 +138,8 @@
   function openThread(id: string) {
     const t = app.threads.find((x) => x.id === id);
     if (!t) return;
-    app.predictedNextQuestion = "";
+    const switching = app.activeThreadId !== id || app.chat !== t.messages;
+    if (switching) app.predictedNextQuestion = "";
     app.activeThreadId = id;
     app.chat = t.messages;
     app.activeProjectId = t.projectId || "";
@@ -766,7 +767,7 @@
     <div class="rail-trigger left" role="button" tabindex="-1" aria-label="Show chat list" onmouseenter={showLeft} onmouseleave={hideLeft}></div>
     <div class="rail-trigger right" role="button" tabindex="-1" aria-label="Show mode switcher" onmouseenter={showRight} onmouseleave={hideRight}></div>
   {/if}
-  <aside class="thread-rail" class:visible={leftHover || app.chat.length === 0} onmouseenter={showLeft} onmouseleave={hideLeft}>
+  <aside class="thread-rail" class:visible={leftHover || app.chat.length === 0 || contextMenu?.type === "thread" || contextMenu?.type === "companion"} onmouseenter={showLeft} onmouseleave={hideLeft}>
     <div class="rail-list">
       {#if app.chatMode === "chat" || app.chatMode === "project"}
         {#if app.chatMode === "project"}
@@ -812,7 +813,7 @@
     </div>
   </aside>
 
-  <aside class="mode-rail" class:visible={rightHover || app.chat.length === 0} onmouseenter={showRight} onmouseleave={hideRight}>
+  <aside class="mode-rail" class:visible={rightHover || app.chat.length === 0 || contextMenu?.type === "project"} onmouseenter={showRight} onmouseleave={hideRight}>
     <div class="mode-tabs">
       <button
         type="button"
