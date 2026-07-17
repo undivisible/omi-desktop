@@ -616,23 +616,21 @@
         {/if}
 
         {#if mainItems.length}
-          <nav class="flex flex-col gap-0.5 px-2 py-1" aria-label="Main">
-            {#each mainItems as item (item.id)}
-              <button
-                type="button"
-                class="flex items-center gap-2.5 text-text-soft py-2 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease rounded-md {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
-                draggable="true"
-                ondragstart={() => (draggedSidebarItem = item.id)}
-                ondragend={() => (draggedSidebarItem = null)}
-                ondragover={(event) => event.preventDefault()}
-                ondrop={() => reorderSidebar(item.id)}
-                onclick={() => openSidebarItem(item.id)}
-              >
-                <MaterialIcon name={item.icon} size={18} />
-                <span>{item.label}</span>
-              </button>
-            {/each}
-          </nav>
+          {#each mainItems as item (item.id)}
+            <button
+              type="button"
+              class="flex items-center gap-2.5 text-text-soft py-2.5 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
+              draggable="true"
+              ondragstart={() => (draggedSidebarItem = item.id)}
+              ondragend={() => (draggedSidebarItem = null)}
+              ondragover={(event) => event.preventDefault()}
+              ondrop={() => reorderSidebar(item.id)}
+              onclick={() => openSidebarItem(item.id)}
+            >
+              <MaterialIcon name={item.icon} size={18} />
+              <span>{item.label}</span>
+            </button>
+          {/each}
         {/if}
 
         <div class="h-px bg-border-subtle"></div>
@@ -663,7 +661,7 @@
           {/if}
         </div>
 
-        <div class="flex flex-col my-2 border-t border-border-subtle">
+        <div class="flex flex-col mb-2 border-t border-border-subtle">
           <button type="button" class="group flex items-center gap-1 w-full py-1.5 px-2.5 text-text-muted text-[11px] font-semibold uppercase tracking-wider text-left cursor-pointer select-none transition-colors duration-100 hover:text-text" onclick={toggleMemory} aria-expanded={memoryExpanded}>
             <MaterialIcon name="chevron_right" size={14} class={`transition-transform duration-200 ${memoryExpanded ? 'rotate-90' : ''}`} />
             Memory

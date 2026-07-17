@@ -3,6 +3,20 @@
   import { hasMeaningfulMemoryGraph, renderedKnowledgeGraph } from "$lib/knowledge-graph";
   import type { ForceGraph3DInstance, NodeObject } from "3d-force-graph";
 
+  type GraphApi = { focusNode: (nodeId: string) => void; resetView: () => void };
+
+  type Props = {
+    nodes: MemoryNode[];
+    edges: MemoryEdge[];
+    compact?: boolean;
+    bare?: boolean;
+    path?: string;
+    fullscreen?: boolean;
+    focusedNodeId?: string | null;
+    filterQuery?: string;
+    onGraphReady?: (api: GraphApi) => void;
+  };
+
   let {
     nodes,
     edges,
@@ -11,17 +25,9 @@
     path = "",
     fullscreen = false,
     focusedNodeId = null,
+    filterQuery = "",
     onGraphReady = () => {},
-  }: {
-    nodes: MemoryNode[];
-    edges: MemoryEdge[];
-    compact?: boolean;
-    bare?: boolean;
-    path?: string;
-    fullscreen?: boolean;
-    focusedNodeId?: string | null;
-    onGraphReady?: (api: { focusNode: (nodeId: string) => void; resetView: () => void }) => void;
-  } = $props();
+  }: Props = $props();
 
   let container = $state<HTMLDivElement | null>(null);
   let graphInstance = $state<ForceGraph3DInstance | null>(null);
@@ -33,6 +39,25 @@
 
   const BASE_VAL = $derived(compact ? 1 : 2);
 
+  const NODE_CATEGORIES: { type: string; label: string; color: string }[] = [
+    { type: "agent", label: "People", color: "#7dd3fc" },
+    { type: "project", label: "Projects", color: "#4ade80" },
+    { type: "technology", label: "Tech", color: "#b5b3ad" },
+    { type: "concept", label: "Concepts", color: "#b5b3ad" },
+    { type: "memory", label: "Memories", color: "#febc2e" },
+    { type: "feature", label: "Features", color: "#67e8f9" },
+    { type: "email", label: "Emails", color: "#f472b6" },
+    { type: "task", label: "Tasks", color: "#b5b3ad" },
+    { type: "conversation", label: "Conversations", color: "#fb923c" },
+    { type: "document", label: "Documents", color: "#a78bfa" },
+  ];
+
+  const presentCategories = $derived(
+    NODE_CATEGORIES.filter((c) =>
+      renderedNodes.some((n) => n.node_type === c.type),
+    ),
+  );
+
   function colorFor(t: string): string {
     const c: Record<string, string> = {
       user: "#e8e6e3", agent: "#7dd3fc", concept: "#b5b3ad",
@@ -43,18 +68,37 @@
     return c[t] || "#888";
   }
 
+  const lowerFilter = $derived(filterQuery.trim().toLowerCase());
+
+  function nodeMatches(n: MemoryNode): boolean {
+    if (!lowerFilter) return true;
+    return (
+      n.label.toLowerCase().includes(lowerFilter) ||
+      n.node_type.toLowerCase().includes(lowerFilter)
+    );
+  }
+
   function buildGraphData() {
-    const graphNodes: NodeObject[] = renderedNodes.map((n) => ({
-      id: n.id,
-      name: n.label,
-      node_type: n.node_type,
-      val: focusedNodeId === n.id ? BASE_VAL * 3.375 : BASE_VAL,
-      color: colorFor(n.node_type),
-    }));
-    const graphLinks = renderedEdges.map((e) => ({
-      source: e.source,
-      target: e.target,
-    }));
+    const matchSet = new Set(renderedNodes.filter(nodeMatches).map((n) => n.id));
+    const graphNodes: NodeObject[] = renderedNodes.map((n) => {
+      const matches = matchSet.has(n.id);
+      const isFocused = focusedNodeId === n.id;
+      return {
+        id: n.id,
+        name: n.label,
+        node_type: n.node_type,
+        val: isFocused ? BASE_VAL * 3.375 : BASE_VAL,
+        color: lowerFilter && !matches ? "#333" : colorFor(n.node_type),
+        __dimmed: lowerFilter && !matches,
+      };
+    });
+    const graphLinks = renderedEdges
+      .filter((e) => matchSet.has(e.source) && matchSet.has(e.target))
+      .map((e) => ({
+        source: e.source,
+        target: e.target,
+        __dimmed: lowerFilter && !(matchSet.has(e.source) && matchSet.has(e.target)),
+      }));
     return { nodes: graphNodes, links: graphLinks };
   }
 
@@ -92,7 +136,10 @@
         .nodeLabel((n: NodeObject) => (n as { name?: string }).name ?? "")
         .nodeColor((n: NodeObject) => (n as { color?: string }).color ?? "#888")
         .nodeVal((n: NodeObject) => (n as { val?: number }).val ?? 1)
-        .linkColor(() => "rgba(255,255,255,0.15)")
+        .linkColor((l: object) => {
+          const dimmed = (l as { __dimmed?: boolean }).__dimmed;
+          return dimmed ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.15)";
+        })
         .linkWidth(1)
         .nodeOpacity(0.9)
         .showNavInfo(false);
@@ -146,6 +193,16 @@
       aria-label="Force-directed memory graph"
       class="absolute inset-0 touch-none"
     ></div>
+    {#if presentCategories.length > 1}
+      <div class="pointer-events-none absolute bottom-3 left-3 z-10 flex flex-wrap gap-x-3 gap-y-1 max-w-[260px]">
+        {#each presentCategories as cat (cat.type)}
+          <div class="flex items-center gap-1.5 text-[10px] text-text-muted">
+            <span class="h-2 w-2 rounded-full" style={`background:${cat.color}`}></span>
+            {cat.label}
+          </div>
+        {/each}
+      </div>
+    {/if}
   {:else}
   {#if !bare}
     <div class="mb-1.5 flex shrink-0 items-baseline justify-between">

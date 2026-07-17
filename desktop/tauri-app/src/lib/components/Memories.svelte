@@ -27,12 +27,39 @@
   let focusedNodeId = $state<string | null>(null);
   let aiResponse = $state("");
   let aiLoading = $state(false);
+  let liveMatches = $state<MemoryNode[]>([]);
 
   const recent = $derived(
     app.nodes
       .filter((node) => !["user", "omi"].includes(node.id))
       .slice(0, 18),
   );
+
+  const lowerQuery = $derived(query.trim().toLowerCase());
+
+  const liveFilteredNodes = $derived(
+    lowerQuery
+      ? app.nodes.filter((node) =>
+          !["user", "omi"].includes(node.id) &&
+          (node.label.toLowerCase().includes(lowerQuery) ||
+           node.node_type.toLowerCase().includes(lowerQuery)),
+        )
+      : [],
+  );
+
+  $effect(() => {
+    liveMatches = liveFilteredNodes;
+    if (lowerQuery && liveFilteredNodes.length > 0 && liveFilteredNodes.length <= 3) {
+      const first = liveFilteredNodes[0];
+      if (first && focusedNodeId !== first.id) {
+        focusedNodeId = first.id;
+        graphApi?.focusNode(first.id);
+      }
+    } else if (!lowerQuery && focusedNodeId) {
+      focusedNodeId = null;
+      graphApi?.resetView();
+    }
+  });
 
   async function runDream() {
     dreaming = true;
@@ -68,11 +95,12 @@
 
   function toneFor(type: string) {
     const key = type.toLowerCase();
-    if (key.includes("person") || key.includes("people") || key.includes("contact")) return "bg-[#3b2a32] text-[#ffc4d4]";
+    if (key.includes("person") || key.includes("agent") || key.includes("people") || key.includes("contact")) return "bg-[#3b2a32] text-[#ffc4d4]";
     if (key.includes("project") || key.includes("task")) return "bg-[#2a3b2f] text-[#b8f0c8]";
     if (key.includes("tech") || key.includes("feature") || key.includes("concept")) return "bg-[#2a3440] text-[#b7dbff]";
     if (key.includes("email") || key.includes("conversation") || key.includes("meeting")) return "bg-[#3b3424] text-[#ffe0a3]";
     if (key.includes("memory")) return "bg-[#3a2f40] text-[#e6c8ff]";
+    if (key.includes("document")) return "bg-[#2f2a40] text-[#c8b8ff]";
     return "bg-[#2f3338] text-[#d7dde5]";
   }
 
@@ -120,9 +148,11 @@
         searchMemories(text, 24),
         searchWorkspaceEmbeddingsSafe(text),
       ]);
-      const fallback = recent.filter((node) =>
-        node.label.toLowerCase().includes(text.toLowerCase()) || node.node_type.toLowerCase().includes(text.toLowerCase()),
-      );
+      const fallback = liveMatches.length
+        ? liveMatches
+        : recent.filter((node) =>
+          node.label.toLowerCase().includes(text.toLowerCase()) || node.node_type.toLowerCase().includes(text.toLowerCase()),
+        );
       const memoryResults: AnyHit[] = hits.length ? hits : fallback;
       const fileResults: AnyHit[] = fileHits.map((hit) => ({
         kind: "file" as const,
@@ -173,11 +203,20 @@
     aiResponse = "";
     try {
       const config = chatProviderConfig(app.settings, app.providerKeys, app.providerModels);
-      if (!config.model || !config.key) {
-        aiResponse = "Choose a chat provider with an API key in Settings to get AI insights.";
+      if (!config.key) {
+        const settingsKey = app.settings.apiKey?.trim();
+        if (settingsKey) {
+          config.key = settingsKey;
+        }
+      }
+      if (!config.model) {
+        config.model = app.settings.chatModel?.trim() || "gpt-4o-mini";
+      }
+      if (!config.key) {
+        aiResponse = "Connect an AI provider in Settings to get insights. You can still search and explore the graph.";
         return;
       }
-      const result = await askMemory({ query: queryText, model: config.model, apiKey: config.key, endpoint: config.endpoint });
+      const result = await askMemory({ query: queryText, model: config.model, apiKey: config.key, endpoint: config.endpoint || undefined });
       aiResponse = result.answer;
     } catch (e) {
       aiResponse = e instanceof Error ? e.message : "Could not get AI response.";
@@ -221,6 +260,7 @@
       edges={app.edges}
       fullscreen
       {focusedNodeId}
+      filterQuery={query}
       onGraphReady={(api) => (graphApi = api)}
     />
   </div>
@@ -324,6 +364,21 @@
     </div>
   {/if}
 
+  {#if hasSearched && liveMatches.length > 0 && liveMatches.length <= 8}
+    <div class="pointer-events-auto absolute bottom-20 left-1/2 z-20 -translate-x-1/2 flex flex-wrap justify-center gap-1.5 max-w-[600px]">
+      {#each liveMatches as node (node.id)}
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-element)] px-2.5 py-1 text-[11px] text-[var(--text-soft)] border border-[var(--border-subtle)] cursor-pointer transition-colors hover:bg-[var(--bg-active)] hover:text-[var(--text)] {focusedNodeId === node.id ? 'border-[var(--border-focus)] text-[var(--text)]' : ''}"
+          onclick={() => { focusedNodeId = node.id; graphApi?.focusNode(node.id); void fetchAiResponse(node.label); }}
+        >
+          <span class="h-1.5 w-1.5 rounded-full" style={`background:${node.node_type === 'agent' ? '#7dd3fc' : node.node_type === 'project' ? '#4ade80' : node.node_type === 'memory' ? '#febc2e' : node.node_type === 'feature' ? '#67e8f9' : node.node_type === 'email' ? '#f472b6' : node.node_type === 'conversation' ? '#fb923c' : node.node_type === 'document' ? '#a78bfa' : '#b5b3ad'}`}></span>
+          {node.label}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   <form
     class="pointer-events-auto absolute bottom-4 left-1/2 z-20 w-full max-w-[760px] -translate-x-1/2 overflow-hidden rounded-[14px] bg-[#223041] p-2 px-4"
     onsubmit={(event) => {
@@ -341,7 +396,7 @@
       />
     </div>
     <div class="flex h-8 items-center justify-between gap-2 px-1 pt-1">
-      <div class="text-[11px] text-[#9db4cf]">{app.nodes.length} local nodes · enter to search</div>
+      <div class="text-[11px] text-[#9db4cf]">{app.nodes.length} local nodes{liveMatches.length ? ` · ${liveMatches.length} matching` : ''} · enter to search</div>
       <button
         type="submit"
         class="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[12px] text-[#dcecff] cursor-pointer disabled:opacity-40"
