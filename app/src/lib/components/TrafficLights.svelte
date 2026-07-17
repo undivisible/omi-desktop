@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { app, restoreSidebarCollapsed, showToast, toggleSidebar } from "$lib/app.svelte";
+  import { app, restoreSidebarCollapsed, showToast, toggleSidebarVisible } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import {
     disableNotchMode,
@@ -87,13 +87,13 @@
 
   <button
     type="button"
-    class="flex-shrink-0 w-[30px] h-[30px] rounded-[6px] grid place-items-center cursor-pointer border-0 transition-colors duration-100 {app.sidebarCollapsed ? 'bg-bg-element text-text' : 'bg-transparent text-text-muted'} hover:bg-bg-active hover:text-text"
+    class="flex-shrink-0 w-[30px] h-[30px] rounded-[6px] grid place-items-center cursor-pointer border-0 transition-colors duration-100 {app.sidebarVisible ? 'bg-bg-element text-text' : 'bg-transparent text-text-muted'} hover:bg-bg-active hover:text-text"
     style="-webkit-app-region: no-drag"
-    title={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-    aria-label={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-    onclick={toggleSidebar}
+    title={app.sidebarVisible ? "Hide sidebar" : "Show sidebar"}
+    aria-label={app.sidebarVisible ? "Hide sidebar" : "Show sidebar"}
+    onclick={toggleSidebarVisible}
   >
-    <MaterialIcon name={app.sidebarCollapsed ? "left_panel_open" : "left_panel_close"} size={15} />
+    <MaterialIcon name={app.sidebarVisible ? "left_panel_close" : "left_panel_open"} size={15} />
   </button>
 
   <button
