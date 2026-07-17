@@ -92,7 +92,7 @@
     aria-label={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
     onclick={toggleSidebar}
   >
-    <MaterialIcon name={app.sidebarCollapsed ? "right_panel_open" : "left_panel_close"} size={16} />
+    <MaterialIcon name="menu" size={16} />
   </button>
   <button type="button" class="search-trigger" onclick={() => (app.globalSearchOpen = true)} aria-label="Open global search">
     <MaterialIcon name="search" size={14} />

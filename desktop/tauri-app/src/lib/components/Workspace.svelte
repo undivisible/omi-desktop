@@ -605,6 +605,8 @@
           </button>
         {/if}
 
+        <div class="sidebar-divider"></div>
+
         <div class="sidebar-section">
           <button type="button" class="group-label" onclick={toggleWorkspace} aria-expanded={workspaceExpanded}>
             <MaterialIcon name="chevron_right" size={14} class="chevron" />
@@ -865,6 +867,11 @@
     margin-top: 8px;
     margin-bottom: 8px;
   }
+  .sidebar-divider {
+    height: 1px;
+    margin: 4px 10px;
+    background: var(--border-subtle);
+  }
   .group-label {
     display: flex;
     align-items: center;
@@ -933,7 +940,12 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 0;
+    padding: 0 8px;
+  }
+  .side-nav .nav-item {
+    border-radius: 6px;
+    margin: 0;
+    padding: 8px 10px;
   }
   .nav-item {
     display: flex;
