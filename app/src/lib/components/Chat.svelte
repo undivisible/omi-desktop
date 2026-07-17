@@ -176,7 +176,7 @@
       return;
     }
     const id = `t-${Date.now()}`;
-    const thread = { id, title: "Companion", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true };
+    const thread = { id, title: "Omi", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true };
     try {
       await createChatThread(id, thread.title);
       app.threads = [thread, ...app.threads];
@@ -513,7 +513,7 @@
         const project = app.projects.find((p) => p.id === app.activeProjectId);
         thread = { ...thread, title: project?.name || "Project chat", projectId: app.activeProjectId };
       } else if (app.chatMode === "companion") {
-        thread = { ...thread, title: "Companion", projectId: null, isCompanion: true };
+        thread = { ...thread, title: "Omi", projectId: null, isCompanion: true };
       }
       await createChatThread(thread.id, thread.title);
       if (thread.projectId) await linkProjectChat(thread.projectId, thread.id);
@@ -733,33 +733,79 @@
     <div class="rail-trigger" role="button" tabindex="-1" aria-label="Show rails" onmouseenter={showRails} onmouseleave={hideRails}></div>
   {/if}
   <aside class="thread-rail" onmouseenter={showRails} onmouseleave={hideRails}>
-    {#if app.chatMode !== "project"}
-      <button
-        type="button"
-        class="rail-btn companion"
-        class:active={app.chatMode === "companion"}
-        title="Companion"
-        aria-label="Open companion"
-        onclick={() => void openCompanion()}
-      >
-        <span class="truncate">companion</span>
-      </button>
-    {/if}
-
     <div class="rail-list">
-      {#each railThreads as thread (thread.id)}
-        <button
-          type="button"
-          class="rail-btn thread"
-          class:active={app.activeThreadId === thread.id}
-          title={thread.title}
-          onclick={() => openThread(thread.id)}
-          oncontextmenu={(event) => openContextMenu(event, "thread", thread.id)}
-        >
-          <span class="truncate">{thread.title}</span>
-        </button>
-      {/each}
+      {#if app.chatMode === "chat"}
+        {#each railThreads as thread (thread.id)}
+          <button
+            type="button"
+            class="rail-btn thread"
+            class:active={app.activeThreadId === thread.id}
+            title={thread.title}
+            onclick={() => openThread(thread.id)}
+            oncontextmenu={(event) => openContextMenu(event, "thread", thread.id)}
+          >
+            <span class="truncate">{thread.title}</span>
+          </button>
+        {/each}
+      {:else if app.chatMode === "project"}
+        {#each app.projects as project (project.id)}
+          <button
+            type="button"
+            class="rail-btn project"
+            class:active={app.activeProjectId === project.id}
+            title={project.name}
+            onclick={() => void openProject(project.id)}
+            oncontextmenu={(event) => openContextMenu(event, "project", project.id)}
+          >
+            <span class="truncate">{project.name}</span>
+          </button>
+        {/each}
+      {:else if app.chatMode === "companion"}
+        {#each app.companionThreads as companion (companion.id)}
+          <button
+            type="button"
+            class="rail-btn companion"
+            class:active={app.activeThreadId === companion.id}
+            title={companion.title}
+            onclick={() => void openCompanion(companion.id)}
+            oncontextmenu={(event) => openContextMenu(event, "companion", companion.id)}
+          >
+            <span class="truncate">{companion.title}</span>
+          </button>
+        {/each}
+      {/if}
     </div>
+
+    {#if app.chatMode === "project"}
+      <div class="rail-section" transition:slide={{ duration: 200 }}>
+        {#if projectFormOpen}
+          <input
+            type="text"
+            class="rail-input"
+            placeholder="Project name…"
+            bind:value={newProjectName}
+            onkeydown={handleProjectKeydown}
+          />
+        {:else}
+          <button type="button" class="rail-btn action" onclick={() => (projectFormOpen = true)}>Create project</button>
+        {/if}
+      </div>
+    {:else if app.chatMode === "companion"}
+      <div class="rail-section" transition:slide={{ duration: 200 }}>
+        {#if companionFormOpen}
+          <div class="companion-form" transition:slide={{ duration: 200 }}>
+            <input type="text" placeholder="Name" bind:value={newCompanionName} />
+            <textarea placeholder="Personality" bind:value={newCompanionPersonality}></textarea>
+            <div class="form-actions">
+              <button type="button" class="rail-btn" onclick={() => void createCompanion()}>Create</button>
+              <button type="button" class="rail-btn" onclick={cancelCompanionForm}>Cancel</button>
+            </div>
+          </div>
+        {:else}
+          <button type="button" class="rail-btn action" onclick={() => (companionFormOpen = true)}>New companion</button>
+        {/if}
+      </div>
+    {/if}
   </aside>
 
   <aside class="mode-rail" onmouseenter={showRails} onmouseleave={hideRails}>
@@ -783,63 +829,6 @@
         onclick={() => void selectChatMode("companion")}
       >companion</button>
     </div>
-
-    {#if app.chatMode === "project"}
-      <div class="rail-section" transition:slide={{ duration: 200 }}>
-        <div class="rail-scroll">
-          {#each app.projects as project (project.id)}
-            <button
-              type="button"
-              class="rail-btn"
-              class:active={app.activeProjectId === project.id}
-              onclick={() => void openProject(project.id)}
-              oncontextmenu={(event) => openContextMenu(event, "project", project.id)}
-            >
-              <span class="truncate">{project.name}</span>
-            </button>
-          {/each}
-        </div>
-        {#if projectFormOpen}
-          <input
-            type="text"
-            class="rail-input"
-            placeholder="Project name…"
-            bind:value={newProjectName}
-            onkeydown={handleProjectKeydown}
-          />
-        {:else}
-          <button type="button" class="rail-btn action" onclick={() => (projectFormOpen = true)}>Create project</button>
-        {/if}
-      </div>
-    {:else if app.chatMode === "companion"}
-      <div class="rail-section" transition:slide={{ duration: 200 }}>
-        <div class="rail-scroll">
-          {#each app.companionThreads as companion (companion.id)}
-            <button
-              type="button"
-              class="rail-btn"
-              class:active={app.activeThreadId === companion.id}
-              onclick={() => void openCompanion(companion.id)}
-              oncontextmenu={(event) => openContextMenu(event, "companion", companion.id)}
-            >
-              <span class="truncate">{companion.title}</span>
-            </button>
-          {/each}
-        </div>
-        {#if companionFormOpen}
-          <div class="companion-form" transition:slide={{ duration: 200 }}>
-            <input type="text" placeholder="Name" bind:value={newCompanionName} />
-            <textarea placeholder="Personality" bind:value={newCompanionPersonality}></textarea>
-            <div class="form-actions">
-              <button type="button" class="rail-btn" onclick={() => void createCompanion()}>Create</button>
-              <button type="button" class="rail-btn" onclick={cancelCompanionForm}>Cancel</button>
-            </div>
-          </div>
-        {:else}
-          <button type="button" class="rail-btn action" onclick={() => (companionFormOpen = true)}>New companion</button>
-        {/if}
-      </div>
-    {/if}
   </aside>
 
   <div class="chat">
@@ -1120,14 +1109,6 @@
     gap: 6px;
     padding-top: 6px;
     border-top: 1px solid #252525;
-  }
-  .rail-scroll {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
-    max-height: 180px;
-    overflow-y: auto;
   }
   .rail-btn.action {
     color: var(--text-muted);

@@ -15,7 +15,6 @@
     listMeetingRecords,
     listRewindGoals,
     meetingCaptureFrame,
-    meetingBrief,
     meetingStart,
     meetingStop,
     listRewindSessions,
@@ -24,7 +23,6 @@
     updateRewindGoalProgress,
     type ActionItem,
     type GoalRecord,
-    type MeetingBrief,
     type MeetingInsight,
     type MeetingRecord,
     type RewindSession,
@@ -64,12 +62,11 @@
   let meetingActive = $state(false);
   let meetingPrompt = $state("");
   let meetingInsights = $state<MeetingInsight[]>([]);
-  let brief = $state<MeetingBrief | null>(null);
   let meetingNote = $state("");
   let meetingAction = $state("");
   let meetingRecords = $state<MeetingRecord[]>([]);
   let meetingTranscript = $state<MeetingTranscript>(emptyMeetingTranscript());
-  let meetingPhase = $state<"idle" | "researching" | "live" | "wrapping-up">("idle");
+  let meetingPhase = $state<"idle" | "live" | "wrapping-up">("idle");
   let meetingStartedAt = $state<number | null>(null);
   let meetingElapsed = $state(0);
   let wrapUpTimer: ReturnType<typeof setTimeout> | null = null;
@@ -153,16 +150,6 @@
       await load();
     } catch (error) {
       showToast(error instanceof Error ? error.message : "Meeting mode failed");
-    }
-  }
-
-  async function refreshBrief() {
-    const title = meetingTitle.trim();
-    meetingPhase = "researching";
-    try {
-      brief = title ? await meetingBrief(title) : null;
-    } finally {
-      meetingPhase = meetingActive ? "live" : "idle";
     }
   }
 
@@ -369,9 +356,6 @@
         <MaterialIcon name="fiber_manual_record" size={12} class="lc-icon live" />
         <span class="lc-label">Live</span>
         <span class="lc-timer">{formatDuration(meetingElapsed)}</span>
-      {:else if meetingPhase === "researching"}
-        <MaterialIcon name="fiber_manual_record" size={12} class="lc-icon researching" />
-        <span class="lc-label">Researching</span>
       {:else if meetingPhase === "wrapping-up"}
         <MaterialIcon name="fiber_manual_record" size={12} class="lc-icon wrapping" />
         <span class="lc-label">Wrapping up…</span>
@@ -387,32 +371,11 @@
           <div class="text">Meeting saved. Notes, decisions, and actions are in your history.</div>
         </div>
       {/if}
-      {#if brief || meetingActive || meetingPrompt}
+      {#if meetingActive || meetingPrompt}
         {#if meetingTitle.trim()}
           <div class="bubble you">
             <div class="who">You</div>
             <div class="text">{meetingTitle.trim()}</div>
-          </div>
-        {/if}
-        {#if brief}
-          <div class="bubble omi">
-            <div class="who">Research</div>
-            <div class="text">{brief.summary || "Local context and research links ready."}</div>
-            {#if brief.people.length}
-              <div class="chips">{#each brief.people as person (person)}<span class="chip person">{person}</span>{/each}</div>
-            {/if}
-            {#if brief.context.length}
-              <div class="chips">{#each brief.context as item (item)}<span class="chip note">{item}</span>{/each}</div>
-            {/if}
-            {#if brief.research?.length}
-              <div class="links">
-                {#each brief.research as item (item)}
-                  {@const parts = item.split(": ")}
-                  {@const href = parts.slice(1).join(": ")}
-                  <button type="button" class="link transition-all duration-200" onclick={() => { if (href) window.open(href, "_blank", "noopener,noreferrer"); }}>{parts[0]}</button>
-                {/each}
-              </div>
-            {/if}
           </div>
         {/if}
         {#if meetingActive}
@@ -429,8 +392,7 @@
         {/if}
       {:else}
         <div class="meeting-empty">
-          <strong>Research before you join</strong>
-          <p>Type a person or meeting, hit Research for LinkedIn/web prep, or Start to record.</p>
+          <strong>Start a meeting to capture notes, decisions, and actions.</strong>
         </div>
       {/if}
     </div>
@@ -439,17 +401,12 @@
       class="meeting-composer"
       onsubmit={(event) => {
         event.preventDefault();
-        if (meetingActive) void toggleMeeting();
-        else void refreshBrief();
+        void toggleMeeting();
       }}
     >
       <div class="meeting-toolbar">
-        <div class="meeting-hint">{meetingActive ? "Live meeting capture" : "Research first · then start"}</div>
         <div class="meeting-actions">
-          {#if !meetingActive}
-            <button type="submit" class="text-btn transition-all duration-200" disabled={!meetingTitle.trim()}>Research</button>
-          {/if}
-          <button type="button" class="text-btn transition-all duration-200" class:recording={meetingActive} onclick={() => void toggleMeeting()}>
+          <button type="submit" class="text-btn transition-all duration-200" class:recording={meetingActive}>
             <MaterialIcon name={meetingActive ? "stop" : "mic"} size={14} />
             {meetingActive ? "Stop" : "Start"}
           </button>
@@ -580,7 +537,6 @@
   .meeting-lifecycle { display:flex; align-items:center; gap:6px; height:28px; padding:0 12px; border-radius:999px; background:#3b2a32; color:#ffd7e3; font-size:11px; width:fit-content; }
   :global(.lc-icon) { display:inline-flex; flex:0 0 auto; }
   :global(.lc-icon.idle) { color:#8a8a8a; }
-  :global(.lc-icon.researching) { color:#7db4ff; animation:lc-pulse 1.2s ease-in-out infinite alternate; }
   :global(.lc-icon.live) { color:#ff5a5a; animation:lc-pulse 1s ease-in-out infinite alternate; }
   :global(.lc-icon.wrapping) { color:#f5a623; }
   .lc-label { font-weight:600; letter-spacing:.02em; }
@@ -589,20 +545,12 @@
   .meeting-thread { display:flex; min-height:140px; max-height:220px; flex-direction:column; gap:8px; overflow:auto; }
   .meeting-empty { margin:auto; max-width:420px; text-align:center; color:var(--text-muted); }
   .meeting-empty strong { display:block; margin-bottom:4px; color:var(--text); font-size:14px; }
-  .meeting-empty p { margin:0; font-size:12px; line-height:1.45; }
   .bubble { max-width:88%; border-radius:14px; padding:10px 12px; font-size:13px; line-height:1.4; }
   .bubble.you { align-self:flex-end; background:#3b2a32; color:#ffd7e3; }
   .bubble.omi { align-self:flex-start; background:#2f3338; color:var(--text); }
   .who { margin-bottom:4px; font-size:10px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--text-muted); }
-  .chips, .links { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-  .chip { border-radius:999px; padding:3px 8px; font-size:11px; }
-  .chip.person { background:#3b2a32; color:#ffc4d4; }
-  .chip.note { background:#2a3440; color:#b7dbff; }
-  .link { border:0; background:transparent; color:#b7dbff; font:inherit; font-size:11px; text-decoration:none; cursor:pointer; padding:0; }
-  .link:hover { text-decoration:underline; }
   .meeting-composer { overflow:hidden; border-radius:14px; background:#3b2a32; padding:8px; }
-  .meeting-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:32px; padding:4px 4px 0; }
-  .meeting-hint { color:#efb7c8; font-size:11px; }
+  .meeting-toolbar { display:flex; align-items:center; justify-content:flex-end; gap:8px; min-height:32px; padding:4px 4px 0; }
   .meeting-actions { display:flex; align-items:center; gap:10px; }
   .text-btn { display:inline-flex; align-items:center; gap:4px; border:0; background:transparent; color:#ffd7e3; font:inherit; font-size:12px; cursor:pointer; }
   .text-btn:disabled { opacity:.4; cursor:default; }
