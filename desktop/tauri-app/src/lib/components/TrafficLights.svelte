@@ -76,10 +76,10 @@
       <span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none group-hover:opacity-100 transition-opacity" aria-hidden="true">×</span>
     </button>
     <button type="button" class="relative w-3 h-3 rounded-full border-0 p-0 cursor-pointer grid place-items-center transition-[filter] duration-100 bg-[#febc2e] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Minimize" onclick={() => void minimize()}>
-      <span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none transition-opacity" aria-hidden="true">−</span>
+      <span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none group-hover:opacity-100 transition-opacity" aria-hidden="true">−</span>
     </button>
     <button type="button" class="relative w-3 h-3 rounded-full border-0 p-0 cursor-pointer grid place-items-center transition-[filter] duration-100 bg-[#28c840] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Zoom" onclick={() => void toggleMax()}>
-      <span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none transition-opacity" aria-hidden="true">+</span>
+      <span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none group-hover:opacity-100 transition-opacity" aria-hidden="true">+</span>
     </button>
   </div>
 
