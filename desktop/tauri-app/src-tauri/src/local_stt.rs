@@ -4,7 +4,15 @@
 //! compatible `.bin` / `.gguf` Whisper checkpoint at the configured path.
 
 #[cfg(feature = "local-stt")]
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+#[cfg(feature = "local-stt")]
+use std::time::{Duration, Instant};
+
+#[cfg(feature = "local-stt")]
+use whispercpp::Context;
+
+#[cfg(feature = "local-stt")]
+const CONTEXT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[cfg(feature = "local-stt")]
 #[derive(Debug, Clone)]
@@ -95,9 +103,40 @@ pub fn pcm_i16_to_f32(samples: &[i16]) -> Vec<f32> {
         .collect()
 }
 
-/// Transcribe 16 kHz mono f32 PCM using a local Whisper model.
 #[cfg(feature = "local-stt")]
-pub fn transcribe_samples(config: &LocalSttConfig, samples: &[f32]) -> Result<String, String> {
+struct WhisperCache {
+    ctx: Arc<Context>,
+    config: LocalSttConfig,
+    last_used: Instant,
+}
+
+#[cfg(feature = "local-stt")]
+static WHISPER_CACHE: std::sync::OnceLock<Mutex<Option<WhisperCache>>> = std::sync::OnceLock::new();
+
+#[cfg(feature = "local-stt")]
+fn get_or_load_context(config: &LocalSttConfig) -> Result<Arc<Context>, String> {
+    use whispercpp::{AlignmentHeadsPreset, ContextParams};
+
+    let cache = WHISPER_CACHE.get_or_init(|| Mutex::new(None));
+    let mut guard = cache.lock().map_err(|_| "Local STT cache is poisoned")?;
+
+    let now = Instant::now();
+    let should_evict = guard.as_ref().is_some_and(|entry| {
+        entry.config.model_path != config.model_path
+            || entry.config.use_gpu != config.use_gpu
+            || entry.config.language != config.language
+            || now.duration_since(entry.last_used) > CONTEXT_IDLE_TIMEOUT
+    });
+
+    if should_evict {
+        *guard = None;
+    }
+
+    if let Some(entry) = guard.as_mut() {
+        entry.last_used = now;
+        return Ok(entry.ctx.clone());
+    }
+
     if config.model_path.is_empty() {
         return Err("Local STT model path is not configured".into());
     }
@@ -108,8 +147,6 @@ pub fn transcribe_samples(config: &LocalSttConfig, samples: &[f32]) -> Result<St
         ));
     }
 
-    use whispercpp::{AlignmentHeadsPreset, Context, ContextParams, Params, SamplingStrategy};
-
     let ctx_params = ContextParams::new()
         .with_use_gpu(config.use_gpu)
         .with_dtw_token_timestamps(false)
@@ -118,6 +155,20 @@ pub fn transcribe_samples(config: &LocalSttConfig, samples: &[f32]) -> Result<St
         Context::new(&config.model_path, ctx_params)
             .map_err(|error| format!("Failed to load local STT model: {error}"))?,
     );
+    *guard = Some(WhisperCache {
+        ctx: ctx.clone(),
+        config: config.clone(),
+        last_used: now,
+    });
+    Ok(ctx)
+}
+
+/// Transcribe 16 kHz mono f32 PCM using a local Whisper model.
+#[cfg(feature = "local-stt")]
+pub fn transcribe_samples(config: &LocalSttConfig, samples: &[f32]) -> Result<String, String> {
+    use whispercpp::{Params, SamplingStrategy};
+
+    let ctx = get_or_load_context(config)?;
     let mut state = ctx
         .create_state()
         .map_err(|error| format!("Failed to create STT state: {error}"))?;
