@@ -6,6 +6,7 @@
 //! macOS via `rs_peekaboo` (screen) and the `screencapture` CLI (window).
 
 use std::ffi::c_void;
+use std::hash::{DefaultHasher, Hasher};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -520,6 +521,13 @@ fn truncate(s: &str, max: usize) -> String {
 
 static CAPTURE_RUNNING: AtomicBool = AtomicBool::new(false);
 static CAPTURE_TASK: LazyLock<Mutex<Option<JoinHandle<()>>>> = LazyLock::new(|| Mutex::new(None));
+static LAST_FRAME_HASH: LazyLock<Mutex<Option<u64>>> = LazyLock::new(|| Mutex::new(None));
+
+fn frame_hash(frame: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    hasher.write(frame.as_bytes());
+    hasher.finish()
+}
 
 /// Start a background task that captures the screen every `interval_secs`
 /// seconds while a meeting is active and the overlay is visible, then emits
@@ -559,6 +567,13 @@ pub fn start_periodic_capture(app: tauri::AppHandle, interval_secs: u64, profile
                     continue;
                 }
             };
+            let hash = frame_hash(&base64_jpeg);
+            if let Ok(mut last) = LAST_FRAME_HASH.lock() {
+                if *last == Some(hash) {
+                    continue;
+                }
+                *last = Some(hash);
+            }
             match analyze_frame(&base64_jpeg, &profile).await {
                 Ok(insights) => {
                     let _ = app.emit(
@@ -613,6 +628,9 @@ pub fn stop_periodic_capture() {
         if let Some(handle) = slot.take() {
             handle.abort();
         }
+    }
+    if let Ok(mut last) = LAST_FRAME_HASH.lock() {
+        *last = None;
     }
 }
 

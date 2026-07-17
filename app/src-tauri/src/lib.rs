@@ -13,6 +13,8 @@ mod capture_policy;
 mod cloud_sync;
 mod commands;
 mod computer_use;
+#[cfg(desktop)]
+mod cursor_jiggle;
 mod dictation;
 mod embeddings;
 mod export;
@@ -53,6 +55,29 @@ mod stt;
 mod transcript_pipeline;
 mod translation;
 mod vad;
+
+#[cfg(desktop)]
+use cursor_jiggle::{
+    simulate_cursor_jiggle, start_cursor_jiggle_detection, stop_cursor_jiggle_detection,
+};
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn start_cursor_jiggle_detection() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn stop_cursor_jiggle_detection() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn simulate_cursor_jiggle() -> Result<(), String> {
+    Ok(())
+}
 
 #[cfg(desktop)]
 use assistants::start_scheduler;
@@ -157,9 +182,9 @@ use commands::conversations::{
     get_memory_graph, get_memory_path, get_note, link_project_chat, list_calendar_events,
     list_chat_drafts, list_conversations, list_notes_tree, list_projects, load_chat_draft,
     move_note, propose_note_overwrite, rename_chat_thread, rename_conversation_speaker,
-    rename_note, save_chat_draft, search_conversations, search_notes, set_chat_thread_pinned,
-    set_project_instructions, set_project_item_context_mode, start_new_conversation,
-    summarize_note, update_conversation_segment,
+    rename_note, save_chat_draft, search_conversations, search_notes, set_chat_thread_personality,
+    set_chat_thread_pinned, set_project_instructions, set_project_item_context_mode,
+    start_new_conversation, summarize_note, update_conversation_segment,
 };
 use local_stt_manager::{
     disable_local_diarization, is_local_diarization_ready, prepare_local_diarization,
@@ -406,15 +431,44 @@ fn get_username() -> String {
 #[tauri::command]
 fn read_chat_attachment(path: String) -> Result<String, String> {
     const MAX_BYTES: u64 = 256 * 1024;
-    let path = std::path::Path::new(&path);
-    if !path.is_file() {
+
+    fn attachment_root() -> std::path::PathBuf {
+        std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("."))
+    }
+
+    let input = std::path::Path::new(&path);
+    if input
+        .components()
+        .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err("Attachment paths cannot contain '..' components.".into());
+    }
+
+    let root = attachment_root();
+    let root = root.canonicalize().unwrap_or(root);
+    let absolute = if input.is_absolute() {
+        input.to_path_buf()
+    } else {
+        root.join(input)
+    };
+    let canonical = absolute
+        .canonicalize()
+        .map_err(|_| "That attachment is not a readable file.".to_string())?;
+    if !canonical.starts_with(&root) {
+        return Err("Attachments must be inside the home directory.".into());
+    }
+    if !canonical.is_file() {
         return Err("That attachment is not a readable file.".into());
     }
-    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
+
+    let metadata = fs::metadata(&canonical).map_err(|error| error.to_string())?;
     if metadata.len() > MAX_BYTES {
         return Err("Attachments must be 256 KB or smaller.".into());
     }
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let bytes = fs::read(&canonical).map_err(|error| error.to_string())?;
     match String::from_utf8(bytes) {
         Ok(text) => Ok(text),
         Err(error) => {
@@ -3784,6 +3838,31 @@ async fn delete_location_memory(auth_token: String, id: String) -> Result<(), St
 }
 
 #[tauri::command]
+fn record_location(state: tauri::State<'_, AppState>, lat: f64, lon: f64) -> Result<(), String> {
+    if !lat.is_finite()
+        || !lon.is_finite()
+        || !(-90.0..=90.0).contains(&lat)
+        || !(-180.0..=180.0).contains(&lon)
+    {
+        return Err("Invalid latitude or longitude".into());
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let slug = format!("location-{now}");
+    let title = format!("Location ({lat:.6}, {lon:.6})");
+    let body = serde_json::json!({"lat": lat, "lon": lon, "timestamp": now }).to_string();
+    state
+        .memory
+        .brain()
+        .put_page(&slug, &title, "location", &body, "local")
+        .map_err(|e| e.to_string())?;
+    let _ = state.memory.brain().add_link("user", &slug, "was_at");
+    Ok(())
+}
+
+#[tauri::command]
 async fn set_app_enabled(app_id: String, enabled: bool, auth_token: String) -> Result<(), String> {
     let auth_token = auth_token.trim();
     if auth_token.is_empty() {
@@ -4114,7 +4193,12 @@ fn import_calendar_events(
     days_back: Option<i64>,
     days_forward: Option<i64>,
 ) -> Result<ConnectorImportResult, String> {
-    let script = calendar_swift(days_back.unwrap_or(365), days_forward.unwrap_or(30));
+    let days_back = days_back.unwrap_or(365);
+    let days_forward = days_forward.unwrap_or(30);
+    if !(0..=3650).contains(&days_back) || !(0..=3650).contains(&days_forward) {
+        return Err("Calendar import window must be between 0 and 3650 days".into());
+    }
+    let script = calendar_swift(days_back, days_forward);
     let out = run_swift_script(&script)?;
     let events: Vec<serde_json::Value> =
         serde_json::from_str(&out).map_err(|e| format!("calendar json: {e}: {out}"))?;
@@ -4153,7 +4237,30 @@ fn import_calendar_events(
     })
 }
 
+const MAX_SCRIPT_LEN: usize = 5 * 1024 * 1024;
+
+fn validate_script_source(source: &str, user_facing: bool) -> Result<(), String> {
+    if source.is_empty() {
+        return Err("Script source is empty".into());
+    }
+    if source.len() > MAX_SCRIPT_LEN {
+        return Err("Script source exceeds maximum length".into());
+    }
+    if user_facing
+        && source.chars().any(|c| {
+            matches!(
+                c,
+                ';' | '|' | '&' | '$' | '`' | '\\' | '>' | '<' | '\n' | '\r' | '"' | '\'' | '*'
+            )
+        })
+    {
+        return Err("Script contains disallowed shell metacharacters".into());
+    }
+    Ok(())
+}
+
 fn run_swift_script(source: &str) -> Result<String, String> {
+    validate_script_source(source, false)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -4288,6 +4395,7 @@ fn import_gmail_atom(
 ) -> Result<ConnectorImportResult, String> {
     let max = max_results.unwrap_or(50).min(100);
     let script = gmail_python_script(max);
+    validate_script_source(&script, false)?;
     let out = Command::new("python3")
         .arg("-c")
         .arg(script)
@@ -4712,6 +4820,10 @@ pub fn run() {
             }
             rewind_scheduler::start(settings_path)?;
             cloud_sync::start_wal_maintenance(app.handle().clone());
+            #[cfg(desktop)]
+            {
+                let _ = cursor_jiggle::start_cursor_jiggle_detection(app.handle().clone());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -4762,6 +4874,7 @@ pub fn run() {
             archive_chat_thread,
             delete_chat_thread,
             set_chat_thread_pinned,
+            set_chat_thread_personality,
             list_projects,
             create_project,
             set_project_instructions,
@@ -4833,6 +4946,7 @@ pub fn run() {
             get_location_config,
             set_location_config,
             reverse_geocode_location,
+            record_location,
             store_location_memory,
             list_location_memories,
             delete_location_memory,
@@ -4985,7 +5099,10 @@ pub fn run() {
             stop_meeting_screen_capture,
             meeting_screen_capture_status,
             rotary_prompt,
-            rotary_tools
+            rotary_tools,
+            start_cursor_jiggle_detection,
+            stop_cursor_jiggle_detection,
+            simulate_cursor_jiggle
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -46,6 +46,9 @@
   let detailLoading = $state(false);
   let searchHints = $state(defaultConversationSearchHints);
   let generatedHints = false;
+  let hintGeneratedAt = 0;
+  const HINT_COOLDOWN_MS = 60_000;
+  let hintTimer: ReturnType<typeof setTimeout> | undefined;
   const hasFilters = $derived(Boolean(app.globalSearchQuery.trim()));
   const sections = $derived(groupConversations(conversations));
 
@@ -89,7 +92,12 @@
     unlistenTranscript?.();
   });
 
-  $effect(() => { if (app.nodes.length) void generateSearchHints(); });
+  $effect(() => {
+    if (!app.nodes.length) return;
+    if (hintTimer) clearTimeout(hintTimer);
+    hintTimer = window.setTimeout(() => void generateSearchHints(), 1500);
+    return () => { if (hintTimer) { clearTimeout(hintTimer); hintTimer = undefined; } };
+  });
 
   $effect(() => {
     app.conversationSearchHints = searchHints;
@@ -142,8 +150,10 @@
   }
 
   async function generateSearchHints() {
-    if (generatedHints || !app.nodes.length) return;
+    if (!app.nodes.length) return;
+    if (generatedHints && Date.now() - hintGeneratedAt < HINT_COOLDOWN_MS) return;
     generatedHints = true;
+    hintGeneratedAt = Date.now();
     const { provider, key, endpoint, model } = chatProviderConfig(app.settings, app.providerKeys, app.providerModels, "conversations");
     if (!provider || !model || (!key && provider !== "grok")) return;
     try {

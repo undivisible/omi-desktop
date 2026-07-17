@@ -1,5 +1,14 @@
+import DOMPurify from "dompurify";
+
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
+}
+
+function sanitizeHtml(value: string): string {
+  if (typeof window !== "undefined") {
+    return DOMPurify.sanitize(value, { ALLOWED_TAGS: ["p", "br", "strong", "em", "del", "code", "pre", "a", "h1", "h2", "h3", "ul", "ol", "li", "blockquote"], ALLOWED_ATTR: ["href", "target", "rel"] });
+  }
+  return value.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "").replace(/<[^>]+ on\w+="[^"]*"/gi, "");
 }
 
 function renderPlain(value: string) {
@@ -81,5 +90,5 @@ export function renderMarkdown(markdown: string) {
     while (index < lines.length && lines[index].trim() && !/^```|^#{1,3}\s+|^> |^[-*+]\s+|^\d+\.\s+/.test(lines[index])) paragraph.push(lines[index++]);
     output.push(`<p>${paragraph.map(renderInline).join("<br>")}</p>`);
   }
-  return output.join("");
+  return sanitizeHtml(output.join(""));
 }

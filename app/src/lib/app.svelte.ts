@@ -55,6 +55,7 @@ export type SettingsSection =
   | "shortcuts"
   | "floatingBar"
   | "aiChat"
+  | "agents"
   | "accounts"
   | "assistants"
   | "advanced"
@@ -113,6 +114,8 @@ export const app = $state({
   helpLatestTimestamp: 0,
   capturing: false,
   startMeetingRequested: false,
+  floatingCommandBarOpen: false,
+  floatingCommandBarDraft: "",
   /** Saved API keys map (persisted inside settings JSON under providerKeys if present) */
   providerKeys: {} as Record<string, { key: string; endpoint?: string; model?: string; embeddingModel?: string }>,
   providerModels: {} as Record<string, string[]>,

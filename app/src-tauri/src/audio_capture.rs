@@ -27,6 +27,50 @@ use tauri::{Emitter, Manager};
 /// contract).
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 
+/// Fixed-capacity circular buffer for 16-bit PCM samples.
+/// Overwrites old data once full so a forgotten session cannot grow without
+/// limit (≈10 min at 16 kHz mono).
+pub struct AudioRingBuffer {
+    buf: Vec<i16>,
+    write: usize,
+    len: usize,
+    capacity: usize,
+}
+
+impl AudioRingBuffer {
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            buf: vec![0; capacity],
+            write: 0,
+            len: 0,
+            capacity,
+        }
+    }
+
+    pub fn push_samples(&mut self, samples: &[i16]) {
+        for &sample in samples {
+            self.buf[self.write] = sample;
+            self.write = (self.write + 1) % self.capacity;
+            if self.len < self.capacity {
+                self.len += 1;
+            }
+        }
+    }
+
+    pub fn drain(&mut self) -> Vec<i16> {
+        let mut out = Vec::with_capacity(self.len);
+        if self.len < self.capacity {
+            out.extend_from_slice(&self.buf[..self.len]);
+        } else {
+            out.extend_from_slice(&self.buf[self.write..]);
+            out.extend_from_slice(&self.buf[..self.write]);
+        }
+        self.write = 0;
+        self.len = 0;
+        out
+    }
+}
+
 /// Accumulated transcript for the active meeting-audio session.
 static TRANSCRIPT: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
 
@@ -49,7 +93,7 @@ static CAPTURE: LazyLock<Mutex<Option<AudioCapture>>> = LazyLock::new(|| Mutex::
 
 #[cfg(target_os = "macos")]
 mod platform {
-    use super::{pcm_to_mono_i16, resample_to_target, TARGET_SAMPLE_RATE};
+    use super::{pcm_to_mono_i16, resample_to_target, AudioRingBuffer, TARGET_SAMPLE_RATE};
     use corti_coreaudio::{CaptureSession, OutputLayout, TapTarget};
     use std::fs::File;
     use std::io::{Read, Seek, SeekFrom};
@@ -64,7 +108,7 @@ mod platform {
     /// A running system-audio capture. Dropping it stops the tap.
     pub struct AudioCapture {
         thread: Option<JoinHandle<()>>,
-        buffer: Arc<std::sync::Mutex<Vec<i16>>>,
+        buffer: Arc<std::sync::Mutex<AudioRingBuffer>>,
         running: Arc<AtomicBool>,
     }
 
@@ -74,8 +118,9 @@ mod platform {
         pub fn start() -> Result<Self, String> {
             let path = capture_path();
             let (ready_tx, ready_rx) = mpsc::sync_channel(1);
-            let buffer: Arc<std::sync::Mutex<Vec<i16>>> =
-                Arc::new(std::sync::Mutex::new(Vec::new()));
+            const MAX_SAMPLES: usize = 16_000 * 60 * 10;
+            let buffer: Arc<std::sync::Mutex<AudioRingBuffer>> =
+                Arc::new(std::sync::Mutex::new(AudioRingBuffer::new(MAX_SAMPLES)));
             let running = Arc::new(AtomicBool::new(true));
 
             let thread = std::thread::Builder::new()
@@ -138,11 +183,7 @@ mod platform {
         pub fn get_buffer(&self) -> Vec<i16> {
             self.buffer
                 .lock()
-                .map(|mut buffer| {
-                    let mut out = Vec::new();
-                    std::mem::swap(&mut out, &mut *buffer);
-                    out
-                })
+                .map(|mut buffer| buffer.drain())
                 .unwrap_or_default()
         }
     }
@@ -196,11 +237,11 @@ mod platform {
     }
 
     /// Read 16-bit PCM frames from the WAV (past the 44-byte header), resample
-    /// to 16 kHz mono, and append to the shared buffer.
+    /// to 16 kHz mono, and append to the shared ring buffer.
     fn stream_pcm(
         path: PathBuf,
         source_rate: u32,
-        buffer: Arc<std::sync::Mutex<Vec<i16>>>,
+        buffer: Arc<std::sync::Mutex<AudioRingBuffer>>,
         running: Arc<AtomicBool>,
     ) {
         let Ok(mut file) = File::open(path) else {
@@ -217,14 +258,7 @@ mod platform {
                     let mono = pcm_to_mono_i16(&bytes[..read]);
                     let resampled = resample_to_target(&mono, source_rate, TARGET_SAMPLE_RATE);
                     if let Ok(mut buf) = buffer.lock() {
-                        buf.extend_from_slice(&resampled);
-                        // Bound the buffer so a forgotten session can't grow
-                        // without limit (≈10 min at 16 kHz mono).
-                        const MAX_SAMPLES: usize = 16_000 * 60 * 10;
-                        if buf.len() > MAX_SAMPLES {
-                            let excess = buf.len() - MAX_SAMPLES;
-                            buf.drain(..excess);
-                        }
+                        buf.push_samples(&resampled);
                     }
                 }
                 Err(_) => break,
@@ -235,14 +269,14 @@ mod platform {
 
 #[cfg(not(target_os = "macos"))]
 mod platform {
-    use super::TARGET_SAMPLE_RATE;
+    use super::AudioRingBuffer;
     use std::sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     };
 
     pub struct AudioCapture {
-        buffer: Arc<std::sync::Mutex<Vec<i16>>>,
+        buffer: Arc<std::sync::Mutex<AudioRingBuffer>>,
         running: Arc<AtomicBool>,
     }
 
@@ -258,11 +292,7 @@ mod platform {
         pub fn get_buffer(&self) -> Vec<i16> {
             self.buffer
                 .lock()
-                .map(|mut buffer| {
-                    let mut out = Vec::new();
-                    std::mem::swap(&mut out, &mut *buffer);
-                    out
-                })
+                .map(|mut buffer| buffer.drain())
                 .unwrap_or_default()
         }
     }

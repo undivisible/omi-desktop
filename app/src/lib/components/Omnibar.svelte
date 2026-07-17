@@ -19,6 +19,7 @@
     searchWorkspaceFiles,
     createTask,
     extractKnowledge,
+    recordLocation,
   } from "$lib/tauri";
   import { fade } from "svelte/transition";
 
@@ -411,7 +412,18 @@
       return;
     }
     if (contextKey === "location") {
-      showToast("Location capture coming soon");
+      if (!("geolocation" in navigator)) {
+        showToast("Location capture coming soon");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          void recordLocation(position.coords.latitude, position.coords.longitude).catch(() => {
+            showToast("Location capture coming soon");
+          });
+        },
+        () => showToast("Location capture coming soon"),
+      );
       return;
     }
     app.activeThreadId = "";

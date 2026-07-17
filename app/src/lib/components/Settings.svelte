@@ -16,6 +16,7 @@
   import SettingsPrivacy from "./settings/SettingsPrivacy.svelte";
   import SettingsFloatingBar from "./settings/SettingsFloatingBar.svelte";
   import SettingsAIChat from "./settings/SettingsAIChat.svelte";
+  import SettingsAgents from "./settings/SettingsAgents.svelte";
   import SettingsAdvanced from "./settings/SettingsAdvanced.svelte";
   import SettingsShortcuts from "./settings/SettingsShortcuts.svelte";
   import SettingsAbout from "./settings/SettingsAbout.svelte";
@@ -31,6 +32,7 @@
     ["profile", "Profile", "person"],
     ["providers", "Providers", "key"],
     ["aiChat", "AI Chat", "smart_toy"],
+    ["agents", "Agent Tools", "smart_toy"],
     ["transcription", "Transcription", "mic"],
     ["location", "Location", "location_on"],
     ["memory", "Memory", "psychology"],
@@ -86,6 +88,7 @@
               {:else if id === "privacy"}<SettingsPrivacy />
               {:else if id === "floatingBar"}<SettingsFloatingBar />
               {:else if id === "aiChat"}<SettingsAIChat />
+              {:else if id === "agents"}<SettingsAgents />
               {:else if id === "advanced"}<SettingsAdvanced />
               {:else if id === "shortcuts"}<SettingsShortcuts />
               {:else if id === "account"}<SettingsAccount />
@@ -124,6 +127,7 @@
           {:else if app.settingsSection === "privacy"}<SettingsPrivacy />
           {:else if app.settingsSection === "floatingBar"}<SettingsFloatingBar />
           {:else if app.settingsSection === "aiChat"}<SettingsAIChat />
+          {:else if app.settingsSection === "agents"}<SettingsAgents />
           {:else if app.settingsSection === "advanced"}<SettingsAdvanced />
           {:else if app.settingsSection === "shortcuts"}<SettingsShortcuts />
           {:else if app.settingsSection === "account"}<SettingsAccount />

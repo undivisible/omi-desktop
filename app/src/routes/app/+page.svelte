@@ -8,6 +8,7 @@
   import Workspace from "$lib/components/Workspace.svelte";
   import Notch from "$lib/components/Notch.svelte";
   import MeetingOverlay from "$lib/components/MeetingOverlay.svelte";
+  import FloatingCommandBar from "$lib/components/FloatingCommandBar.svelte";
   import { listeningResumeKey } from "$lib/listening-resume";
   import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
   import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession, saveSettings, dictationStart, dictationStop, typeText } from "$lib/tauri";
@@ -243,6 +244,7 @@
         {/if}
       </div>
     </div>
+    <FloatingCommandBar />
   {/if}
 
   <Toast />

@@ -16,6 +16,7 @@ export type StoredChatThread = {
   messages: ChatMessage[];
   pinned?: boolean;
   project_id?: string | null;
+  personality?: string;
 };
 
 export type ProjectItem = {
@@ -211,7 +212,9 @@ export type Settings = {
   rewindRetentionDays?: number;
   systemAudioCaptureMode?: "always" | "onlyDuringMeetings" | "never";
   computerUseEnabled?: boolean;
+  cursorJiggleEnabled?: boolean;
   engine?: "direct" | "rotary";
+  rotaryScope?: string;
   companionThreadId?: string;
   sidebarOrder?: string[];
   hiddenSidebarItems?: string[];
@@ -281,7 +284,9 @@ export const defaultSettings = (): Settings => ({
   rewindCaptureInterval: 3,
   systemAudioCaptureMode: "onlyDuringMeetings",
   computerUseEnabled: false,
+  cursorJiggleEnabled: false,
   engine: "direct",
+  rotaryScope: "coding",
   langgraph: { endpoint: "http://localhost:8000", apiKey: "", enabled: false },
   sidebarOrder: [],
   hiddenSidebarItems: [],
@@ -648,6 +653,10 @@ export async function deleteChatThread(id: string): Promise<void> {
 
 export async function setChatThreadPinned(id: string, pinned: boolean): Promise<void> {
   await invoke("set_chat_thread_pinned", { id, pinned });
+}
+
+export async function setChatThreadPersonality(id: string, personality: string): Promise<void> {
+  await invoke("set_chat_thread_personality", { id, personality });
 }
 
 export async function listProjects(): Promise<Project[]> {
@@ -1760,4 +1769,20 @@ export async function setLocationConfig(
   captureMode: "significant" | "continuous",
 ): Promise<void> {
   await invoke("set_location_config", { enabled, precise, captureMode });
+}
+
+export async function recordLocation(lat: number, lon: number): Promise<void> {
+  await invoke("record_location", { lat, lon });
+}
+
+export async function startCursorJiggleDetection(): Promise<void> {
+  await invoke("start_cursor_jiggle_detection");
+}
+
+export async function stopCursorJiggleDetection(): Promise<void> {
+  await invoke("stop_cursor_jiggle_detection");
+}
+
+export async function simulateCursorJiggle(): Promise<void> {
+  await invoke("simulate_cursor_jiggle");
 }

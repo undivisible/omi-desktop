@@ -16,6 +16,7 @@
     saveChatDraft,
     saveSettings,
     setChatThreadPinned,
+    setChatThreadPersonality,
     startCapture,
     stopCapture,
     sttStart,
@@ -61,6 +62,7 @@
   let rightHover = $state(false);
   let leftTimer: ReturnType<typeof setTimeout> | undefined;
   let rightTimer: ReturnType<typeof setTimeout> | undefined;
+  let currentsModalOpen = $state(false);
   const streamingThreads = new Set<string>();
 
   onMount(() => {
@@ -113,14 +115,15 @@
   }
 
   const activeProvider = $derived(app.settings.provider);
-  const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
-  const chatProviders = $derived(connectedProviders(app.settings, app.providerKeys));
+  const activeModel = $derived.by(() => selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
+  const chatProviders = $derived.by(() => connectedProviders(app.settings, app.providerKeys));
   const activeProject = $derived(app.projects.find((project) => project.id === app.activeProjectId));
   const streamingText = $derived(app.busy && app.chat.at(-1)?.sender === "assistant" ? app.chat.at(-1)?.text || "" : "");
   const streamingLine = $derived(streamingText.trim().split(/\n+/).filter(Boolean).at(-1) || "Thinking through your context…");
 
-  const railThreads = $derived(
-    [...app.threads]
+  const railThreads = $derived.by(() => {
+    const query = app.globalSearchQuery.trim().toLowerCase();
+    return [...app.threads]
       .filter((thread) => {
         if (app.chatMode === "chat") return !thread.isCompanion && !thread.projectId;
         if (app.chatMode === "project") {
@@ -130,8 +133,12 @@
         if (app.chatMode === "companion") return thread.isCompanion || app.companionThreads.some((c) => c.id === thread.id);
         return true;
       })
-      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt),
-  );
+      .filter((thread) => {
+        if (!query) return true;
+        return thread.title.toLowerCase().includes(query) || thread.preview.toLowerCase().includes(query);
+      })
+      .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
+  });
 
   const currents = $derived(
     app.homeCards.filter((card) => ["task", "appointment", "current", "memory"].includes(card.kind)),
@@ -153,6 +160,11 @@
       t.isCompanion ||
       t.id === app.companionThreadId ||
       app.companionThreads.some((c) => c.id === t.id);
+    if (isCompanion && t.personality !== undefined) {
+      app.companionThreads = app.companionThreads.some((c) => c.id === t.id)
+        ? app.companionThreads.map((c) => (c.id === t.id ? { ...c, personality: t.personality || c.personality } : c))
+        : [...app.companionThreads, { id: t.id, title: t.title, personality: t.personality || "" }];
+    }
     if (t.projectId) {
       app.chatMode = "project";
     } else if (isCompanion) {
@@ -292,6 +304,7 @@
     const thread = { id, title: name, preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true, personality };
     try {
       await createChatThread(id, thread.title);
+      void setChatThreadPersonality(id, personality).catch(() => {});
       app.threads = [thread, ...app.threads];
       app.companionThreads = [...app.companionThreads, { id, title: name, personality }];
       newCompanionName = "";
@@ -466,6 +479,7 @@
     if (thread) {
       app.threads = app.threads.map((t) => (t.id === id ? { ...t, personality: trimmed } : t));
     }
+    void setChatThreadPersonality(id, trimmed).catch(() => {});
   }
 
   async function deleteCompanion(id: string) {
@@ -977,7 +991,7 @@
             <div class="currents-shell">
               <div class="currents-grid" style="--cols: {currentsCols}">
                 {#each currents.slice(0, 6) as card (card.id)}
-                  <button type="button" class="current-card" onclick={() => { if (card.target === "workspace") { app.screen = "workspace"; if (card.kind === "task") app.workspaceView = "tasks"; } else if (card.target === "timeline") { app.screen = "timeline"; app.timelineView = "memories"; } else { app.screen = "chat"; } }}>
+                  <button type="button" class="current-card" onclick={() => { if (card.id === "currents-hint") { currentsModalOpen = true; } else if (card.target === "workspace") { app.screen = "workspace"; if (card.kind === "task") app.workspaceView = "tasks"; } else if (card.target === "timeline") { app.screen = "timeline"; app.timelineView = "memories"; } else { app.screen = "chat"; } }}>
                     <div class="current-icon">
                       <MaterialIcon name={card.kind === "task" ? "task_alt" : card.kind === "appointment" ? "event" : card.kind === "memory" ? "psychology" : "notifications"} size={16} />
                     </div>
@@ -1060,6 +1074,27 @@
       <button type="button" class="context-item" role="menuitem" onclick={() => { editCompanionPersonality(contextMenu!.target); closeContextMenu(); }}>Edit personality</button>
       <button type="button" class="context-item danger" role="menuitem" onclick={() => { void deleteCompanion(contextMenu!.target); closeContextMenu(); }}>Delete</button>
     {/if}
+  </div>
+{/if}
+
+{#if currentsModalOpen}
+  <div class="modal-backdrop" role="presentation" tabindex="-1" onclick={(event) => { if (event.target === event.currentTarget) currentsModalOpen = false; }} onkeydown={(event) => { if (event.key === "Escape") currentsModalOpen = false; }}>
+    <div class="review-modal" role="dialog" aria-modal="true" aria-labelledby="currents-title" tabindex="-1" onkeydown={(event) => { if (event.key === "Escape") currentsModalOpen = false; }}>
+      <header>
+        <div>
+          <h2 id="currents-title">These are Currents</h2>
+          <p>Essential notifications, tasks, and memories that matter right now.</p>
+        </div>
+        <button type="button" aria-label="Close" onclick={() => (currentsModalOpen = false)}><MaterialIcon name="close" size={18} /></button>
+      </header>
+      <div class="currents-modal-body">
+        <p>Currents surface the most relevant things happening around you — upcoming tasks, appointments, memories, and timely updates — so you can act on them without digging through your history.</p>
+        <p>They update automatically as Omi learns what matters to you.</p>
+      </div>
+      <footer>
+        <button type="button" class="apply" onclick={() => (currentsModalOpen = false)}>Got it</button>
+      </footer>
+    </div>
   </div>
 {/if}
 
@@ -1532,6 +1567,20 @@
     from { opacity: 0; transform: translateY(4px) scale(0.98); }
     to { opacity: 1; transform: translateY(0) scale(1); }
   }
+  .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: rgba(0,0,0,.48); }
+  .review-modal { width: min(520px, 100%); max-height: min(560px, calc(100vh - 48px)); display: flex; flex-direction: column; border: 1px solid var(--border-strong); background: var(--bg); box-shadow: 0 16px 48px rgba(0,0,0,.3); }
+  .review-modal header { display: flex; align-items: center; justify-content: space-between; padding: 15px 18px; border-bottom: 1px solid var(--border-subtle); }
+  .review-modal h2 { margin: 0; font-size: 16px; color: var(--text); }
+  .review-modal header p { margin: 3px 0 0; color: var(--text-muted); font-size: 11px; }
+  .review-modal button { display: grid; place-items: center; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; }
+  .review-modal header button { width: 27px; height: 27px; }
+  .review-modal header button:hover { background: var(--bg-hover); color: var(--text); }
+  .review-modal footer { display: flex; align-items: center; justify-content: flex-end; padding: 15px 18px; border-top: 1px solid var(--border-subtle); }
+  .review-modal footer button { padding: 7px 10px; border: 0; background: var(--bg-element); color: var(--text); border-radius: 6px; cursor: pointer; }
+  .review-modal footer button.apply { background: var(--accent); color: #fff; }
+  .currents-modal-body { padding: 18px; color: var(--text); font-size: 13px; line-height: 1.6; overflow: auto; }
+  .currents-modal-body p { margin: 0 0 12px; }
+  .currents-modal-body p:last-child { margin-bottom: 0; }
   @media (prefers-reduced-motion: reduce) {
     .stream-marquee span, .streaming .text, .skeleton-line, .empty-chat, .current-card { animation: none; }
     .thread-rail, .mode-rail, .rail-section, .rail-btn, .current-card { transition: none; }

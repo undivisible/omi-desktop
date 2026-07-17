@@ -229,6 +229,24 @@ export const SETTINGS_INDEX: SettingSearchItem[] = [
     keywords: ["backend", "auth", "token", "firebase", "firestore", "project", "api.omi.me", "id token"],
   },
   {
+    sectionId: "agents",
+    sectionLabel: "Agent Tools",
+    settingLabel: "Agent engine",
+    keywords: ["agents", "agent tools", "rotary", "direct", "engine", "rx4", "computer use"],
+  },
+  {
+    sectionId: "agents",
+    sectionLabel: "Agent Tools",
+    settingLabel: "Rotary scope",
+    keywords: ["scope", "coding", "computer-use", "research", "general"],
+  },
+  {
+    sectionId: "agents",
+    sectionLabel: "Agent Tools",
+    settingLabel: "Skills and sessions",
+    keywords: ["skill", "session", "subagent", "mcp", "relay", "browser extension"],
+  },
+  {
     sectionId: "advanced",
     sectionLabel: "Advanced",
     settingLabel: "Browser extension",

@@ -100,6 +100,7 @@ pub struct ChatThread {
     pub updated_at: String,
     pub archived: bool,
     pub pinned: bool,
+    pub personality: String,
     pub messages: Vec<ChatMessage>,
 }
 

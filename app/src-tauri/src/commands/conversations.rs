@@ -6,6 +6,34 @@ use crate::{
     AppState,
 };
 
+const MAX_PROJECT_TITLE_LEN: usize = 512;
+const MAX_PROJECT_CONTENT_LEN: usize = 1_000_000;
+
+fn validate_project_title(title: &str) -> Result<(), String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("project title cannot be empty".to_string());
+    }
+    if title.len() > MAX_PROJECT_TITLE_LEN {
+        return Err(format!(
+            "project title exceeds {MAX_PROJECT_TITLE_LEN} characters"
+        ));
+    }
+    if title.contains("..") || title.chars().any(std::path::is_separator) {
+        return Err("project title cannot contain '..' or path separators".to_string());
+    }
+    Ok(())
+}
+
+fn validate_project_content(content: &str) -> Result<(), String> {
+    if content.len() > MAX_PROJECT_CONTENT_LEN {
+        return Err(format!(
+            "project content exceeds {MAX_PROJECT_CONTENT_LEN} bytes"
+        ));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn get_chat_threads(
     state: tauri::State<'_, AppState>,
@@ -51,6 +79,15 @@ pub fn set_chat_thread_pinned(
     pinned: bool,
 ) -> Result<(), String> {
     state.memory.set_chat_thread_pinned(&id, pinned)
+}
+
+#[tauri::command]
+pub fn set_chat_thread_personality(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    personality: String,
+) -> Result<(), String> {
+    state.memory.set_chat_thread_personality(&id, &personality)
 }
 
 #[tauri::command]
@@ -127,6 +164,8 @@ pub fn add_project_files(
             .get("content")
             .and_then(|value| value.as_str())
             .ok_or_else(|| "project file content is required".to_string())?;
+        validate_project_title(title)?;
+        validate_project_content(content)?;
         let id = file
             .get("id")
             .and_then(|value| value.as_str())
@@ -174,6 +213,8 @@ pub fn add_project_sources(
                 .get("content")
                 .and_then(|value| value.as_str())
                 .ok_or_else(|| "project source content is required".to_string())?;
+            validate_project_title(title)?;
+            validate_project_content(content)?;
             state
                 .memory
                 .add_project_item(&id, &project_id, title, content, source_type)?;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Button, Switch } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
-  import { saveSettings, enableNotchMode, disableNotchMode } from "$lib/tauri";
+  import { saveSettings, enableNotchMode, disableNotchMode, startCursorJiggleDetection, stopCursorJiggleDetection } from "$lib/tauri";
 
   async function toggleNotchPreview() {
     try {
@@ -30,6 +30,10 @@
                         <div class="setting-row">
                           <span>Notch overlay</span>
                           <Switch size="sm" checked={app.settings.notchEnabled} onCheckedChange={(notchEnabled) => { app.settings.notchEnabled = notchEnabled; debouncedSave(); }} aria-label="Notch overlay" />
+                        </div>
+                        <div class="setting-row">
+                          <span>Cursor jiggle summon</span>
+                          <Switch size="sm" checked={app.settings.cursorJiggleEnabled} onCheckedChange={async (cursorJiggleEnabled) => { app.settings.cursorJiggleEnabled = cursorJiggleEnabled; try { await saveSettings(app.settings); if (cursorJiggleEnabled) { await startCursorJiggleDetection(); } else { await stopCursorJiggleDetection(); } } catch (error) { showToast(error instanceof Error ? error.message : "Cursor jiggle update failed"); } }} aria-label="Cursor jiggle summon" />
                         </div>
                         <div class="setting-row">
                           <span>Capture</span>

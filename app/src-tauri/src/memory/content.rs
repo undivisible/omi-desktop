@@ -116,20 +116,49 @@ impl MemoryDb {
         self.create_note(&path, title, &body, Some(&summary), "calendar")
     }
 
-    pub fn list_nodes(&self) -> Result<Vec<MemoryNode>, String> {
-        let pages = self
-            .brain
-            .list_pages(None, 9999)
+    pub fn recent_node_labels(&self, limit: usize) -> Result<Vec<String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT title FROM pages
+                 WHERE tenant_id = 'default' AND deleted = 0 AND slug NOT IN ('user', 'omi')
+                 ORDER BY updated_at DESC LIMIT ?1",
+            )
             .map_err(|e| e.to_string())?;
-        Ok(pages
-            .into_iter()
-            .map(|p| MemoryNode {
-                id: p.slug,
-                label: p.title,
-                node_type: p.page_type,
-                created_at: String::new(),
+        let rows = stmt
+            .query_map([limit as i64], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn list_nodes(
+        &self,
+        limit: Option<usize>,
+        offset: Option<usize>,
+    ) -> Result<Vec<MemoryNode>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let limit = limit.unwrap_or(9999);
+        let offset = offset.unwrap_or(0);
+        let mut stmt = conn
+            .prepare(
+                "SELECT slug, title, page_type, updated_at FROM pages
+                 WHERE tenant_id = 'default' AND deleted = 0
+                 ORDER BY updated_at DESC LIMIT ?1 OFFSET ?2",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![limit as i64, offset as i64], |row| {
+                Ok(MemoryNode {
+                    id: row.get(0)?,
+                    label: row.get(1)?,
+                    node_type: row.get(2)?,
+                    created_at: row.get(3)?,
+                })
             })
-            .collect())
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
     }
 
     pub fn list_edges(&self) -> Result<Vec<MemoryEdge>, String> {
@@ -139,6 +168,39 @@ impl MemoryDb {
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
+                Ok(MemoryEdge {
+                    source: r.get(0)?,
+                    target: r.get(1)?,
+                    label: r.get(2)?,
+                    confidence: 1.0,
+                    created_at: String::new(),
+                    origin: String::new(),
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn list_edges_for_nodes(&self, ids: &[&str]) -> Result<Vec<MemoryEdge>, String> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let placeholders: String = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let sql = format!(
+            "SELECT from_slug, to_slug, rel FROM links
+             WHERE tenant_id = 'default'
+               AND (from_slug IN ({placeholders}) OR to_slug IN ({placeholders}))"
+        );
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let params: Vec<&dyn rusqlite::ToSql> = ids
+            .iter()
+            .chain(ids.iter())
+            .map(|id| id as &dyn rusqlite::ToSql)
+            .collect();
+        let rows = stmt
+            .query_map(&params[..], |r| {
                 Ok(MemoryEdge {
                     source: r.get(0)?,
                     target: r.get(1)?,
@@ -257,7 +319,7 @@ impl MemoryDb {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, title, updated_at, archived, pinned FROM chat_threads
+                "SELECT id, title, updated_at, archived, pinned, personality FROM chat_threads
                  WHERE archived = 0 ORDER BY pinned DESC, updated_at DESC, id DESC",
             )
             .map_err(|e| e.to_string())?;
@@ -269,6 +331,7 @@ impl MemoryDb {
                     row.get::<_, String>(2)?,
                     row.get::<_, i64>(3)? != 0,
                     row.get::<_, i64>(4)? != 0,
+                    row.get::<_, String>(5)?,
                 ))
             })
             .map_err(|e| e.to_string())?;
@@ -279,7 +342,7 @@ impl MemoryDb {
         drop(conn);
         threads
             .into_iter()
-            .map(|(id, title, updated_at, archived, pinned)| {
+            .map(|(id, title, updated_at, archived, pinned, personality)| {
                 Ok(ChatThread {
                     messages: self.list_chat_for_thread(&id)?,
                     id,
@@ -287,6 +350,7 @@ impl MemoryDb {
                     updated_at,
                     archived,
                     pinned,
+                    personality,
                 })
             })
             .collect()
@@ -298,7 +362,7 @@ impl MemoryDb {
         }
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "INSERT INTO chat_threads (id, title) VALUES (?1, ?2)
+            "INSERT INTO chat_threads (id, title, personality) VALUES (?1, ?2, '')
              ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated_at = datetime('now')",
             params![id, title],
         )
@@ -360,6 +424,20 @@ impl MemoryDb {
             .execute(
                 "UPDATE chat_threads SET pinned = ?1, updated_at = datetime('now') WHERE id = ?2",
                 params![i64::from(pinned), id],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("chat thread not found".to_string());
+        }
+        Ok(())
+    }
+
+    pub fn set_chat_thread_personality(&self, id: &str, personality: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE chat_threads SET personality = ?1, updated_at = datetime('now') WHERE id = ?2",
+                params![personality, id],
             )
             .map_err(|e| e.to_string())?;
         if changed == 0 {
@@ -940,19 +1018,18 @@ impl MemoryDb {
 
     pub fn finalize_conversation(&self, id: &str, title: &str) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        conn.execute_batch(&format!(
+        conn.execute(
             "UPDATE conversations SET
-                title = COALESCE(NULLIF('{}', ''), title),
+                title = COALESCE(NULLIF(?1, ''), title),
                 status = 'finalized',
                 ended_at = COALESCE(ended_at, datetime('now')),
                 duration_secs = CASE
                     WHEN ended_at IS NULL THEN CAST(ROUND((julianday('now') - julianday(started_at)) * 86400) AS INTEGER)
                     ELSE CAST(ROUND((julianday(ended_at) - julianday(started_at)) * 86400) AS INTEGER)
                 END
-             WHERE id = '{}'",
-            title.replace('\'', "''"),
-            id.replace('\'', "''"),
-        ))
+             WHERE id = ?2",
+            params![title, id],
+        )
         .map_err(|e| e.to_string())?;
         drop(conn);
         let transcript = self

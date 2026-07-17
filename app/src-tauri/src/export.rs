@@ -2,7 +2,7 @@
 //! Export to JSON, Markdown, CSV formats. Saved to user-chosen path.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::memory::MemoryDb;
 
@@ -22,6 +22,34 @@ fn desktop_path() -> PathBuf {
     }
 }
 
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn allowed_export_roots() -> Vec<PathBuf> {
+    let home = home_dir();
+    vec![
+        home.clone(),
+        home.join("Desktop"),
+        home.join("Documents"),
+        home.join("Downloads"),
+    ]
+}
+
+fn contains_parent_dir(path: &Path) -> bool {
+    path.components()
+        .any(|c| c == std::path::Component::ParentDir)
+}
+
+fn is_within_allowed_root(path: &Path) -> bool {
+    allowed_export_roots()
+        .iter()
+        .any(|root| path.starts_with(root))
+}
+
 fn export_path(destination: Option<&str>, file_name: String) -> Result<PathBuf, String> {
     match destination.map(str::trim) {
         Some("") => Err("An export destination is required".into()),
@@ -35,11 +63,18 @@ fn export_path(destination: Option<&str>, file_name: String) -> Result<PathBuf, 
                 })
                 .transpose()?
                 .unwrap_or_else(|| PathBuf::from(path));
-            if path.is_absolute() {
-                Ok(path)
-            } else {
-                Err("Export destination must be an absolute path".into())
+            if contains_parent_dir(&path) {
+                return Err("Export destination cannot contain '..' components".into());
             }
+            if !path.is_absolute() {
+                return Err("Export destination must be an absolute path".into());
+            }
+            if !is_within_allowed_root(&path) {
+                return Err(
+                    "Export destination must be inside the home, Desktop, Documents, or Downloads directory".into(),
+                );
+            }
+            Ok(path)
         }
         None => Ok(desktop_path().join(file_name)),
     }
@@ -232,13 +267,21 @@ pub fn export_insights_csv(
 #[cfg(test)]
 mod tests {
     use super::export_path;
-    use std::path::Path;
+
+    fn test_home() -> std::path::PathBuf {
+        std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("/Users/test"))
+    }
 
     #[test]
     fn uses_the_selected_absolute_export_path() {
+        let home = test_home();
+        let dest = home.join("Documents/omi.json");
         assert_eq!(
-            export_path(Some("/tmp/omi.json"), "fallback.json".into()).unwrap(),
-            Path::new("/tmp/omi.json")
+            export_path(Some(dest.to_str().unwrap()), "fallback.json".into()).unwrap(),
+            dest
         );
     }
 
@@ -251,14 +294,31 @@ mod tests {
     }
 
     #[test]
-    fn accepts_file_uri_export_paths() {
+    fn rejects_paths_outside_allowed_roots() {
         assert_eq!(
-            export_path(
-                Some("file:///tmp/omi%20export.json"),
-                "fallback.json".into()
-            )
-            .unwrap(),
-            Path::new("/tmp/omi export.json")
+            export_path(Some("/tmp/omi.json"), "fallback.json".into()).unwrap_err(),
+            "Export destination must be inside the home, Desktop, Documents, or Downloads directory"
+        );
+    }
+
+    #[test]
+    fn rejects_parent_dir_components() {
+        let home = test_home();
+        let dest = home.join("Documents/../secret.json");
+        assert_eq!(
+            export_path(Some(dest.to_str().unwrap()), "fallback.json".into()).unwrap_err(),
+            "Export destination cannot contain '..' components"
+        );
+    }
+
+    #[test]
+    fn accepts_file_uri_export_paths() {
+        let home = test_home();
+        let dest = home.join("Desktop/omi export.json");
+        let uri = format!("file://{}", dest.to_str().unwrap().replace(' ', "%20"));
+        assert_eq!(
+            export_path(Some(&uri), "fallback.json".into()).unwrap(),
+            dest
         );
     }
 }

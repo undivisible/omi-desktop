@@ -257,18 +257,27 @@ impl MemoryDb {
             });
         }
 
-        let existing_nodes = self.list_nodes()?;
-        for node in existing_nodes {
-            if node.id == "user" || node.id == "omi" {
-                node_ids.insert(node.id.clone());
-                nodes.push(node);
+        for anchor in ["user", "omi"] {
+            if node_ids.insert(anchor.to_string()) {
+                let (label, node_type) = if anchor == "user" {
+                    ("User Profile", "user")
+                } else {
+                    ("Omi Assistant", "agent")
+                };
+                nodes.push(MemoryNode {
+                    id: anchor.to_string(),
+                    label: label.to_string(),
+                    node_type: node_type.to_string(),
+                    created_at: String::new(),
+                });
             }
         }
 
-        let all_edges = self.list_edges()?;
+        let ids: Vec<&str> = node_ids.iter().map(|id| id.as_str()).collect();
+        let relevant_edges = self.list_edges_for_nodes(&ids)?;
         let mut edges: Vec<MemoryEdge> = Vec::new();
         let mut edge_set: HashSet<(String, String, String)> = HashSet::new();
-        for edge in all_edges {
+        for edge in relevant_edges {
             if node_ids.contains(&edge.source) && node_ids.contains(&edge.target) {
                 let key = (edge.source.clone(), edge.target.clone(), edge.label.clone());
                 if !edge_set.contains(&key) {

@@ -45,6 +45,7 @@
     getCrispUnread,
     getTrialMetadata,
     listLocationMemories,
+    setChatThreadPersonality,
     type LocationMemory,
   } from "$lib/tauri";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -67,8 +68,6 @@
   let editingCompanionId = $state("");
   let editingCompanionTitle = $state("");
   let editingCompanionPersonality = $state("");
-
-  let graphPoll: number | undefined;
 
   async function refreshHelpUnread() {
     if (!app.settings.authToken) return;
@@ -115,14 +114,17 @@
     } catch {}
   }
 
+  $effect(() => {
+    if (app.screen !== "timeline" || app.timelineView !== "memories") return;
+    const interval = window.setInterval(() => void refreshGraph(), 8000);
+    return () => clearInterval(interval);
+  });
+
   onMount(() => {
     void hydrateWorkspace();
     void listen("proactive-briefing", () => {
       void getProactiveBriefing().then((next) => { briefing = next; }).catch(() => {});
     }).then((unlisten) => { unlistenBriefing = unlisten; });
-    graphPoll = window.setInterval(() => {
-      if (app.screen === "timeline" && app.timelineView === "memories") void refreshGraph();
-    }, 8000);
     const onKey = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;
       if (!meta) return;
@@ -156,7 +158,6 @@
   });
 
   onDestroy(() => {
-    if (graphPoll) clearInterval(graphPoll);
     unlistenBriefing?.();
   });
 
@@ -181,6 +182,7 @@
           pinned: thread.pinned ?? false,
           projectId: thread.project_id,
           isCompanion: companionIds.has(thread.id),
+          personality: thread.personality,
         }));
       app.companionThreadId = app.settings.companionThreadId || "t-companion";
       const generalThread = app.threads.find((thread) => !thread.isCompanion);
@@ -233,6 +235,11 @@
   function openThread(id: string) {
     const t = app.threads.find((x) => x.id === id);
     const isCompanion = t?.isCompanion || id === app.companionThreadId;
+    if (isCompanion && t?.personality !== undefined) {
+      app.companionThreads = app.companionThreads.some((c) => c.id === t.id)
+        ? app.companionThreads.map((c) => (c.id === t.id ? { ...c, personality: t.personality || c.personality } : c))
+        : [...app.companionThreads, { id: t.id, title: t.title, personality: t.personality || "" }];
+    }
     app.chatMode = isCompanion ? "companion" : "chat";
     app.activeThreadId = id;
     app.chat = t?.messages ?? [];
@@ -351,6 +358,7 @@
       showToast(err instanceof Error ? err.message : "Could not create companion");
       return;
     }
+    void setChatThreadPersonality(id, personality).catch(() => {});
     const thread = { id, title: name, preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true, personality };
     app.threads = [thread, ...app.threads];
     app.companionThreads = [...app.companionThreads, { id, title: name, personality }];
@@ -385,6 +393,7 @@
     const personality = editingCompanionPersonality.trim();
     app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, title, personality } : c));
     app.threads = app.threads.map((t) => (t.id === id ? { ...t, title, personality } : t));
+    void setChatThreadPersonality(id, personality).catch(() => {});
     try {
       await renameChatThread(id, title);
     } catch {}

@@ -22,6 +22,10 @@ fn current_volume() -> Result<f64, String> {
 
 fn set_volume(value: f64) -> Result<(), String> {
     let value = value.clamp(0.0, 100.0);
+    let value = value.round() as i64;
+    if !(0..=100).contains(&value) {
+        return Err(format!("Volume out of range: {value}"));
+    }
     applescript(&format!("set volume output volume {value}"))?;
     Ok(())
 }

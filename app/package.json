@@ -26,6 +26,7 @@
     "@tauri-apps/plugin-dialog": "~2",
     "@tauri-apps/plugin-notification": "^2",
     "@tauri-apps/plugin-opener": "^2",
+    "dompurify": "^3.4.12",
     "kumo-svelte": "0.8.0",
     "maplibre-gl": "^5.24.0"
   },
@@ -35,6 +36,7 @@
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
     "@tailwindcss/vite": "^4.3.2",
     "@tauri-apps/cli": "^2",
+    "@types/dompurify": "^3.2.0",
     "svelte": "^5.55.7",
     "svelte-check": "^4.0.0",
     "tailwindcss": "^4.3.2",

@@ -51,6 +51,30 @@ Rules:
 - Keep it concise: maximum 8 entities and 12 relationships per extraction."#;
 
 const MAX_CONVERSATION_CHARS: usize = 4000;
+const MAX_EXTRACTION_JSON_LEN: usize = 100_000;
+const MAX_EXTRACTION_ENTITIES: usize = 32;
+const MAX_EXTRACTION_RELATIONSHIPS: usize = 48;
+
+fn validate_extraction_schema(result: &ExtractionResult) -> bool {
+    if result.entities.len() > MAX_EXTRACTION_ENTITIES
+        || result.relationships.len() > MAX_EXTRACTION_RELATIONSHIPS
+    {
+        return false;
+    }
+    result.entities.iter().all(|e| {
+        !e.label.trim().is_empty()
+            && !e.entity_type.trim().is_empty()
+            && e.label.len() <= 256
+            && e.entity_type.len() <= 64
+    }) && result.relationships.iter().all(|r| {
+        !r.source.trim().is_empty()
+            && !r.target.trim().is_empty()
+            && !r.label.trim().is_empty()
+            && r.source.len() <= 256
+            && r.target.len() <= 256
+            && r.label.len() <= 128
+    })
+}
 
 fn map_entity_type(raw: &str) -> &'static str {
     match raw.trim().to_lowercase().as_str() {
@@ -94,13 +118,7 @@ impl MemoryDb {
             trimmed
         };
 
-        let existing = self.list_nodes().unwrap_or_default();
-        let existing_labels: Vec<String> = existing
-            .iter()
-            .filter(|n| n.id != "user" && n.id != "omi")
-            .map(|n| n.label.clone())
-            .take(40)
-            .collect();
+        let existing_labels = self.recent_node_labels(40).unwrap_or_default();
 
         let existing_ctx = if existing_labels.is_empty() {
             String::from("No existing entities.")
@@ -288,10 +306,16 @@ impl MemoryDb {
 
 fn parse_extraction_response(content: &str) -> Option<ExtractionResult> {
     let trimmed = content.trim();
+    if trimmed.len() > MAX_EXTRACTION_JSON_LEN {
+        return None;
+    }
 
     // Try to find JSON in the response (LLMs sometimes wrap in markdown)
     let json_str = extract_json_block(trimmed)?;
     let parsed: ExtractionResult = serde_json::from_str(&json_str).ok()?;
+    if !validate_extraction_schema(&parsed) {
+        return None;
+    }
     if parsed.entities.is_empty() && parsed.relationships.is_empty() {
         return None;
     }
@@ -299,17 +323,26 @@ fn parse_extraction_response(content: &str) -> Option<ExtractionResult> {
 }
 
 fn extract_json_block(text: &str) -> Option<String> {
+    if text.len() > MAX_EXTRACTION_JSON_LEN {
+        return None;
+    }
     // Direct JSON parse
-    if serde_json::from_str::<ExtractionResult>(text).is_ok() {
-        return Some(text.to_string());
+    if let Ok(parsed) = serde_json::from_str::<ExtractionResult>(text) {
+        if validate_extraction_schema(&parsed) {
+            return Some(text.to_string());
+        }
     }
     // Find first { and last }
     let start = text.find('{')?;
     let end = text.rfind('}')?;
     if end > start {
         let candidate = &text[start..=end];
-        if serde_json::from_str::<ExtractionResult>(candidate).is_ok() {
-            return Some(candidate.to_string());
+        if candidate.len() <= MAX_EXTRACTION_JSON_LEN {
+            if let Ok(parsed) = serde_json::from_str::<ExtractionResult>(candidate) {
+                if validate_extraction_schema(&parsed) {
+                    return Some(candidate.to_string());
+                }
+            }
         }
     }
     // Try ```json block
@@ -317,8 +350,12 @@ fn extract_json_block(text: &str) -> Option<String> {
         let after = &text[code_start + 7..];
         if let Some(code_end) = after.find("```") {
             let candidate = after[..code_end].trim();
-            if serde_json::from_str::<ExtractionResult>(candidate).is_ok() {
-                return Some(candidate.to_string());
+            if candidate.len() <= MAX_EXTRACTION_JSON_LEN {
+                if let Ok(parsed) = serde_json::from_str::<ExtractionResult>(candidate) {
+                    if validate_extraction_schema(&parsed) {
+                        return Some(candidate.to_string());
+                    }
+                }
             }
         }
     }
@@ -327,8 +364,12 @@ fn extract_json_block(text: &str) -> Option<String> {
         let after = &text[code_start + 3..];
         if let Some(code_end) = after.find("```") {
             let candidate = after[..code_end].trim();
-            if serde_json::from_str::<ExtractionResult>(candidate).is_ok() {
-                return Some(candidate.to_string());
+            if candidate.len() <= MAX_EXTRACTION_JSON_LEN {
+                if let Ok(parsed) = serde_json::from_str::<ExtractionResult>(candidate) {
+                    if validate_extraction_schema(&parsed) {
+                        return Some(candidate.to_string());
+                    }
+                }
             }
         }
     }

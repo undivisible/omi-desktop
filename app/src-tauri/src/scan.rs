@@ -375,7 +375,7 @@ fn index_contents_dir(
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
 
-        if name.starts_with('.') && name != ".env" {
+        if name.starts_with('.') {
             if SKIP.iter().any(|s| *s == name) {
                 continue;
             }
@@ -497,8 +497,8 @@ fn walk(
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
 
-        // Skip hidden dirs/files (except .env files)
-        if name.starts_with('.') && name != ".env" {
+        // Skip hidden dirs/files (including .env files)
+        if name.starts_with('.') {
             if SKIP.iter().any(|s| *s == name) {
                 continue;
             }

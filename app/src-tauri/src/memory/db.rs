@@ -52,9 +52,10 @@ impl MemoryDb {
                 title TEXT NOT NULL,
                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
                 archived INTEGER NOT NULL DEFAULT 0,
-                pinned INTEGER NOT NULL DEFAULT 0
+                pinned INTEGER NOT NULL DEFAULT 0,
+                personality TEXT NOT NULL DEFAULT ''
             );
-            INSERT OR IGNORE INTO chat_threads (id, title) VALUES ('t-welcome', 'Welcome');",
+            INSERT OR IGNORE INTO chat_threads (id, title, personality) VALUES ('t-welcome', 'Welcome', '');",
         )
         .map_err(|e| format!("chat threads: {e}"))?;
         let has_archived = conn
@@ -89,9 +90,25 @@ impl MemoryDb {
             )
             .map_err(|e| format!("chat threads migration: {e}"))?;
         }
+        let has_personality = conn
+            .prepare("PRAGMA table_info(chat_threads)")
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get::<_, String>(1))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| format!("chat threads schema: {e}"))?
+            .iter()
+            .any(|column| column == "personality");
+        if !has_personality {
+            conn.execute(
+                "ALTER TABLE chat_threads ADD COLUMN personality TEXT NOT NULL DEFAULT ''",
+                [],
+            )
+            .map_err(|e| format!("chat threads migration: {e}"))?;
+        }
         conn.execute(
-            "INSERT INTO chat_threads (id, title, archived, pinned) VALUES ('t-companion', 'Companion', 0, 0)
-             ON CONFLICT(id) DO UPDATE SET title = 'Companion', archived = 0, pinned = 0",
+            "INSERT INTO chat_threads (id, title, archived, pinned, personality) VALUES ('t-companion', 'Companion', 0, 0, '')
+             ON CONFLICT(id) DO UPDATE SET title = 'Companion', archived = 0, pinned = 0, personality = COALESCE(personality, '')",
             [],
         )
         .map_err(|e| format!("companion thread: {e}"))?;
@@ -341,22 +358,27 @@ impl MemoryDb {
 
     pub fn graph(&self) -> Result<(Vec<MemoryNode>, Vec<MemoryEdge>), String> {
         const MAX_GRAPH_NODES: usize = 64;
-        let mut nodes = self.list_nodes()?;
-        if nodes.len() > MAX_GRAPH_NODES {
-            let meaningful = nodes
-                .iter()
-                .filter(|node| node.id != "user" && node.id != "omi")
-                .take(MAX_GRAPH_NODES.saturating_sub(2))
-                .cloned()
-                .collect::<Vec<_>>();
-            let anchors = nodes
-                .into_iter()
-                .filter(|node| node.id == "user" || node.id == "omi")
-                .collect::<Vec<_>>();
-            nodes = meaningful;
-            nodes.extend(anchors);
-            nodes.truncate(MAX_GRAPH_NODES);
+        let mut nodes = self.list_nodes(Some(MAX_GRAPH_NODES.saturating_sub(2)), None)?;
+        nodes.retain(|node| node.id != "user" && node.id != "omi");
+        let mut seen = std::collections::HashSet::new();
+        nodes.retain(|node| seen.insert(node.id.clone()));
+        if !nodes.iter().any(|node| node.id == "user") {
+            nodes.push(MemoryNode {
+                id: "user".into(),
+                label: "User Profile".into(),
+                node_type: "user".into(),
+                created_at: String::new(),
+            });
         }
+        if !nodes.iter().any(|node| node.id == "omi") {
+            nodes.push(MemoryNode {
+                id: "omi".into(),
+                label: "Omi Assistant".into(),
+                node_type: "agent".into(),
+                created_at: String::new(),
+            });
+        }
+        nodes.truncate(MAX_GRAPH_NODES);
         let keep = nodes
             .iter()
             .map(|node| node.id.as_str())

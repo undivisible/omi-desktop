@@ -1,20 +1,7 @@
-//! Real provider OAuth flows (not fake `omi-desktop` client ids).
+//! Real provider OAuth flows.
 //!
-//! ChatGPT / Codex: openclaw openai-chatgpt-oauth-flow
-//!   client_id app_EMoamEEZ73f0CkXaXp7hrann
-//!   authorize https://auth.openai.com/oauth/authorize
-//!   token     https://auth.openai.com/oauth/token
-//!   redirect  http://localhost:1455/auth/callback
-//!   PKCE S256
-//!
-//! xAI / Grok: pi-xai-oauth
-//!   client_id b1a00492-073a-47ea-816f-4c329264a828
-//!   issuer    https://auth.x.ai
-//!   redirect  http://127.0.0.1:56121/callback
-//!   PKCE S256
-//!
-//! Anthropic / Claude: no public browser OAuth client for third-party apps.
-//! Import Claude Code CLI credentials or accept a setup-token / API key.
+//! OAuth client IDs, authorization endpoints, and redirect URIs are loaded
+//! from the user settings file at runtime; do not hardcode or commit them.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -381,12 +368,9 @@ pub fn start_provider_oauth(
 }
 
 fn start_openai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
-    // Match Zed's openai_subscribed OAuth (crates/language_models/.../openai_subscribed.rs):
-    // - client_id app_EMoamEEZ73f0CkXaXp7hrann
-    // - redirect http://localhost:1455|1457/auth/callback only
-    // - scope openid profile email offline_access
-    // - originator=codex_cli_rs
-    // - start listener BEFORE opening browser
+    // OpenAI ChatGPT/Codex OAuth via openclaw.
+    // Redirect is restricted to localhost callback ports only.
+    // Start the listener BEFORE opening the browser.
     let provider = "openai";
     hub.set(provider, OAuthState::Pending);
     let (verifier, challenge) = pkce_pair();

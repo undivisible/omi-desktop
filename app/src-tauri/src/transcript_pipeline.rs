@@ -42,11 +42,13 @@ pub fn stage_conversation_for_sync(
     segments: &[ConversationSegment],
 ) -> Result<String, String> {
     let segments_json = segments_to_sync_json(segments);
-    let full_text = segments
-        .iter()
-        .map(|s| s.text.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut full_text = String::new();
+    for (index, segment) in segments.iter().enumerate() {
+        if index > 0 {
+            full_text.push(' ');
+        }
+        full_text.push_str(&segment.text);
+    }
     let entry = cloud_sync::stage_transcript(
         Some(conversation.id.clone()),
         &conversation.title,
@@ -60,14 +62,17 @@ pub fn stage_conversation_for_sync(
 /// Build a transcript string from segments for memory extraction.
 #[allow(dead_code)]
 pub fn transcript_from_segments(segments: &[ConversationSegment]) -> String {
-    segments
-        .iter()
-        .map(|s| {
-            let speaker = s.speaker_label.as_deref().unwrap_or("Speaker");
-            format!("{}: {}", speaker, s.text)
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut transcript = String::new();
+    for (index, segment) in segments.iter().enumerate() {
+        if index > 0 {
+            transcript.push('\n');
+        }
+        let speaker = segment.speaker_label.as_deref().unwrap_or("Speaker");
+        transcript.push_str(speaker);
+        transcript.push_str(": ");
+        transcript.push_str(&segment.text);
+    }
+    transcript
 }
 
 #[cfg(test)]

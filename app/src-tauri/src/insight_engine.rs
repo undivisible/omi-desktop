@@ -91,16 +91,16 @@ pub async fn analyze_with_llm(
     api_key: &str,
     endpoint: Option<&str>,
     model: &str,
-) -> Vec<InsightGen> {
-    let convos = memory.list_conversations(20).unwrap_or_default();
-    let tasks = memory.list_tasks(None).unwrap_or_default();
-    let focus = memory.list_focus_sessions(20).unwrap_or_default();
-    let (nodes, edges) = memory.graph().unwrap_or_default();
+) -> Result<Vec<InsightGen>, String> {
+    let convos = memory.list_conversations(20).map_err(|e| e.to_string())?;
+    let tasks = memory.list_tasks(None).map_err(|e| e.to_string())?;
+    let focus = memory.list_focus_sessions(20).map_err(|e| e.to_string())?;
+    let (nodes, edges) = memory.graph().map_err(|e| e.to_string())?;
     let scan = scan::cached_scan(memory, None);
 
     let context = build_context(&convos, &tasks, &focus, &nodes, &edges, &scan);
     if context.len() < 100 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     let user_msg = format!("{INSIGHT_PROMPT}\n\n--- USER DATA ---\n{context}");
@@ -119,10 +119,9 @@ pub async fn analyze_with_llm(
         xai_session: String::new(),
     };
 
-    let response = match crate::backend_bridge::chat_completion(req).await {
-        Ok(r) => r,
-        Err(_) => return Vec::new(),
-    };
+    let response = crate::backend_bridge::chat_completion(req)
+        .await
+        .map_err(|e| format!("insight LLM call failed: {e}"))?;
 
     parse_llm_insights(&response.content)
 }
@@ -248,12 +247,15 @@ fn build_context(
     ctx
 }
 
-fn parse_llm_insights(content: &str) -> Vec<InsightGen> {
+fn parse_llm_insights(content: &str) -> Result<Vec<InsightGen>, String> {
     let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
 
     // Try direct parse
     if let Ok(parsed) = serde_json::from_str::<LlmInsightResponse>(trimmed) {
-        return parsed.insights.into_iter().map(llm_to_gen).collect();
+        return Ok(parsed.insights.into_iter().map(llm_to_gen).collect());
     }
 
     // Find JSON block
@@ -262,7 +264,7 @@ fn parse_llm_insights(content: &str) -> Vec<InsightGen> {
             if end > start {
                 let candidate = &trimmed[start..=end];
                 if let Ok(parsed) = serde_json::from_str::<LlmInsightResponse>(candidate) {
-                    return parsed.insights.into_iter().map(llm_to_gen).collect();
+                    return Ok(parsed.insights.into_iter().map(llm_to_gen).collect());
                 }
             }
         }
@@ -274,7 +276,7 @@ fn parse_llm_insights(content: &str) -> Vec<InsightGen> {
         if let Some(code_end) = after.find("```") {
             let candidate = after[..code_end].trim();
             if let Ok(parsed) = serde_json::from_str::<LlmInsightResponse>(candidate) {
-                return parsed.insights.into_iter().map(llm_to_gen).collect();
+                return Ok(parsed.insights.into_iter().map(llm_to_gen).collect());
             }
         }
     }
@@ -285,12 +287,12 @@ fn parse_llm_insights(content: &str) -> Vec<InsightGen> {
         if let Some(code_end) = after.find("```") {
             let candidate = after[..code_end].trim();
             if let Ok(parsed) = serde_json::from_str::<LlmInsightResponse>(candidate) {
-                return parsed.insights.into_iter().map(llm_to_gen).collect();
+                return Ok(parsed.insights.into_iter().map(llm_to_gen).collect());
             }
         }
     }
 
-    Vec::new()
+    Err("LLM response did not contain valid insights JSON".to_string())
 }
 
 fn llm_to_gen(i: LlmInsight) -> InsightGen {
@@ -499,7 +501,7 @@ pub async fn generate_and_store_with_llm(
         return Err("No API key configured for AI insight generation".into());
     }
 
-    let llm_insights = analyze_with_llm(memory, api_key, endpoint, model).await;
+    let llm_insights = analyze_with_llm(memory, api_key, endpoint, model).await?;
     let mut stored = 0usize;
     for i in &llm_insights {
         memory
@@ -524,7 +526,7 @@ mod tests {
     #[test]
     fn parse_llm_insights_handles_plain_json() {
         let json = r#"{"insights":[{"headline":"Test","insight":"Test insight","reasoning":"Because","category":"productivity","confidence":0.8}]}"#;
-        let result = parse_llm_insights(json);
+        let result = parse_llm_insights(json).expect("should parse plain JSON");
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].headline, "Test");
         assert_eq!(result[0].source, "ai_analysis");
@@ -533,21 +535,22 @@ mod tests {
     #[test]
     fn parse_llm_insights_handles_markdown_wrapped_json() {
         let content = "Here are insights:\n```json\n{\"insights\":[{\"headline\":\"Focus\",\"insight\":\"You focus well\",\"reasoning\":\"Data shows it\",\"category\":\"productivity\",\"confidence\":0.9}]}\n```\nDone.";
-        let result = parse_llm_insights(content);
+        let result = parse_llm_insights(content).expect("should parse markdown wrapped JSON");
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].headline, "Focus");
     }
 
     #[test]
     fn parse_llm_insights_returns_empty_for_invalid_json() {
-        assert!(parse_llm_insights("not json").is_empty());
-        assert!(parse_llm_insights("").is_empty());
+        assert!(parse_llm_insights("not json").is_err());
+        let empty = parse_llm_insights("").expect("empty should be empty");
+        assert!(empty.is_empty());
     }
 
     #[test]
     fn parse_llm_insights_clamps_confidence() {
         let json = r#"{"insights":[{"headline":"Test","insight":"Test","reasoning":"R","category":"other","confidence":1.5}]}"#;
-        let result = parse_llm_insights(json);
+        let result = parse_llm_insights(json).expect("should parse and clamp");
         assert_eq!(result[0].confidence, 1.0);
     }
 }
