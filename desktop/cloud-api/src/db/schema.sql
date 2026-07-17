@@ -1,0 +1,156 @@
+-- Omi Cloud API — D1 schema
+-- All tables for the Cloudflare Workers backend that replaces the upstream
+-- Omi Python backend for the desktop app.
+
+-- Users: created on first authenticated request.
+CREATE TABLE IF NOT EXISTS users (
+  uid          TEXT PRIMARY KEY,
+  email        TEXT,
+  display_name TEXT,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+
+-- Knowledge graph nodes (per-user).
+CREATE TABLE IF NOT EXISTS kg_nodes (
+  uid        TEXT    NOT NULL,
+  id         TEXT    NOT NULL,
+  label      TEXT    NOT NULL,
+  node_type  TEXT    NOT NULL DEFAULT 'concept',
+  aliases    TEXT    NOT NULL DEFAULT '[]',
+  memory_ids TEXT    NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (uid, id)
+);
+CREATE INDEX IF NOT EXISTS idx_kg_nodes_uid ON kg_nodes(uid);
+
+-- Knowledge graph edges (per-user).
+CREATE TABLE IF NOT EXISTS kg_edges (
+  uid        TEXT    NOT NULL,
+  id         TEXT    NOT NULL,
+  source_id  TEXT    NOT NULL,
+  target_id  TEXT    NOT NULL,
+  label      TEXT    NOT NULL,
+  memory_ids TEXT    NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (uid, id)
+);
+CREATE INDEX IF NOT EXISTS idx_kg_edges_uid ON kg_edges(uid);
+CREATE INDEX IF NOT EXISTS idx_kg_edges_source ON kg_edges(uid, source_id);
+CREATE INDEX IF NOT EXISTS idx_kg_edges_target ON kg_edges(uid, target_id);
+
+-- FTS5 virtual table for full-text search over kg_nodes label + node_type.
+CREATE VIRTUAL TABLE IF NOT EXISTS kg_nodes_fts USING fts5(
+  uid UNINDEXED,
+  id UNINDEXED,
+  label,
+  node_type,
+  content='kg_nodes',
+  content_rowid='rowid'
+);
+
+-- Triggers to keep the FTS table in sync with kg_nodes.
+CREATE TRIGGER IF NOT EXISTS kg_nodes_ai AFTER INSERT ON kg_nodes BEGIN
+  INSERT INTO kg_nodes_fts(rowid, uid, id, label, node_type)
+  VALUES (new.rowid, new.uid, new.id, new.label, new.node_type);
+END;
+CREATE TRIGGER IF NOT EXISTS kg_nodes_ad AFTER DELETE ON kg_nodes BEGIN
+  INSERT INTO kg_nodes_fts(kg_nodes_fts, rowid, uid, id, label, node_type)
+  VALUES ('delete', old.rowid, old.uid, old.id, old.label, old.node_type);
+END;
+CREATE TRIGGER IF NOT EXISTS kg_nodes_au AFTER UPDATE ON kg_nodes BEGIN
+  INSERT INTO kg_nodes_fts(kg_nodes_fts, rowid, uid, id, label, node_type)
+  VALUES ('delete', old.rowid, old.uid, old.id, old.label, old.node_type);
+  INSERT INTO kg_nodes_fts(rowid, uid, id, label, node_type)
+  VALUES (new.rowid, new.uid, new.id, new.label, new.node_type);
+END;
+
+-- User subscriptions.
+CREATE TABLE IF NOT EXISTS user_subscriptions (
+  uid            TEXT PRIMARY KEY,
+  plan           TEXT NOT NULL DEFAULT 'free',
+  status         TEXT NOT NULL DEFAULT 'active',
+  trial_end_date INTEGER,
+  renews_at      INTEGER,
+  canceled_at    INTEGER,
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL
+);
+
+-- User trials.
+CREATE TABLE IF NOT EXISTS user_trials (
+  uid        TEXT PRIMARY KEY,
+  started_at INTEGER NOT NULL,
+  end_at     INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+-- App marketplace catalog.
+CREATE TABLE IF NOT EXISTS apps (
+  id              TEXT PRIMARY KEY,
+  name            TEXT    NOT NULL,
+  description     TEXT    NOT NULL DEFAULT '',
+  image_url       TEXT    NOT NULL DEFAULT '',
+  category        TEXT    NOT NULL DEFAULT 'Apps',
+  author          TEXT    NOT NULL DEFAULT '',
+  rating          REAL    NOT NULL DEFAULT 0,
+  reviews_count   INTEGER NOT NULL DEFAULT 0,
+  is_paid         INTEGER NOT NULL DEFAULT 0,
+  price           REAL    NOT NULL DEFAULT 0,
+  installed_count INTEGER NOT NULL DEFAULT 0,
+  capabilities    TEXT    NOT NULL DEFAULT '[]',
+  approval_status TEXT    NOT NULL DEFAULT 'approved',
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+);
+
+-- User-app enable/disable state.
+CREATE TABLE IF NOT EXISTS user_apps (
+  uid        TEXT    NOT NULL,
+  app_id     TEXT    NOT NULL,
+  enabled    INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (uid, app_id)
+);
+
+-- User payment (Stripe customer) records.
+CREATE TABLE IF NOT EXISTS user_payments (
+  uid         TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+
+-- Cloud sync jobs (audio file uploads).
+CREATE TABLE IF NOT EXISTS sync_jobs (
+  id              TEXT PRIMARY KEY,
+  uid             TEXT    NOT NULL,
+  conversation_id TEXT,
+  status          TEXT    NOT NULL DEFAULT 'queued',
+  file_key        TEXT    NOT NULL,
+  error           TEXT,
+  total_segments       INTEGER NOT NULL DEFAULT 0,
+  processed_segments   INTEGER NOT NULL DEFAULT 0,
+  successful_segments  INTEGER NOT NULL DEFAULT 0,
+  failed_segments      INTEGER NOT NULL DEFAULT 0,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sync_jobs_uid ON sync_jobs(uid);
+
+-- Desktop release metadata.
+CREATE TABLE IF NOT EXISTS desktop_releases (
+  id            TEXT PRIMARY KEY,
+  version       TEXT    NOT NULL,
+  channel       TEXT    NOT NULL DEFAULT 'stable',
+  download_url  TEXT    NOT NULL,
+  release_notes TEXT    NOT NULL DEFAULT '',
+  created_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_desktop_releases_channel ON desktop_releases(channel, created_at DESC);
+
+-- Speech profile upload records.
+CREATE TABLE IF NOT EXISTS speech_profiles (
+  uid        TEXT PRIMARY KEY,
+  file_key   TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);

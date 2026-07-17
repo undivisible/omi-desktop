@@ -1,0 +1,423 @@
+// Unit tests for route handlers — using mock bindings and injected auth.
+import { describe, expect, it, beforeEach } from "bun:test";
+import { Hono } from "hono";
+import type { Bindings, AuthContext } from "../src/lib/types";
+import { createMockBindings, MockD1Database } from "./mocks";
+
+import knowledgeGraph from "../src/routes/knowledge-graph";
+import users from "../src/routes/users";
+import apps from "../src/routes/apps";
+import sync from "../src/routes/sync";
+import speechProfile from "../src/routes/speech-profile";
+import payments from "../src/routes/payments";
+import desktopUpdates from "../src/routes/desktop-updates";
+import crisp from "../src/routes/crisp";
+import memories from "../src/routes/memories";
+
+type TestEnv = { Bindings: Bindings; Variables: { auth: AuthContext } };
+
+// Create a test app with mock auth injected (bypasses Firebase verification).
+function createTestApp(): Hono<TestEnv> {
+  const app = new Hono<TestEnv>();
+  const testAuth: AuthContext = { uid: "test-uid", email: "test@example.com" };
+
+  // Auth middleware that injects the test auth context.
+  app.use("*", async (c, next) => {
+    c.set("auth", testAuth);
+    await next();
+  });
+
+  app.route("/v1/knowledge-graph", knowledgeGraph);
+  app.route("/v1/users/me", users);
+  app.route("/v2/apps", apps);
+  app.route("/v1/apps", apps);
+  app.route("/v2/sync-local-files", sync);
+  app.route("/v3/upload-audio", speechProfile);
+  app.route("/v1/payments", payments);
+  app.route("/v1/crisp", crisp);
+  app.route("/v1/memories", memories);
+  app.route("/v2/desktop/download", desktopUpdates);
+
+  return app;
+}
+
+function createBindings(): Bindings {
+  return createMockBindings() as unknown as Bindings;
+}
+
+function getDb(bindings: Bindings): MockD1Database {
+  return bindings.DB as unknown as MockD1Database;
+}
+
+async function jsonBody(res: Response): Promise<Record<string, unknown>> {
+  return (await res.json()) as Record<string, unknown>;
+}
+
+describe("Knowledge graph routes", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    app = createTestApp();
+  });
+
+  it("GET /v1/knowledge-graph returns empty graph for new user", async () => {
+    const res = await app.request("/v1/knowledge-graph", {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.nodes).toEqual([]);
+    expect(body.edges).toEqual([]);
+  });
+
+  it("POST /v1/knowledge-graph/sync upserts nodes and edges", async () => {
+    const res = await app.request(
+      "/v1/knowledge-graph/sync",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nodes: [
+            { id: "acme", label: "Acme Corp", node_type: "concept" },
+            { id: "jane", label: "Jane Doe", node_type: "agent" },
+          ],
+          edges: [
+            { source_id: "jane", target_id: "acme", label: "works_at" },
+          ],
+        }),
+      },
+      bindings,
+    );
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.nodes_synced).toBe(2);
+    expect(body.edges_synced).toBe(1);
+
+    // Verify the graph now returns the synced data.
+    const getRes = await app.request("/v1/knowledge-graph", {}, bindings);
+    const getBody = await jsonBody(getRes);
+    const nodes = getBody.nodes as Array<{ id: string }>;
+    const edges = getBody.edges as Array<{ source_id: string; target_id: string; label: string }>;
+    expect(nodes.length).toBe(2);
+    expect(edges.length).toBe(1);
+    expect(edges[0].source_id).toBe("jane");
+    expect(edges[0].target_id).toBe("acme");
+    expect(edges[0].label).toBe("works_at");
+  });
+
+  it("POST /v1/knowledge-graph/sync handles empty body", async () => {
+    const res = await app.request(
+      "/v1/knowledge-graph/sync",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      },
+      bindings,
+    );
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.nodes_synced).toBe(0);
+    expect(body.edges_synced).toBe(0);
+  });
+});
+
+describe("User routes", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    app = createTestApp();
+  });
+
+  it("GET /v1/users/me/subscription returns free plan by default", async () => {
+    const res = await app.request("/v1/users/me/subscription", {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    const sub = body.subscription as { plan: string; status: string };
+    expect(sub.plan).toBe("free");
+    expect(sub.status).toBe("active");
+    expect(body.show_subscription_ui).toBe(true);
+    expect(body.transcription_seconds_limit).toBeGreaterThan(0);
+  });
+
+  it("GET /v1/users/me/trial returns expired trial for new user", async () => {
+    const res = await app.request("/v1/users/me/trial", {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.trial_expired).toBe(true);
+    expect(body.trial_remaining_seconds).toBe(0);
+    expect(body.plan_after_trial).toBe("free");
+  });
+});
+
+describe("Apps routes", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    // Seed default apps.
+    const db = getDb(bindings);
+    const ts = 0;
+    db.execute(
+      "INSERT INTO apps (id, name, description, image_url, category, author, rating, reviews_count, is_paid, price, installed_count, capabilities, approval_status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+      ["omni", "Omni", "Core memory", "", "Memory", "Omi", 5.0, 0, 0, 0, 0, "[]", "approved", ts, ts],
+    );
+    app = createTestApp();
+  });
+
+  it("GET /v2/apps returns marketplace listing in groups format", async () => {
+    const res = await app.request("/v2/apps?offset=0&limit=100", {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    const groups = body.groups as Array<{ capability: { title: string }; data: Array<{ id: string; name: string; enabled: boolean }> }>;
+    expect(groups).toBeDefined();
+    expect(groups.length).toBe(1);
+    expect(groups[0].capability.title).toBe("Apps");
+    expect(groups[0].data.length).toBe(1);
+    expect(groups[0].data[0].id).toBe("omni");
+    expect(groups[0].data[0].name).toBe("Omni");
+    expect(groups[0].data[0].enabled).toBe(false);
+    expect(body.total).toBe(1);
+  });
+
+  it("POST /v1/apps/enable enables an app", async () => {
+    const res = await app.request("/v1/apps/enable?app_id=omni", { method: "POST" }, bindings);
+    expect(res.status).toBe(200);
+
+    // Verify it's now enabled.
+    const getRes = await app.request("/v2/apps", {}, bindings);
+    const getBody = await jsonBody(getRes);
+    const data = getBody.groups as Array<{ data: Array<{ id: string; enabled: boolean }> }>;
+    const omni = data[0].data.find((a) => a.id === "omni");
+    expect(omni?.enabled).toBe(true);
+  });
+
+  it("POST /v1/apps/disable disables an app", async () => {
+    // Enable first.
+    await app.request("/v1/apps/enable?app_id=omni", { method: "POST" }, bindings);
+    // Then disable.
+    const res = await app.request("/v1/apps/disable?app_id=omni", { method: "POST" }, bindings);
+    expect(res.status).toBe(200);
+
+    const getRes = await app.request("/v2/apps", {}, bindings);
+    const getBody = await jsonBody(getRes);
+    const data = getBody.groups as Array<{ data: Array<{ id: string; enabled: boolean }> }>;
+    const omni = data[0].data.find((a) => a.id === "omni");
+    expect(omni?.enabled).toBe(false);
+  });
+
+  it("POST /v1/apps/enable returns 400 without app_id", async () => {
+    const res = await app.request("/v1/apps/enable", { method: "POST" }, bindings);
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("Sync routes", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    app = createTestApp();
+  });
+
+  it("POST /v2/sync-local-files accepts audio upload and returns job_id", async () => {
+    const formData = new FormData();
+    formData.append("files", new File([new Uint8Array([1, 2, 3])], "audio.wav", { type: "audio/wav" }));
+
+    const res = await app.request("/v2/sync-local-files?conversation_id=conv-1", {
+      method: "POST",
+      body: formData,
+    }, bindings);
+    expect(res.status).toBe(202);
+    const body = await jsonBody(res);
+    expect(body.job_id).toBeDefined();
+    expect(body.status).toBe("queued");
+  });
+
+  it("GET /v2/sync-local-files/:job_id returns job status", async () => {
+    // Upload first.
+    const formData = new FormData();
+    formData.append("files", new File([new Uint8Array([1, 2, 3])], "audio.wav"));
+    const uploadRes = await app.request("/v2/sync-local-files", {
+      method: "POST",
+      body: formData,
+    }, bindings);
+    const uploadBody = await jsonBody(uploadRes);
+    const jobId = uploadBody.job_id as string;
+
+    // Fetch status.
+    const res = await app.request(`/v2/sync-local-files/${jobId}`, {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.job_id).toBe(jobId);
+    expect(body.status).toBe("queued");
+    expect(body.total_segments).toBe(0);
+  });
+
+  it("GET /v2/sync-local-files/:job_id returns 404 for unknown job", async () => {
+    const res = await app.request("/v2/sync-local-files/nonexistent-job", {}, bindings);
+    expect(res.status).toBe(404);
+  });
+
+  it("POST /v2/sync-local-files returns 400 without file", async () => {
+    const res = await app.request("/v2/sync-local-files", {
+      method: "POST",
+      body: new FormData(),
+    }, bindings);
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("Speech profile route", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    app = createTestApp();
+  });
+
+  it("POST /v3/upload-audio accepts audio upload", async () => {
+    const formData = new FormData();
+    formData.append("file", new File([new Uint8Array([1, 2, 3])], "speech.wav", { type: "audio/wav" }));
+
+    const res = await app.request("/v3/upload-audio", {
+      method: "POST",
+      body: formData,
+    }, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.status).toBe("ok");
+    expect(body.url).toContain("speech-profiles/");
+  });
+
+  it("POST /v3/upload-audio returns 400 without file", async () => {
+    const res = await app.request("/v3/upload-audio", {
+      method: "POST",
+      body: new FormData(),
+    }, bindings);
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("Payments route", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    app = createTestApp();
+  });
+
+  it("POST /v1/payments/customer-portal returns a URL", async () => {
+    const res = await app.request("/v1/payments/customer-portal", { method: "POST" }, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.url).toBeDefined();
+    expect(body.url).toMatch(/^https:\/\//);
+  });
+});
+
+describe("Desktop updates route", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    // Seed a release.
+    const db = getDb(bindings);
+    db.execute(
+      "INSERT INTO desktop_releases (id, version, channel, download_url, release_notes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+      ["r1", "1.2.3", "stable", "https://example.com/download", "Release notes", 1000],
+    );
+    app = createTestApp();
+  });
+
+  it("GET /v2/desktop/download/latest returns release info as JSON", async () => {
+    const res = await app.request("/v2/desktop/download/latest?channel=stable", {
+      headers: { Accept: "application/json" },
+    }, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.version).toBe("1.2.3");
+    expect(body.download_url).toBe("https://example.com/download");
+    expect(body.manual_download_url).toBe("https://example.com/download");
+    expect(body.channel).toBe("stable");
+    expect(body.created_at).toBe(1000);
+  });
+
+  it("GET /v2/desktop/download/latest redirects for browser requests", async () => {
+    const res = await app.request("/v2/desktop/download/latest?channel=stable", {
+      headers: { Accept: "text/html" },
+    }, bindings);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe("https://example.com/download");
+  });
+
+  it("GET /v2/desktop/download/latest returns 404 for unknown channel", async () => {
+    const res = await app.request("/v2/desktop/download/latest?channel=beta", {
+      headers: { Accept: "application/json" },
+    }, bindings);
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("Crisp route", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    app = createTestApp();
+  });
+
+  it("GET /v1/crisp/unread returns stub with zero unread", async () => {
+    const res = await app.request("/v1/crisp/unread?since=123", {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.unread_count).toBe(0);
+    expect(body.messages).toEqual([]);
+  });
+});
+
+describe("Memories search route", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    app = createTestApp();
+    // Seed some nodes.
+    const db = getDb(bindings);
+    db.execute(
+      "INSERT INTO kg_nodes (uid, id, label, node_type, aliases, memory_ids, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+      ["test-uid", "acme", "Acme Corp", "concept", "[]", "[]", 0],
+    );
+    db.execute(
+      "INSERT INTO kg_nodes (uid, id, label, node_type, aliases, memory_ids, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+      ["test-uid", "jane", "Jane Doe", "agent", "[]", "[]", 0],
+    );
+  });
+
+  it("GET /v1/memories/search returns empty for empty query", async () => {
+    const res = await app.request("/v1/memories/search?q=", {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    expect(body.hits).toEqual([]);
+  });
+
+  it("GET /v1/memories/search returns matching nodes", async () => {
+    const res = await app.request("/v1/memories/search?q=Acme&limit=10", {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res);
+    const hits = body.hits as Array<{ id: string; title: string; score: number; source_type: string }>;
+    expect(hits.length).toBeGreaterThanOrEqual(1);
+    const acme = hits.find((h) => h.title === "Acme Corp");
+    expect(acme).toBeDefined();
+    expect(acme?.source_type).toBe("concept");
+  });
+});
