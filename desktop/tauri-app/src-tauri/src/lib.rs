@@ -160,7 +160,11 @@ use commands::conversations::{
 use local_stt_manager::{
     disable_local_diarization, is_local_diarization_ready, prepare_local_diarization,
 };
-use memory::{FocusSession, LiveNote, MeetingBrief, MemoryDb, MemorySearchHit, StoredInsight};
+use memory::project_chat::{project_chat_sources, project_items_all};
+use memory::{
+    ask_memory as memory_ask, AskMemoryResult, FocusSession, LiveNote, MeetingBrief, MemoryDb,
+    MemoryEdge, MemoryNode, MemorySearchHit, MemorySource, StoredInsight,
+};
 
 pub struct AppState {
     pub memory: Arc<MemoryDb>,
@@ -1897,6 +1901,72 @@ fn search_memories(
         .into_iter()
         .map(|(id, title, score)| MemorySearchHit { id, title, score })
         .collect())
+}
+
+#[tauri::command]
+fn search_memory_sources(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<MemorySource>, String> {
+    state
+        .memory
+        .search_memory_sources(query.trim(), limit.unwrap_or(16))
+}
+
+#[tauri::command]
+async fn ask_memory(
+    state: tauri::State<'_, AppState>,
+    input: AskMemoryInput,
+) -> Result<AskMemoryResult, String> {
+    memory_ask(
+        &state.memory,
+        &input.query,
+        &input.model,
+        &input.api_key,
+        input.endpoint.as_deref(),
+    )
+    .await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AskMemoryInput {
+    query: String,
+    model: String,
+    api_key: String,
+    endpoint: Option<String>,
+}
+
+#[tauri::command]
+fn search_local_emails(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<MemorySource>, String> {
+    state.memory.local_emails(query.trim(), limit.unwrap_or(16))
+}
+
+#[tauri::command]
+fn search_workspace_files(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<MemorySource>, String> {
+    state
+        .memory
+        .workspace_file_sources(query.trim(), limit.unwrap_or(16))
+}
+
+#[tauri::command]
+fn research_graph(
+    state: tauri::State<'_, AppState>,
+    query: String,
+    limit: Option<usize>,
+) -> Result<(Vec<MemoryNode>, Vec<MemoryEdge>), String> {
+    state
+        .memory
+        .research_graph(query.trim(), limit.unwrap_or(32))
 }
 
 #[tauri::command]
@@ -4215,6 +4285,8 @@ pub fn run() {
             create_project,
             set_project_instructions,
             set_project_item_context_mode,
+            project_chat_sources,
+            project_items_all,
             link_project_chat,
             add_project_files,
             add_project_sources,
@@ -4343,6 +4415,11 @@ pub fn run() {
             download_local_stt_model,
             delete_local_stt_model,
             search_memories,
+            search_memory_sources,
+            ask_memory,
+            search_local_emails,
+            search_workspace_files,
+            research_graph,
             create_active_meeting_record,
             create_active_meeting_action,
             gmail_sync,

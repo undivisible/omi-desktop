@@ -51,6 +51,28 @@ export type MemorySearchHit = {
   score: number;
 };
 
+export type MemorySource = {
+  id: string;
+  title: string;
+  source_type: string;
+  source: string;
+  body: string;
+  score: number;
+};
+
+export type AskMemoryInput = {
+  query: string;
+  model: string;
+  apiKey: string;
+  endpoint?: string;
+};
+
+export type AskMemoryResult = {
+  answer: string;
+  sources: MemorySource[];
+  model: string;
+};
+
 export type MemoryEdge = {
   source: string;
   target: string;
@@ -624,7 +646,7 @@ export async function linkProjectChat(projectId: string, threadId: string): Prom
 }
 
 export async function setProjectInstructions(projectId: string, instructions: string): Promise<void> {
-  await invoke("set_project_instructions", { projectId, instructions });
+  await invoke("set_project_instructions", { id: projectId, instructions });
 }
 
 export async function setProjectItemContextMode(id: string, contextMode: ProjectItem["context_mode"]): Promise<void> {
@@ -637,6 +659,26 @@ export async function addProjectFiles(projectId: string, files: Array<{ id: stri
 
 export async function searchMemories(query: string, limit = 24): Promise<MemorySearchHit[]> {
   return invoke<MemorySearchHit[]>("search_memories", { query, limit });
+}
+
+export async function searchMemorySources(query: string, limit = 16): Promise<MemorySource[]> {
+  return invoke<MemorySource[]>("search_memory_sources", { query, limit });
+}
+
+export async function askMemory(input: AskMemoryInput): Promise<AskMemoryResult> {
+  return invoke<AskMemoryResult>("ask_memory", { input });
+}
+
+export async function searchLocalEmails(query: string, limit = 16): Promise<MemorySource[]> {
+  return invoke<MemorySource[]>("search_local_emails", { query, limit });
+}
+
+export async function searchWorkspaceFiles(query: string, limit = 16): Promise<MemorySource[]> {
+  return invoke<MemorySource[]>("search_workspace_files", { query, limit });
+}
+
+export async function researchGraph(query: string, limit = 32): Promise<[MemoryNode[], MemoryEdge[]]> {
+  return invoke<[MemoryNode[], MemoryEdge[]]>("research_graph", { query, limit });
 }
 
 export async function getMemoryGraph(authToken?: string): Promise<[MemoryNode[], MemoryEdge[]]> {

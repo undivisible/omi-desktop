@@ -28,6 +28,7 @@ export type AppScreen =
   | "insights"
   | "context"
   | "notes"
+  | "research"
   | "devices"
   | "settings";
 

@@ -23,6 +23,8 @@
   import Chat from "./Chat.svelte";
   import Notes from "./Notes.svelte";
   import Calendar from "./Calendar.svelte";
+  import Research from "./Research.svelte";
+  import ProjectSourcesPanel from "./ProjectSourcesPanel.svelte";
   import OnboardingStepDevice from "./onboarding/OnboardingStepDevice.svelte";
   import Conversations from "./Conversations.svelte";
   import Memories from "./Memories.svelte";
@@ -675,6 +677,8 @@
               <Rewind />
             {:else if app.screen === "memories"}
               <Memories />
+            {:else if app.screen === "research"}
+              <div class="list-page full"><Research /></div>
             {:else if app.screen === "notes"}
               <div class="list-page full"><Notes /></div>
             {:else if app.screen === "calendar"}
@@ -704,7 +708,7 @@
                       <label for="project-instructions">Project instructions</label>
                       <textarea id="project-instructions" bind:value={projectInstructions} placeholder="How should Omi use this project’s context?"></textarea>
                       <div class="project-instructions-footer"><span>Applied before project context.</span><button type="button" class="project-save" onclick={() => void saveProjectInstructions()} disabled={projectSaving}>Save</button></div>
-                      <section class="project-context" aria-label="Project sources"><h3>Context</h3><div class="project-source-list"><div class="project-source automatic"><MaterialIcon name="psychology" size={16} /><div><strong>Omi context</strong><span>Automatically available to this project</span></div></div>{#each activeProject.files as file (file.id)}<div class="project-source"><MaterialIcon name="attach_file" size={16} /><div><strong>{file.title}</strong><span>File</span></div><select value={file.context_mode} onchange={(event) => void setProjectSourceMode(file.id, (event.currentTarget as HTMLSelectElement).value as "automatic" | "always" | "exclude")} aria-label={`Context mode for ${file.title}`}><option value="automatic">Automatic</option><option value="always">Always include</option><option value="exclude">Exclude</option></select></div>{/each}{#each activeProject.sources as source (source.id)}<div class="project-source"><MaterialIcon name="chat" size={16} /><div><strong>{source.title}</strong><span>Chat</span></div><select value={source.context_mode} onchange={(event) => void setProjectSourceMode(source.id, (event.currentTarget as HTMLSelectElement).value as "automatic" | "always" | "exclude")} aria-label={`Context mode for ${source.title}`}><option value="automatic">Automatic</option><option value="always">Always include</option><option value="exclude">Exclude</option></select></div>{/each}</div></section>
+                      <section class="project-context" aria-label="Project sources"><h3>Context</h3><ProjectSourcesPanel projectId={activeProject.id} onSourceClick={(source) => showToast(`Source: ${source.title}`)} /></section>
                     </section>
                   {:else}<div class="project-empty">Create or select a project to set its context.</div>{/if}
                 </div>
@@ -921,13 +925,6 @@
   .project-save { padding: 7px 10px; background: var(--bg-element); color: var(--text); }
   .project-context { margin-top: 28px; }
   .project-context h3 { margin: 0 0 10px; color: var(--text); font-size: 13px; }
-  .project-source-list { border-top: 1px solid var(--border-subtle); }
-  .project-source { display: flex; align-items: flex-start; gap: 10px; padding: 11px 4px; border-bottom: 1px solid var(--border-subtle); color: var(--text-muted); }
-  .project-source.automatic { color: var(--text); }
-  .project-source div { min-width: 0; display: grid; gap: 2px; }
-  .project-source select { margin-left: auto; border: 1px solid var(--border-subtle); background: var(--bg-elevated); color: var(--text); font: inherit; font-size: 11px; padding: 4px 6px; }
-  .project-source strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; font-weight: 500; }
-  .project-source span { color: var(--text-muted); font-size: 11px; }
   .project-empty { color: var(--text-muted); padding: 18px 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
   @media (max-width: 720px) {
     .projects-page { padding: 24px 16px; }

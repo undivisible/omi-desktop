@@ -13,13 +13,13 @@ test("mobile nav surfaces Settings as the last tab", () => {
   expect(mobileNav.at(-1)?.id).toBe("settings");
 });
 
-test("desktop nav exposes all eight tabs", () => {
-  expect(desktopNav.length).toBe(8);
+test("desktop nav exposes all nine tabs", () => {
+  expect(desktopNav.length).toBe(9);
 });
 
-test("desktop nav lists Home, Conversations, Memories, Tasks, Rewind, Focus, Insights, and Notes", () => {
+test("desktop nav lists Home, Conversations, Memories, Research, Tasks, Rewind, Focus, Insights, and Notes", () => {
   expect(desktopNav.map((item) => item.label).join(",")).toBe(
-    "Home,Conversations,Memories,Tasks,Rewind,Focus,Insights,Notes",
+    "Home,Conversations,Memories,Research,Tasks,Rewind,Focus,Insights,Notes",
   );
 });
 
@@ -34,7 +34,7 @@ test("navItemsForMobile returns the mobile set when mobile is true", () => {
 
 test("navItemsForMobile returns the desktop set when mobile is false", () => {
   expect(navItemsForMobile(false)).toBe(desktopNav);
-  expect(navItemsForMobile(false).length).toBe(8);
+  expect(navItemsForMobile(false).length).toBe(9);
 });
 
 test("every nav item carries an icon and a non-empty label", () => {

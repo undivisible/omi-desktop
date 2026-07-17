@@ -13,6 +13,7 @@ export const sidebarItems: SidebarItem[] = [
   { id: "projects", label: "Projects", icon: "folder", screen: "projects" },
   { id: "conversations", label: "Conversations", icon: "forum", screen: "conversations" },
   { id: "memories", label: "Memories", icon: "psychology", screen: "memories" },
+  { id: "research", label: "Research", icon: "hub", screen: "research" },
   { id: "tasks", label: "Tasks", icon: "task_alt", screen: "tasks" },
   { id: "rewind", label: "Rewind", icon: "history", screen: "rewind" },
   { id: "focus", label: "Focus", icon: "center_focus_strong", screen: "focus" },
