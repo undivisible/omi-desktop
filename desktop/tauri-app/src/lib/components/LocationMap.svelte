@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import maplibregl, { type Map, type Marker, type Popup } from "maplibre-gl";
-  import "maplibre-gl/style.css";
+  import "maplibre-gl/dist/maplibre-gl.css";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import type { LocationMemory } from "$lib/tauri";
 
