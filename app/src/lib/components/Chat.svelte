@@ -544,7 +544,7 @@
         if (!connectedProviders(app.settings, app.providerKeys).includes("langgraph")) {
           throw new Error("Enable LangGraph in Settings → Providers.");
         }
-        const systemPrompt = chatSystemPrompt(app.settings.systemPrompt);
+        const systemPrompt = chatSystemPrompt(app.settings.systemPrompt, app.settings);
         const langgraphMessages = [
           ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
           ...providerMessages.map((m) => ({ role: m.sender === "user" ? "user" : "assistant", content: m.text })),
@@ -575,7 +575,7 @@
         throw new Error("This provider needs an API key for chat.");
       }
       if (!model) throw new Error("Choose a model after connecting this provider.");
-      const systemPrompt = chatSystemPrompt(app.settings.systemPrompt);
+      const systemPrompt = chatSystemPrompt(app.settings.systemPrompt, app.settings);
       const result = await chatCompletion({
         threadId,
         messages: [{ role: "system", content: systemPrompt }, ...providerMessages.map((m) => ({ role: m.sender === "user" ? "user" : "assistant", content: m.text }))],
