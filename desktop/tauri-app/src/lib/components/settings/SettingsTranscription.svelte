@@ -8,6 +8,7 @@
     listLocalSttModels,
     downloadLocalSttModel,
     deleteLocalSttModel,
+    prepareLocalDiarization,
     type LocalSttModel,
   } from "$lib/tauri";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
@@ -32,6 +33,7 @@
   let models = $state<LocalSttModel[]>([]);
   let loading = $state(false);
   let downloading = $state<string | null>(null);
+  let diarizeDownloading = $state<string | null>(null);
   let progress = $state<{ name: string; downloaded: number; total: number } | null>(null);
   let error = $state<string | null>(null);
   let unlistenProgress: (() => void) | null = null;
@@ -84,6 +86,20 @@
       await refreshModels();
     } catch (e) {
       error = e instanceof Error ? e.message : "Delete failed";
+    }
+  }
+
+  async function prepareDiarizeModel(name: string) {
+    if (diarizeDownloading) return;
+    diarizeDownloading = name;
+    error = null;
+    try {
+      await prepareLocalDiarization(name);
+      await refreshModels();
+    } catch (e) {
+      error = e instanceof Error ? e.message : "Could not prepare diarization model";
+    } finally {
+      diarizeDownloading = null;
     }
   }
 
@@ -160,6 +176,26 @@
     <div class="setting-row"><span>Use GPU / ANE</span>
       <Switch size="sm" checked={app.settings.localSttUseGpu ?? true} onCheckedChange={(localSttUseGpu) => { app.settings.localSttUseGpu = localSttUseGpu; debouncedSave(); }} aria-label="Use GPU for local STT" />
     </div>
+
+    <div class="setting-row"><span>Speaker diarization</span>
+      <Switch size="sm" checked={app.settings.localSttDiarize ?? false} onCheckedChange={(localSttDiarize) => { app.settings.localSttDiarize = localSttDiarize; debouncedSave(); }} aria-label="Speaker diarization" />
+    </div>
+    {#if app.settings.localSttDiarize}
+      <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:8px">
+        <span>Diarization model</span>
+        <Select size="sm" value={app.settings.localSttDiarizeModel || "small.en-tdrz"} options={models.filter((m) => m.name.includes("tdrz")).map((m) => ({ value: m.name, label: `${m.name} (${formatBytes(m.size)})${m.downloaded ? " ✓" : ""}` }))} onValueChange={(value) => { app.settings.localSttDiarizeModel = String(value); debouncedSave(); }} aria-label="Diarization model" />
+        <div style="display:flex;align-items:center;gap:8px">
+          {#if models.find((m) => m.name === (app.settings.localSttDiarizeModel || "small.en-tdrz"))?.downloaded}
+            <span class="sub">Model ready</span>
+          {:else}
+            <button type="button" class="ghost xs" disabled={diarizeDownloading === (app.settings.localSttDiarizeModel || "small.en-tdrz")} onclick={() => void prepareDiarizeModel(app.settings.localSttDiarizeModel || "small.en-tdrz")}>
+              {diarizeDownloading === (app.settings.localSttDiarizeModel || "small.en-tdrz") ? "Downloading…" : "Download model"}
+            </button>
+          {/if}
+        </div>
+        <span class="sub">Requires a tinydiarize-compatible Whisper model. When enabled, local transcription will label speaker turns using the selected model.</span>
+      </div>
+    {/if}
   {/if}
 
   <div class="setting-row"><span>Local VAD gate</span>

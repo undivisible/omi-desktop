@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import {
     type Conversation,
     type ConversationSegment,
@@ -35,8 +37,21 @@
   const hasFilters = $derived(Boolean(query.trim()));
   const sections = $derived(groupConversations(conversations));
 
-  onMount(() => { void refresh(); });
-  onDestroy(() => { if (searchTimer) clearTimeout(searchTimer); });
+  let meetingReadyUnlisten: (() => void) | undefined;
+
+  onMount(() => {
+    void refresh();
+    void listen("meeting-conversation-ready", () => {
+      void refresh();
+      if (selectedId && detailConv) {
+        void openDetail(selectedId);
+      }
+    }).then((unlisten) => { meetingReadyUnlisten = unlisten; });
+  });
+  onDestroy(() => {
+    if (searchTimer) clearTimeout(searchTimer);
+    if (meetingReadyUnlisten) meetingReadyUnlisten();
+  });
 
   $effect(() => { if (app.nodes.length) void generateSearchHints(); });
 
@@ -134,6 +149,18 @@
     return status;
   }
 
+  function sourceIcon(source: string): string {
+    if (source === "meeting") return "groups";
+    if (source === "capture") return "mic";
+    return "import_contacts";
+  }
+
+  function sourceLabel(source: string): string {
+    if (source === "meeting") return "Meeting";
+    if (source === "capture") return "Captured";
+    return "Imported";
+  }
+
   async function exportConversations(format: "json" | "markdown") {
     const destination = await save({
       defaultPath: `omi-conversations.${format === "json" ? "json" : "md"}`,
@@ -164,7 +191,16 @@
       <ConversationDetail
         conversation={detailConv}
         segments={detailSegments}
-        onFinalize={() => { if (detailConv) finalizeConversation(detailConv.id, detailConv.title).then(refresh); }}
+        onFinalize={() => {
+          if (!detailConv) return;
+          if (detailConv.source === "meeting") {
+            void invoke<string>("confirm_finalize_meeting", { conversationId: detailConv.id })
+              .then((path) => { showToast(`Exported meeting note to ${path}`); return refresh(); })
+              .catch((error) => showToast(error instanceof Error ? error.message : "Could not finalize meeting"));
+          } else {
+            void finalizeConversation(detailConv.id, detailConv.title).then(refresh);
+          }
+        }}
         onDelete={() => { if (detailConv) deleteConversation(detailConv.id).then(() => { closeDetail(); refresh(); }); }}
       />
     {/if}
@@ -210,8 +246,8 @@
               {#each section.conversations as conv (conv.id)}
                 <button class="conv-card" onclick={() => openDetail(conv.id)}>
                   <div class="card-heading">
-                    <span class="conv-source"><MaterialIcon name={conv.source === "capture" ? "mic" : "import_contacts"} size={15} /> {conv.source === "capture" ? "Captured" : "Imported"}</span>
-                    <span class="badge" class:finalized={conv.status === "finalized"} class:recording={conv.status === "recording"}>{statusBadge(conv.status)}</span>
+                    <span class="conv-source"><MaterialIcon name={sourceIcon(conv.source)} size={15} /> {sourceLabel(conv.source)}</span>
+                    <span class="badge" class:finalized={conv.status === "finalized"} class:recording={conv.status === "recording"} class:processing={conv.status === "processing"}>{statusBadge(conv.status)}</span>
                   </div>
                   <div class="conv-title">{conv.title || "Untitled conversation"}</div>
                   <div class="conv-meta"><span>{formatDate(conv.started_at)}</span><span class="dot">·</span><span>{formatDuration(conv.duration_secs)}</span><span class="dot">·</span><span>{conv.speaker_count} speaker{conv.speaker_count !== 1 ? "s" : ""}</span></div>
@@ -251,6 +287,7 @@
   }
   .badge.finalized { background: #1a3a2a; color: #4ade80; }
   .badge.recording { background: #3a1a1a; color: #f87171; }
+  .badge.processing { background: #3a2a1a; color: #fbbf24; }
   .detail-header {
     display: flex; align-items: center; gap: 8px; padding: 8px 12px;
     border-bottom: 1px solid var(--border);

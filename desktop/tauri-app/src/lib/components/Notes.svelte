@@ -14,6 +14,7 @@
     getNote,
     listCalendarEvents,
     listNotesTree,
+    moveNote,
     proposeNoteOverwrite,
     renameNote,
     searchNotes,
@@ -41,8 +42,14 @@
   let renamePath = $state("");
   let renameTitle = $state("");
   let noteMenu = $state<NoteMenu | null>(null);
+  let noteMenuFolder = $state<string | null>(null);
   let pendingPath = $state("");
   let creating = $state(false);
+  let newFolder = $state("");
+  let moveTarget = $state("");
+  let moveSource = $state("");
+  let pendingTasks = $state<string[]>([]);
+  let selectedTasks = $state<boolean[]>([]);
   let loading = $state(true);
   let saving = $state(false);
   let error = $state("");
@@ -136,6 +143,25 @@
     }
   }
 
+  async function createFolder() {
+    const folder = newFolder.trim().replace(/^\/+/, "").replace(/\/+$/, "");
+    if (!folder || creating) return;
+    creating = true;
+    error = "";
+    try {
+      const path = `${folder}/Welcome.md`;
+      selected = await createNote(path, "Welcome", `# ${folder}\n`);
+      content = selected.body;
+      newFolder = "";
+      draftStatus = "Saved locally";
+      await refresh();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "Could not create folder.";
+    } finally {
+      creating = false;
+    }
+  }
+
   async function review() {
     if (!selected || !changed || saving) return;
     saving = true;
@@ -204,6 +230,40 @@
   function cancelRename() {
     renamePath = "";
     renameTitle = "";
+  }
+
+  function beginMove(path: string) {
+    moveSource = path;
+    moveTarget = path.split("/").slice(0, -1).join("/");
+    noteMenu = null;
+  }
+
+  async function commitMove() {
+    const target = moveTarget.trim().replace(/^\/+/, "").replace(/\/+$/, "");
+    if (!moveSource || !target) {
+      moveSource = "";
+      return;
+    }
+    const name = moveSource.split("/").at(-1) || "";
+    const newPath = target ? `${target}/${name}` : name;
+    if (newPath === moveSource) {
+      moveSource = "";
+      return;
+    }
+    try {
+      const moved = await moveNote(moveSource, newPath);
+      if (selected?.path === moveSource) selected = moved;
+      await refresh();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : "Could not move note.";
+    } finally {
+      moveSource = "";
+    }
+  }
+
+  function cancelMove() {
+    moveSource = "";
+    moveTarget = "";
   }
 
   function openNoteMenu(event: MouseEvent, path: string) {
@@ -308,18 +368,39 @@
     extractingTasks = true;
     try {
       const tasks = await extractNoteTasks(selected.path);
-      for (const title of tasks.slice(0, 10)) {
-        await createTask(title, "note");
-      }
-      const list = tasks.slice(0, 10).map((title) => `- ${title}`).join("\n");
-      noteChat = [...noteChat, { role: "assistant", text: `**Extracted ${tasks.length} task${tasks.length === 1 ? "" : "s"}**\n\n${list}` }];
-      showToast(`${tasks.length} task${tasks.length === 1 ? "" : "s"} extracted`);
-      queueMicrotask(() => chatScroller?.scrollTo({ top: chatScroller.scrollHeight, behavior: "smooth" }));
+      pendingTasks = tasks.slice(0, 20);
+      selectedTasks = pendingTasks.map(() => true);
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : "Could not extract tasks");
     } finally {
       extractingTasks = false;
     }
+  }
+
+  function toggleTask(index: number) {
+    selectedTasks[index] = !selectedTasks[index];
+  }
+
+  function selectAllTasks(value: boolean) {
+    selectedTasks = pendingTasks.map(() => value);
+  }
+
+  async function addSelectedTasks() {
+    if (!selected) return;
+    const tasks = pendingTasks.filter((_, i) => selectedTasks[i]);
+    for (const title of tasks) {
+      await createTask(title, "note");
+    }
+    showToast(`${tasks.length} task${tasks.length === 1 ? "" : "s"} added`);
+    noteChat = [...noteChat, { role: "assistant", text: `**Added ${tasks.length} task${tasks.length === 1 ? "" : "s"}**\n\n${tasks.map((t) => `- ${t}`).join("\n")}` }];
+    queueMicrotask(() => chatScroller?.scrollTo({ top: chatScroller.scrollHeight, behavior: "smooth" }));
+    pendingTasks = [];
+    selectedTasks = [];
+  }
+
+  function clearPendingTasks() {
+    pendingTasks = [];
+    selectedTasks = [];
   }
 
   async function loadCalendar() {
@@ -397,16 +478,17 @@
   onMount(() => { void refresh(); return () => { if (draftTimer) clearTimeout(draftTimer); }; });
 </script>
 
-<svelte:window onclick={() => { noteMenu = null; }} onkeydown={(event) => { if (event.key === "Escape") { noteMenu = null; cancelRename(); } }} />
+<svelte:window onclick={() => { noteMenu = null; noteMenuFolder = null; }} onkeydown={(event) => { if (event.key === "Escape") { noteMenu = null; noteMenuFolder = null; cancelRename(); cancelMove(); clearPendingTasks(); } }} />
 
 <div class:tree-collapsed={sidebarCollapsed} class:context-collapsed={contextCollapsed} class="notes-shell">
   <aside class="notes-tree" aria-label="Note files">
     <div class="notes-heading">
       {#if !sidebarCollapsed}<span>Notes</span>{/if}
-      <div><button type="button" aria-label={sidebarCollapsed ? "Expand notes" : "Collapse notes"} onclick={() => { sidebarCollapsed = !sidebarCollapsed; }}><MaterialIcon name={sidebarCollapsed ? "right_panel_open" : "left_panel_close"} size={17} /></button>{#if !sidebarCollapsed}<button type="button" aria-label="New note" onclick={() => { newPath = "Untitled.md"; }}><MaterialIcon name="note_add" size={17} /></button>{/if}</div>
+      <div><button type="button" aria-label={sidebarCollapsed ? "Expand notes" : "Collapse notes"} onclick={() => { sidebarCollapsed = !sidebarCollapsed; }}><MaterialIcon name={sidebarCollapsed ? "right_panel_open" : "left_panel_close"} size={17} /></button>{#if !sidebarCollapsed}<button type="button" aria-label="New folder" onclick={() => { newFolder = "New folder"; }}><MaterialIcon name="create_new_folder" size={17} /></button><button type="button" aria-label="New note" onclick={() => { newPath = "Untitled.md"; }}><MaterialIcon name="note_add" size={17} /></button>{/if}</div>
     </div>
     {#if !sidebarCollapsed}
       <div class="notes-search"><MaterialIcon name="search" size={15} /><input bind:value={search} oninput={() => void runSearch()} placeholder="Search notes" aria-label="Search notes" /></div>
+      {#if newFolder}<form class="new-note" onsubmit={(event) => { event.preventDefault(); void createFolder(); }}><input bind:value={newFolder} aria-label="New folder name" /><button type="submit" disabled={creating}>Create</button></form>{/if}
       {#if newPath}<form class="new-note" onsubmit={(event) => { event.preventDefault(); void create(); }}><input bind:value={newPath} aria-label="New note path" /><button type="submit" disabled={creating}>Create</button></form>{/if}
       <div class="tree-list">
         {#if search.trim()}{#each results as note (note.path)}<button type="button" class:active={selected?.path === note.path} onclick={() => requestSelect(note.path)} oncontextmenu={(event) => openNoteMenu(event, note.path)}><MaterialIcon name="description" size={15} />{note.title || titleFor(note.path)}</button>{/each}
@@ -448,6 +530,13 @@
     {#if !contextCollapsed}
       {#if selected}
         <div class="note-actions" aria-label="Note AI actions"><button type="button" onclick={() => void summarize()} disabled={summarizing} aria-label="Summarize note"><MaterialIcon name="summarize" size={15} />Summarize</button><button type="button" onclick={() => void extractTasks()} disabled={extractingTasks} aria-label="Extract tasks"><MaterialIcon name="task_alt" size={15} />Extract tasks</button></div>
+        {#if pendingTasks.length}
+          <section class="task-suggestions" aria-label="Suggested tasks">
+            <div class="suggestions-header"><span>Suggested tasks</span><button type="button" onclick={() => selectAllTasks(true)} aria-label="Select all">All</button><button type="button" onclick={() => selectAllTasks(false)} aria-label="Select none">None</button></div>
+            {#each pendingTasks as task, index (`task-${index}`)}<label class="task-row"><input type="checkbox" bind:checked={selectedTasks[index]} aria-label="Select task" /><span>{task}</span></label>{/each}
+            <div class="suggestions-footer"><button type="button" class="apply" onclick={() => void addSelectedTasks()} disabled={!selectedTasks.some(Boolean)}>Add selected</button><button type="button" onclick={clearPendingTasks}>Ignore</button></div>
+          </section>
+        {/if}
         {#if headings.length}<section class="note-outline" aria-label="Note outline"><span>Outline</span>{#each headings as heading (`${heading.offset}-${heading.text}`)}<button type="button" style={`padding-left:${8 + (heading.level - 1) * 11}px`} onclick={() => focusHeading(heading)}>{heading.text}</button>{/each}</section>{/if}
         <div class="note-chat" bind:this={chatScroller}>{#if !noteChat.length}<div class="chat-empty"><span class="chat-orb"><MaterialIcon name="auto_awesome" size={15} /></span><p>Ask Omi to understand this note, develop an idea, or draft a change.</p></div>{/if}{#each noteChat as message, index (`${message.role}-${index}`)}<article class="note-message" class:user={message.role === "user"}><span>{message.role === "user" ? "You" : "Omi"}</span>{#if message.role === "assistant"}<div>{@html renderMarkdown(message.text)}</div>{:else}<p>{message.text}</p>{/if}</article>{/each}</div>
         <form class="note-composer" onsubmit={(event) => { event.preventDefault(); void askNote(); }}><textarea bind:value={notePrompt} onkeydown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void askNote(); } }} placeholder="Message Omi about this note" aria-label="Ask Omi about this note" disabled={asking}></textarea><button type="submit" disabled={asking || !notePrompt.trim()} aria-label="Send note chat"><MaterialIcon name={asking ? "progress_activity" : "arrow_upward"} size={16} /></button></form>
@@ -457,7 +546,11 @@
 </div>
 
 {#if noteMenu}
-  <div class="note-menu" role="presentation" style={`left:${noteMenu.x}px;top:${noteMenu.y}px`} onpointerdown={(event) => event.stopPropagation()}><button type="button" onclick={() => void beginRename(noteMenu!.path)}><MaterialIcon name="edit" size={15} />Rename note</button><button type="button" onclick={() => { newPath = "Untitled.md"; noteMenu = null; }}><MaterialIcon name="note_add" size={15} />New note</button></div>
+  <div class="note-menu" role="presentation" style={`left:${noteMenu.x}px;top:${noteMenu.y}px`} onpointerdown={(event) => event.stopPropagation()}><button type="button" onclick={() => void beginRename(noteMenu!.path)}><MaterialIcon name="edit" size={15} />Rename note</button><button type="button" onclick={() => { moveSource = noteMenu!.path; moveTarget = noteMenu!.path.split("/").slice(0, -1).join("/"); noteMenu = null; }}><MaterialIcon name="drive_file_move" size={15} />Move to folder</button><button type="button" onclick={() => { newPath = "Untitled.md"; noteMenu = null; }}><MaterialIcon name="note_add" size={15} />New note</button></div>
+{/if}
+
+{#if moveSource}
+  <div class="modal-backdrop" role="presentation"><div class="review-modal" role="dialog" aria-modal="true" aria-labelledby="move-title"><header><div><h2 id="move-title">Move note</h2><p>{moveSource}</p></div><button type="button" aria-label="Close" onclick={cancelMove}><MaterialIcon name="close" size={18} /></button></header><div class="move-body"><label>Destination folder<input bind:value={moveTarget} aria-label="Destination folder" placeholder="e.g. work/projects" /></label></div><footer><button type="button" onclick={cancelMove}>Cancel</button><button type="button" class="apply" onclick={() => void commitMove()}>Move</button></footer></div></div>
 {/if}
 
 {#if proposal}
@@ -482,6 +575,9 @@
   .note-menu { position:fixed; z-index:90; min-width:152px; padding:4px; border:1px solid var(--border-strong); background:var(--bg-sidebar); box-shadow:0 12px 32px rgba(0,0,0,.28); }.note-menu button { display:flex; align-items:center; gap:7px; width:100%; padding:7px 8px; text-align:left; }.note-menu button:hover { background:var(--bg-hover); }
   .modal-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:24px; background:rgba(0,0,0,.48); }.review-modal { width:min(920px,100%); max-height:min(700px,calc(100vh - 48px)); display:flex; flex-direction:column; border:1px solid var(--border-strong); background:var(--bg); box-shadow:0 16px 48px rgba(0,0,0,.3); }.review-modal header,.review-modal footer { justify-content:space-between; padding:15px 18px; border-bottom:1px solid var(--border-subtle); }.review-modal h2,.review-modal p { margin:0; }.review-modal h2 { font-size:16px; }.review-modal header p { margin-top:3px; color:var(--text-muted); font-size:11px; }.review-modal footer { border-bottom:0; border-top:1px solid var(--border-subtle); }.review-modal footer button { padding:7px 10px; }.review-modal .apply { background:var(--accent); color:#fff; }.diff { display:grid; grid-template-columns:1fr 1fr; min-height:0; overflow:auto; }.diff > div { min-width:0; padding:14px; }.diff > div + div { border-left:1px solid var(--border-subtle); }.diff h3 { margin:0 0 8px; color:var(--text-muted); font-size:12px; }.diff pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; }
   .note-actions { display:flex; gap:6px; padding:8px 0; border-bottom:1px solid var(--border-subtle); }.note-actions button { display:flex; align-items:center; gap:5px; flex:1; padding:6px 8px; border:0; background:var(--bg-element); color:var(--text); font-size:11px; cursor:pointer; }.note-actions button:disabled { opacity:.45; cursor:default; }.note-actions button:hover:not(:disabled) { background:var(--bg-hover); }
+  .task-suggestions { display:flex; flex-direction:column; gap:6px; padding:10px; background:var(--bg-element); border-radius:8px; margin:8px 0; }.suggestions-header { display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--text-muted); }.suggestions-header span { font-weight:600; text-transform:uppercase; letter-spacing:.05em; }.suggestions-header button { border:0; background:transparent; color:var(--text-muted); font-size:11px; cursor:pointer; }.suggestions-header button:hover { color:var(--text); }.task-row { display:flex; align-items:flex-start; gap:8px; font-size:12px; color:var(--text); cursor:pointer; }.task-row input { margin-top:3px; }.task-row span { flex:1; }.suggestions-footer { display:flex; justify-content:flex-end; gap:8px; margin-top:4px; }.suggestions-footer button { border:0; padding:6px 10px; border-radius:6px; background:var(--bg-hover); color:var(--text); font-size:11px; cursor:pointer; }.suggestions-footer button.apply { background:var(--accent); color:#fff; }.suggestions-footer button:disabled { opacity:.45; cursor:default; }
+  .move-body { padding:18px; }.move-body label { display:block; font-size:12px; color:var(--text-muted); }.move-body input { width:100%; margin-top:6px; padding:8px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-element); color:var(--text); font-size:13px; }
+  .tree-list details { margin:0; }.tree-list summary { list-style:none; cursor:pointer; font-weight:600; color:var(--text); }.tree-list summary::-webkit-details-marker { display:none; }.tree-list .tree-children { margin-left:12px; border-left:1px solid var(--border-subtle); padding-left:6px; }
   .calendar-toggle { display:flex; align-items:center; gap:7px; width:100%; margin-top:10px; padding:6px; border:0; border-top:1px solid var(--border-subtle); background:transparent; color:var(--text-muted); font-size:12px; text-align:left; cursor:pointer; }.calendar-toggle:hover { color:var(--text); }
   .calendar-list { display:flex; flex-direction:column; gap:4px; max-height:180px; overflow:auto; padding:4px 0; font-size:11px; }.calendar-event { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 6px; color:var(--text); }.calendar-event div { display:flex; flex-direction:column; min-width:0; }.calendar-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.calendar-time { color:var(--text-muted); font-size:10px; }.calendar-event button { display:grid; place-items:center; width:24px; height:24px; flex-shrink:0; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.calendar-event button:hover { background:var(--bg-hover); color:var(--text); }
   @media (max-width:1080px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:230px minmax(0,1fr); }.notes-shell.context-collapsed,.notes-shell.tree-collapsed.context-collapsed { grid-template-columns:230px minmax(0,1fr); }.note-context { display:none; } }

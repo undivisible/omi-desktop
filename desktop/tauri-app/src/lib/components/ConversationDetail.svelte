@@ -18,7 +18,7 @@
   let editingText = $state("");
   let speakerNames = $state<Record<number, string>>({});
 
-  const meColor = "#a78bfa";
+  const meColor = "#facc15";
 
   function speakerColorFor(seg: ConversationSegment): string {
     if (seg.is_user) return meColor;
@@ -36,6 +36,16 @@
     const s = Math.floor(secs % 60);
     return `${m}:${s.toString().padStart(2, "0")}`;
   }
+
+  function formatDate(value: string): string {
+    try {
+      return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    } catch {
+      return value;
+    }
+  }
+
+  const isMeeting = $derived(conv.source === "meeting");
 
   function startEditing(segment: ConversationSegment) {
     editingSegment = segment.id;
@@ -64,11 +74,23 @@
 </script>
 
 <div class="detail">
-  <div class="meta-bar">
-    <span><MaterialIcon name="schedule" size={14} /> {formatTime(conv.duration_secs)}</span>
-    <span><MaterialIcon name="record_voice_over" size={14} /> {conv.speaker_count} speaker{conv.speaker_count !== 1 ? "s" : ""}</span>
-    <span class="badge" class:finalized={conv.status === "finalized"}>{conv.status}</span>
-  </div>
+  {#if isMeeting}
+    <div class="meeting-header">
+      <h2>{conv.title || "Untitled meeting"}</h2>
+      <div class="meeting-meta">
+        <span><MaterialIcon name="event" size={14} /> {formatDate(conv.started_at)}</span>
+        <span><MaterialIcon name="schedule" size={14} /> {formatTime(conv.duration_secs)}</span>
+        <span><MaterialIcon name="groups" size={14} /> {conv.speaker_count} speaker{conv.speaker_count !== 1 ? "s" : ""}</span>
+        <span class="badge" class:finalized={conv.status === "finalized"}>{conv.status}</span>
+      </div>
+    </div>
+  {:else}
+    <div class="meta-bar">
+      <span><MaterialIcon name="schedule" size={14} /> {formatTime(conv.duration_secs)}</span>
+      <span><MaterialIcon name="record_voice_over" size={14} /> {conv.speaker_count} speaker{conv.speaker_count !== 1 ? "s" : ""}</span>
+      <span class="badge" class:finalized={conv.status === "finalized"}>{conv.status}</span>
+    </div>
+  {/if}
 
   {#if segments.length === 0}
     <div class="empty">
@@ -107,9 +129,9 @@
   {/if}
 
   <div class="actions">
-    <button class="ghost sm" onclick={onFinalize} disabled={conv.status === "finalized"}>
-      <MaterialIcon name="check_circle" size={16} />
-      Finalize
+    <button class="ghost sm" onclick={onFinalize} disabled={conv.status === "finalized" && !isMeeting}>
+      <MaterialIcon name={isMeeting ? "file_export" : "check_circle"} size={16} />
+      {isMeeting ? "Finalize & Export" : "Finalize"}
     </button>
     <button class="ghost sm danger" onclick={onDelete}>
       <MaterialIcon name="delete" size={16} />
@@ -127,6 +149,12 @@
     font-size: 12px; color: var(--text-muted);
   }
   .meta-bar span { display: flex; align-items: center; gap: 4px; }
+  .meeting-header {
+    padding: 8px 0; border-bottom: 1px solid var(--border);
+  }
+  .meeting-header h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+  .meeting-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); }
+  .meeting-meta span { display: flex; align-items: center; gap: 4px; }
   .badge {
     font-size: 10px; padding: 2px 8px; border-radius: 10px;
     background: var(--surface); color: var(--text-muted);
@@ -134,7 +162,7 @@
   .badge.finalized { background: #1a3a2a; color: #4ade80; }
   .segments { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 8px 0; }
   .segment { padding: 8px 0; border-bottom: 1px solid var(--border); }
-  .segment.me { padding-left: 8px; border-left: 2px solid #a78bfa; }
+  .segment.me { padding-left: 8px; border-left: 2px solid #facc15; }
   .speaker { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
   .speaker-name { min-width: 0; max-width: 180px; border: 0; border-bottom: 1px solid transparent; background: transparent; color: inherit; font: inherit; padding: 0; }
   .speaker-name:focus { outline: 0; border-bottom-color: currentColor; }

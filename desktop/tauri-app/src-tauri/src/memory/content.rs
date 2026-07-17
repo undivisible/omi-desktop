@@ -1,7 +1,9 @@
 use super::*;
+use crate::backend_bridge::{ChatMsg, ChatRequest};
 use crate::memory::structs::{slugify, MeetingBrief};
 use chrono::Utc;
 use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 
 fn conversation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
     Ok(Conversation {
@@ -934,8 +936,11 @@ impl MemoryDb {
             "UPDATE conversations SET
                 title = COALESCE(NULLIF('{}', ''), title),
                 status = 'finalized',
-                ended_at = datetime('now'),
-                duration_secs = CAST(ROUND((julianday('now') - julianday(started_at)) * 86400) AS INTEGER)
+                ended_at = COALESCE(ended_at, datetime('now')),
+                duration_secs = CASE
+                    WHEN ended_at IS NULL THEN CAST(ROUND((julianday('now') - julianday(started_at)) * 86400) AS INTEGER)
+                    ELSE CAST(ROUND((julianday(ended_at) - julianday(started_at)) * 86400) AS INTEGER)
+                END
              WHERE id = '{}'",
             title.replace('\'', "''"),
             id.replace('\'', "''"),
@@ -1037,6 +1042,294 @@ impl MemoryDb {
         }
         Ok(())
     }
+
+    pub fn create_meeting_conversation(
+        &self,
+        id: &str,
+        title: &str,
+        started_at: &str,
+        ended_at: &str,
+        transcript: &str,
+    ) -> Result<Conversation, String> {
+        let started = chrono::DateTime::parse_from_rfc3339(started_at)
+            .map_err(|e| format!("invalid started_at: {e}"))?;
+        let ended = chrono::DateTime::parse_from_rfc3339(ended_at)
+            .map_err(|e| format!("invalid ended_at: {e}"))?;
+        let duration_secs = (ended - started).num_seconds().max(0) as u64;
+        let segments = parse_meeting_transcript(transcript);
+        let speaker_count = segments
+            .iter()
+            .map(|seg| seg.speaker_index)
+            .max()
+            .map(|max| max + 1)
+            .unwrap_or(1);
+
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO conversations (id, title, started_at, ended_at, duration_secs, speaker_count, status, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'processing', 'meeting')",
+            params![id, title, started_at, ended_at, duration_secs as i64, speaker_count as i64],
+        )
+        .map_err(|e| e.to_string())?;
+        drop(conn);
+
+        for seg in &segments {
+            self.add_conversation_segment(id, seg)?;
+        }
+
+        self.get_conversation(id)?
+            .ok_or_else(|| "conversation not found".to_string())
+    }
+
+    pub fn set_meeting_conversation_finalized(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE conversations SET status = 'finalized' WHERE id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn export_meeting_conversation(&self, id: &str) -> Result<Note, String> {
+        let conv = self
+            .get_conversation(id)?
+            .ok_or_else(|| "conversation not found".to_string())?;
+        let segments = self.get_conversation_segments(id)?;
+        let summary = self.get_meeting_summary(id).unwrap_or_default();
+
+        let started_dt = chrono::DateTime::parse_from_rfc3339(&conv.started_at).ok();
+        let date_str = started_dt
+            .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
+            .unwrap_or_else(|| conv.started_at.clone());
+        let file_date = started_dt
+            .map(|dt| dt.format("%Y-%m-%d-%H%M").to_string())
+            .unwrap_or_else(|| "unknown".to_string());
+        let safe_title = slugify(&conv.title);
+        let safe_title = if safe_title.is_empty() {
+            "meeting".to_string()
+        } else {
+            safe_title
+        };
+        let path = format!("meetings/{file_date}-{safe_title}.md");
+
+        let mut body = String::new();
+        body.push_str(&format!("# {}\n\n", conv.title));
+        body.push_str(&format!("- **Date:** {date_str}\n"));
+        body.push_str(&format!(
+            "- **Duration:** {}\n",
+            format_duration(conv.duration_secs)
+        ));
+        body.push_str(&format!("- **Speakers:** {}\n\n", conv.speaker_count));
+
+        body.push_str("## Summary\n\n");
+        if summary.summary.is_empty() {
+            body.push_str("No summary generated.\n\n");
+        } else {
+            body.push_str(&summary.summary);
+            body.push_str("\n\n");
+        }
+
+        body.push_str("## Action items\n\n");
+        if summary.actions.is_empty() {
+            body.push_str("- None identified.\n\n");
+        } else {
+            for action in &summary.actions {
+                body.push_str(&format!("- {action}\n"));
+            }
+            body.push('\n');
+        }
+
+        body.push_str("## Transcript\n\n");
+        for seg in &segments {
+            let speaker = seg.speaker_label.clone().unwrap_or_else(|| {
+                if seg.is_user {
+                    "Me".to_string()
+                } else {
+                    format!("Speaker {}", seg.speaker_index + 1)
+                }
+            });
+            body.push_str(&format!(
+                "**{}** ({}): {}\n\n",
+                speaker,
+                format_time(seg.start_secs),
+                seg.text
+            ));
+        }
+
+        let note_summary = if summary.summary.is_empty() {
+            format!("Meeting with {} speakers", conv.speaker_count)
+        } else {
+            summary.summary.chars().take(120).collect()
+        };
+        match self.create_note(&path, &conv.title, &body, Some(&note_summary), "meeting") {
+            Ok(note) => Ok(note),
+            Err(_) => {
+                let existing = self.get_note(&path)?;
+                self.apply_note_overwrite(&path, &existing.body, &body, Some(&note_summary))
+            }
+        }
+    }
+
+    pub fn get_meeting_summary(&self, id: &str) -> Option<MeetingSummary> {
+        MEETING_SUMMARY_CACHE.lock().ok()?.get(id).cloned()
+    }
+
+    pub async fn generate_meeting_summary(
+        &self,
+        id: &str,
+        transcript: &str,
+        provider: &str,
+        api_key: &str,
+        endpoint: Option<&str>,
+        model: &str,
+    ) -> Result<MeetingSummary, String> {
+        if provider.is_empty() || api_key.is_empty() || transcript.trim().len() < 20 {
+            return Ok(MeetingSummary::default());
+        }
+        let trimmed_transcript = transcript.chars().take(12000).collect::<String>();
+        let prompt = format!("{MEETING_SUMMARY_PROMPT}{trimmed_transcript}");
+        let req = ChatRequest {
+            messages: vec![ChatMsg {
+                role: "user".into(),
+                text: prompt,
+            }],
+            model: model.to_string(),
+            api_key: api_key.to_string(),
+            endpoint: endpoint.map(str::to_string),
+            xai_oauth: false,
+            xai_session: String::new(),
+        };
+        let response = crate::backend_bridge::chat_completion(req)
+            .await
+            .map_err(|e| e.to_string())?;
+        let summary = parse_meeting_summary(&response.content).unwrap_or_default();
+        self.set_meeting_summary(id, summary.clone());
+        Ok(summary)
+    }
+
+    fn set_meeting_summary(&self, id: &str, summary: MeetingSummary) {
+        if let Ok(mut cache) = MEETING_SUMMARY_CACHE.lock() {
+            cache.insert(id.to_string(), summary);
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MeetingSummary {
+    pub summary: String,
+    pub actions: Vec<String>,
+}
+
+const MEETING_SUMMARY_PROMPT: &str = r#"You are a meeting assistant. Given the transcript below, produce a concise summary and a list of action items.
+
+Return ONLY valid JSON in this exact format:
+{"summary":"2-3 sentence summary of the meeting","actions":["action item 1","action item 2"]}
+
+Transcript:
+"#;
+
+static MEETING_SUMMARY_CACHE: LazyLock<Mutex<HashMap<String, MeetingSummary>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn parse_meeting_transcript(transcript: &str) -> Vec<ConversationSegment> {
+    let transcript = transcript.trim();
+    if transcript.is_empty() {
+        return Vec::new();
+    }
+    if !transcript.contains("[Speaker ") {
+        return vec![ConversationSegment {
+            id: 0,
+            speaker_index: 0,
+            speaker_label: Some("Me".to_string()),
+            text: transcript.to_string(),
+            start_secs: 0.0,
+            end_secs: None,
+            is_user: true,
+            person_id: None,
+        }];
+    }
+
+    let mut segments = Vec::new();
+    let mut i = 0usize;
+    let mut start_secs = 0.0f64;
+    while i < transcript.len() {
+        if let Some(rest) = transcript.get(i..) {
+            if let Some(prefix_end) = rest.find("[Speaker ") {
+                i += prefix_end;
+                let rest = transcript.get(i..).unwrap_or("");
+                let prefix = "[Speaker ";
+                if let Some(close) = rest.find(']') {
+                    let num_part = &rest[prefix.len()..close];
+                    if let Ok(speaker_index) = num_part.trim().parse::<usize>() {
+                        let after = &rest[close + 1..];
+                        let text_end = after.find("[Speaker ").unwrap_or(after.len());
+                        let text = &after[..text_end];
+                        let text = text.trim_start_matches(':').trim();
+                        if !text.is_empty() {
+                            segments.push(ConversationSegment {
+                                id: 0,
+                                speaker_index,
+                                speaker_label: None,
+                                text: text.to_string(),
+                                start_secs,
+                                end_secs: None,
+                                is_user: speaker_index == 0,
+                                person_id: None,
+                            });
+                            start_secs += 10.0;
+                        }
+                        i += prefix.len() + num_part.len() + 1 + text_end;
+                        continue;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    segments
+}
+
+fn parse_meeting_summary(content: &str) -> Option<MeetingSummary> {
+    let trimmed = content.trim();
+    let json = trimmed
+        .strip_prefix("```json")
+        .and_then(|s| s.strip_suffix("```"))
+        .or_else(|| {
+            trimmed
+                .strip_prefix("```")
+                .and_then(|s| s.strip_suffix("```"))
+        })
+        .unwrap_or(trimmed)
+        .trim();
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let summary = value["summary"].as_str().unwrap_or("").to_string();
+    let actions = value["actions"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(MeetingSummary { summary, actions })
+}
+
+fn format_duration(secs: u64) -> String {
+    let m = secs / 60;
+    let s = secs % 60;
+    if m > 0 {
+        format!("{m}m {s}s")
+    } else {
+        format!("{s}s")
+    }
+}
+
+fn format_time(secs: f64) -> String {
+    let total = secs as u64;
+    let m = total / 60;
+    let s = total % 60;
+    format!("{m}:{s:02}")
 }
 
 fn conversation_search_terms(query: &str) -> (Vec<String>, Option<i32>) {

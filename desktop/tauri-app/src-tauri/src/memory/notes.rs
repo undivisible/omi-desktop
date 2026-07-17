@@ -200,6 +200,36 @@ impl MemoryDb {
         .map_err(|e| e.to_string())
     }
 
+    pub fn move_note(&self, old_path: &str, new_path: &str) -> Result<Note, String> {
+        let old_path = normalize_note_path(old_path)?;
+        let new_path = normalize_note_path(new_path)?;
+        let updated_at = chrono::Utc::now().to_rfc3339();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let exists: bool = conn
+            .query_row("SELECT 1 FROM notes WHERE path = ?1", [&new_path], |_| {
+                Ok(())
+            })
+            .is_ok();
+        if exists {
+            return Err("A note already exists at the destination path".to_string());
+        }
+        let changed = conn
+            .execute(
+                "UPDATE notes SET path = ?1, updated_at = ?2 WHERE path = ?3",
+                params![new_path, updated_at, old_path],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("note not found".to_string());
+        }
+        conn.query_row(
+            "SELECT path, title, body, summary, source, created_at, updated_at FROM notes WHERE path = ?1",
+            [new_path],
+            row_note,
+        )
+        .map_err(|e| e.to_string())
+    }
+
     pub fn propose_note_overwrite(
         &self,
         path: &str,

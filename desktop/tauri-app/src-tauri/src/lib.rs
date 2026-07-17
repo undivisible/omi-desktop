@@ -144,15 +144,18 @@ use scan::{
 use capture_policy::SystemAudioCaptureMode;
 use commands::conversations::{
     add_project_files, add_project_sources, apply_note_overwrite, archive_chat_thread,
-    create_chat_thread, create_note, create_note_from_calendar_event, create_project,
-    delete_chat_draft, delete_chat_thread, delete_conversation, extract_note_tasks,
+    confirm_finalize_meeting, create_chat_thread, create_note, create_note_from_calendar_event,
+    create_project, delete_chat_draft, delete_chat_thread, delete_conversation, extract_note_tasks,
     finalize_conversation, get_chat_threads, get_conversation, get_conversation_segments,
     get_memory_graph, get_memory_path, get_note, link_project_chat, list_calendar_events,
     list_chat_drafts, list_conversations, list_notes_tree, list_projects, load_chat_draft,
-    propose_note_overwrite, rename_chat_thread, rename_conversation_speaker, rename_note,
-    save_chat_draft, search_conversations, search_notes, set_chat_thread_pinned,
+    move_note, propose_note_overwrite, rename_chat_thread, rename_conversation_speaker,
+    rename_note, save_chat_draft, search_conversations, search_notes, set_chat_thread_pinned,
     set_project_instructions, set_project_item_context_mode, start_new_conversation,
     summarize_note, update_conversation_segment,
+};
+use local_stt_manager::{
+    disable_local_diarization, is_local_diarization_ready, prepare_local_diarization,
 };
 use memory::{FocusSession, LiveNote, MeetingBrief, MemoryDb, MemorySearchHit, StoredInsight};
 
@@ -4084,6 +4087,7 @@ pub fn run() {
             get_note,
             create_note,
             rename_note,
+            move_note,
             summarize_note,
             extract_note_tasks,
             propose_note_overwrite,
@@ -4091,6 +4095,10 @@ pub fn run() {
             search_notes,
             list_calendar_events,
             create_note_from_calendar_event,
+            confirm_finalize_meeting,
+            prepare_local_diarization,
+            disable_local_diarization,
+            is_local_diarization_ready,
             get_memory_graph,
             get_memory_path,
             list_focus_sessions,

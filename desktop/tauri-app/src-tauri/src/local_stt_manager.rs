@@ -4,6 +4,8 @@ use futures_util::StreamExt;
 use tauri::Emitter;
 
 const HUGGINGFACE_BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
+const TINYDIARIZE_BASE_URL: &str =
+    "https://huggingface.co/akashmjn/tinydiarize-whisper.cpp/resolve/main";
 #[cfg(feature = "local-stt")]
 const DEFAULT_MODEL: &str = "base.en";
 
@@ -27,7 +29,8 @@ pub struct LocalSttModel {
     pub downloaded: bool,
 }
 
-/// Known Whisper GGML checkpoints from the ggerganov/whisper.cpp repository.
+/// Known Whisper GGML checkpoints. Models ending in `-tdrz` are tinydiarize
+/// variants and are fetched from the `akashmjn/tinydiarize-whisper.cpp` repo.
 pub fn available_models() -> Vec<LocalSttModel> {
     let cache = model_cache_dir();
     let known = [
@@ -37,6 +40,7 @@ pub fn available_models() -> Vec<LocalSttModel> {
         ("base", 148_121_287_u64),
         ("small.en", 487_645_953_u64),
         ("small", 487_645_953_u64),
+        ("small.en-tdrz", 487_645_953_u64),
         ("medium.en", 1_531_525_201_u64),
         ("medium", 1_531_525_201_u64),
         ("large-v3-turbo", 1_515_302_673_u64),
@@ -55,6 +59,15 @@ pub fn available_models() -> Vec<LocalSttModel> {
         .collect()
 }
 
+fn model_download_url(name: &str) -> String {
+    let file_name = model_file_name(name);
+    if name.contains("tdrz") {
+        format!("{TINYDIARIZE_BASE_URL}/{file_name}")
+    } else {
+        format!("{HUGGINGFACE_BASE_URL}/{file_name}")
+    }
+}
+
 pub async fn download_model(name: &str, app: &tauri::AppHandle) -> Result<PathBuf, String> {
     if name.is_empty() {
         return Err("Model name is required".into());
@@ -69,7 +82,7 @@ pub async fn download_model(name: &str, app: &tauri::AppHandle) -> Result<PathBu
         return Ok(target_path);
     }
 
-    let url = format!("{HUGGINGFACE_BASE_URL}/{file_name}");
+    let url = model_download_url(name);
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(600))
         .user_agent("omi-desktop/0.1.0")
@@ -128,9 +141,12 @@ pub fn delete_model(name: &str) -> Result<(), String> {
 
 /// Resolve the effective local STT model path from settings.
 /// If `localSttModelPath` is set and points to an existing file, it wins.
-/// Otherwise the configured `localSttModel` (or the default) is looked up in the cache.
+/// Otherwise the provided `preferred_name` is looked up in the cache.
 #[cfg(feature = "local-stt")]
-pub fn resolve_active_model_path(settings: &serde_json::Value) -> Result<PathBuf, String> {
+pub fn resolve_active_model_path(
+    settings: &serde_json::Value,
+    preferred_name: &str,
+) -> Result<PathBuf, String> {
     if let Some(custom_path) = settings
         .pointer("/localSttModelPath")
         .and_then(|value| value.as_str())
@@ -142,11 +158,11 @@ pub fn resolve_active_model_path(settings: &serde_json::Value) -> Result<PathBuf
         }
     }
 
-    let name = settings
-        .pointer("/localSttModel")
-        .and_then(|value| value.as_str())
-        .filter(|value| !value.is_empty())
-        .unwrap_or(DEFAULT_MODEL);
+    let name = if preferred_name.is_empty() {
+        DEFAULT_MODEL
+    } else {
+        preferred_name
+    };
 
     let path = model_path(name);
     if path.is_file() {
@@ -156,4 +172,29 @@ pub fn resolve_active_model_path(settings: &serde_json::Value) -> Result<PathBuf
     Err(format!(
         "Local STT model {name} is not downloaded. Download it in Settings → Transcription."
     ))
+}
+
+/// Download/prepare the tinydiarize-compatible Whisper model.
+#[tauri::command]
+pub async fn prepare_local_diarization(
+    app: tauri::AppHandle,
+    name: Option<String>,
+) -> Result<String, String> {
+    let name = name.unwrap_or_else(|| "small.en-tdrz".to_string());
+    let path = download_model(&name, &app).await?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Remove the downloaded tinydiarize model.
+#[tauri::command]
+pub fn disable_local_diarization(name: Option<String>) -> Result<(), String> {
+    let name = name.unwrap_or_else(|| "small.en-tdrz".to_string());
+    delete_model(&name)
+}
+
+/// Check whether the tinydiarize model is ready to use.
+#[tauri::command]
+pub fn is_local_diarization_ready(name: Option<String>) -> bool {
+    let name = name.unwrap_or_else(|| "small.en-tdrz".to_string());
+    model_path(&name).is_file()
 }

@@ -378,6 +378,54 @@ pub async fn finalize_conversation(
 }
 
 #[tauri::command]
+pub async fn confirm_finalize_meeting(
+    state: tauri::State<'_, AppState>,
+    app: tauri::AppHandle,
+    conversation_id: String,
+) -> Result<String, String> {
+    let conv = state
+        .memory
+        .get_conversation(&conversation_id)?
+        .ok_or_else(|| "conversation not found".to_string())?;
+    if conv.source != "meeting" {
+        return Err("confirm_finalize_meeting is only valid for meeting conversations".to_string());
+    }
+    if conv.status == "processing" {
+        state
+            .memory
+            .set_meeting_conversation_finalized(&conversation_id)?;
+    }
+    state
+        .memory
+        .finalize_conversation(&conversation_id, &conv.title)?;
+    let note = state.memory.export_meeting_conversation(&conversation_id)?;
+
+    // Background knowledge graph extraction from the conversation transcript
+    let segments = state
+        .memory
+        .get_conversation_segments(&conversation_id)
+        .unwrap_or_default();
+    if !segments.is_empty() {
+        let memory = state.memory.clone();
+        let (provider, api_key, endpoint, model) = crate::current_llm_config(&app, "memory");
+        if !provider.is_empty() && !api_key.is_empty() {
+            tauri::async_runtime::spawn(async move {
+                let _ = memory
+                    .extract_from_conversation(
+                        &segments,
+                        &provider,
+                        &api_key,
+                        endpoint.as_deref(),
+                        &model,
+                    )
+                    .await;
+            });
+        }
+    }
+    Ok(note.path)
+}
+
+#[tauri::command]
 pub fn delete_conversation(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
     state.memory.delete_conversation(&id)
 }
@@ -530,6 +578,15 @@ pub async fn extract_note_tasks(
             )
         })
         .map_err(|error| format!("Could not parse tasks: {error}"))
+}
+
+#[tauri::command]
+pub fn move_note(
+    state: tauri::State<'_, AppState>,
+    old_path: String,
+    new_path: String,
+) -> Result<Note, String> {
+    state.memory.move_note(&old_path, &new_path)
 }
 
 #[tauri::command]

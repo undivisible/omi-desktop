@@ -124,6 +124,8 @@ export type Settings = {
   localSttModel?: string;
   localSttModelPath?: string;
   localSttUseGpu?: boolean;
+  localSttDiarize?: boolean;
+  localSttDiarizeModel?: string;
   listeningEnabled?: boolean;
   captureEnabled?: boolean;
   launchAtLogin?: boolean;
@@ -199,6 +201,8 @@ export const defaultSettings = (): Settings => ({
   localSttModel: "base.en",
   localSttModelPath: "",
   localSttUseGpu: true,
+  localSttDiarize: false,
+  localSttDiarizeModel: "small.en-tdrz",
   listeningEnabled: false,
   captureEnabled: false,
   launchAtLogin: false,
@@ -380,6 +384,18 @@ export async function downloadLocalSttModel(name: string): Promise<string> {
 
 export async function deleteLocalSttModel(name: string): Promise<void> {
   await invoke("delete_local_stt_model", { name });
+}
+
+export async function prepareLocalDiarization(name?: string): Promise<string> {
+  return invoke<string>("prepare_local_diarization", { name: name ?? null });
+}
+
+export async function disableLocalDiarization(name?: string): Promise<void> {
+  await invoke("disable_local_diarization", { name: name ?? null });
+}
+
+export async function isLocalDiarizationReady(name?: string): Promise<boolean> {
+  return invoke<boolean>("is_local_diarization_ready", { name: name ?? null });
 }
 
 export async function getPermissionStatus(fallback?: PermissionStatus): Promise<PermissionStatus> {
@@ -1047,6 +1063,10 @@ export async function createNote(path: string, title: string, body = "", summary
 
 export async function renameNote(path: string, title: string): Promise<VaultNote> {
   return invoke<VaultNote>("rename_note", { path, title });
+}
+
+export async function moveNote(oldPath: string, newPath: string): Promise<VaultNote> {
+  return invoke<VaultNote>("move_note", { oldPath, newPath });
 }
 
 export async function summarizeNote(path: string): Promise<string> {

@@ -14,13 +14,14 @@
 //! the feature as unsupported.
 
 use base64::Engine;
+use chrono::Utc;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     LazyLock, Mutex,
 };
 use std::time::Duration;
 
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 /// Target sample rate for the captured PCM (16 kHz mono 16-bit — the Whisper
 /// contract).
@@ -28,6 +29,12 @@ pub const TARGET_SAMPLE_RATE: u32 = 16_000;
 
 /// Accumulated transcript for the active meeting-audio session.
 static TRANSCRIPT: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
+
+/// Session start timestamp (RFC3339) for the active meeting-audio session.
+static STARTED_AT: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+
+/// Session stop timestamp (RFC3339) for the active meeting-audio session.
+static STOPPED_AT: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
 
 /// Whether a meeting-audio session is active.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -599,12 +606,21 @@ pub fn start_session() -> Result<(), String> {
     if let Ok(mut transcript) = TRANSCRIPT.lock() {
         transcript.clear();
     }
+    if let Ok(mut started) = STARTED_AT.lock() {
+        *started = Some(Utc::now().to_rfc3339());
+    }
+    if let Ok(mut stopped) = STOPPED_AT.lock() {
+        *stopped = None;
+    }
     Ok(())
 }
 
 /// Stop the active meeting-audio capture session.
 pub fn stop_session() {
     ACTIVE.store(false, Ordering::Release);
+    if let Ok(mut stopped) = STOPPED_AT.lock() {
+        *stopped = Some(Utc::now().to_rfc3339());
+    }
     if let Ok(mut slot) = CAPTURE.lock() {
         if let Some(mut capture) = slot.take() {
             capture.stop();
@@ -650,11 +666,116 @@ const TRANSCRIPTION_BATCH_SAMPLES: usize = 16_000 * 30;
 /// Dispatch to the provider-specific transcription loop.
 pub async fn run_transcription_loop(config: TranscriptionConfig, app: tauri::AppHandle) {
     match config.provider {
-        TranscriptionProvider::Deepgram => run_deepgram_transcription_loop(config, app).await,
+        TranscriptionProvider::Deepgram => {
+            run_deepgram_transcription_loop(config, app.clone()).await
+        }
         TranscriptionProvider::WhisperOpenAi | TranscriptionProvider::WhisperCoreML => {
-            run_batch_transcription_loop(config, app).await
+            run_batch_transcription_loop(config, app.clone()).await
         }
     }
+    finish_meeting_session(app).await;
+}
+
+/// Persist the just-finished meeting-audio session as a Conversation, generate a
+/// summary/action list, and emit `meeting-conversation-ready`.
+async fn finish_meeting_session(app: tauri::AppHandle) {
+    let (started_at, stopped_at) = {
+        let started = STARTED_AT.lock().ok().and_then(|m| m.clone());
+        let stopped = STOPPED_AT.lock().ok().and_then(|m| m.clone());
+        (started, stopped)
+    };
+    let transcript = if let Ok(mut transcript) = TRANSCRIPT.lock() {
+        std::mem::take(&mut *transcript)
+    } else {
+        String::new()
+    };
+    if let Ok(mut m) = STARTED_AT.lock() {
+        *m = None;
+    }
+    if let Ok(mut m) = STOPPED_AT.lock() {
+        *m = None;
+    }
+
+    let Some(started_at) = started_at else {
+        return;
+    };
+    let ended_at = stopped_at.unwrap_or_else(|| Utc::now().to_rfc3339());
+    if transcript.trim().is_empty() {
+        return;
+    }
+
+    let title = crate::meeting::title().trim().to_string();
+    let title = if title.is_empty() {
+        "Meeting".to_string()
+    } else {
+        title
+    };
+    let id = format!(
+        "conv-meeting-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
+
+    let memory = app.state::<crate::AppState>().memory.clone();
+    let conversation_id = id.clone();
+    let transcript_for_create = transcript.clone();
+    let create_result = tauri::async_runtime::spawn_blocking(move || {
+        memory.create_meeting_conversation(
+            &conversation_id,
+            &title,
+            &started_at,
+            &ended_at,
+            &transcript_for_create,
+        )
+    })
+    .await;
+
+    let conversation = match create_result {
+        Ok(Ok(conversation)) => conversation,
+        Ok(Err(error)) => {
+            let _ = app.emit("meeting-conversation-error", error);
+            return;
+        }
+        Err(error) => {
+            let _ = app.emit("meeting-conversation-error", error.to_string());
+            return;
+        }
+    };
+    let conversation_id = conversation.id;
+
+    // Generate meeting summary/actions in the background, then mark finalized.
+    let memory = app.state::<crate::AppState>().memory.clone();
+    let app_for_summary = app.clone();
+    let transcript_for_summary = transcript.clone();
+    let (provider, api_key, endpoint, model) = crate::current_llm_config(&app, "memory");
+    tauri::async_runtime::spawn(async move {
+        if !provider.is_empty() && !api_key.is_empty() {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(60),
+                memory.generate_meeting_summary(
+                    &conversation_id,
+                    &transcript_for_summary,
+                    &provider,
+                    &api_key,
+                    endpoint.as_deref(),
+                    &model,
+                ),
+            )
+            .await;
+        }
+        let finalize_memory = app_for_summary.state::<crate::AppState>().memory.clone();
+        let finalize_id = conversation_id.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            finalize_memory.set_meeting_conversation_finalized(&finalize_id)
+        })
+        .await;
+        let _ = app_for_summary.emit(
+            "meeting-conversation-ready",
+            serde_json::json!({ "conversationId": conversation_id }),
+        );
+    });
 }
 
 async fn emit_meeting_transcript(app: &tauri::AppHandle, transcript: &str, is_final: bool) {
