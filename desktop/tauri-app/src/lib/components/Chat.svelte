@@ -32,6 +32,7 @@
   let recordingTimer: number | undefined;
   let recordingStartedAt = 0;
   let recordingSeconds = $state(0);
+  let waveformBars = $state<number[]>([0, 0, 0, 0, 0]);
   let scroller: HTMLDivElement | undefined = $state();
   let draftTimer: number | undefined;
   let loadedDraftThreadId = $state("");
@@ -352,10 +353,15 @@
           recordingSeconds = (Date.now() - recordingStartedAt) / 1000;
         }, 1000);
         showToast("Recording — speak now");
-        // Poll audio level
+        // Poll audio level and drive waveform
         levelTimer = window.setInterval(async () => {
           try { audioLevel = await getAudioLevel(); } catch { audioLevel = 0; }
-        }, 100);
+          const level = Math.min(1, audioLevel);
+          waveformBars = waveformBars.map((_, i) => {
+            const noise = (Math.sin(Date.now() / 80 + i * 1.3) + 1) / 2;
+            return Math.max(0.05, level * 0.7 + noise * level * 0.3 + (i === 2 ? level * 0.15 : 0));
+          });
+        }, 80);
       } catch (e) {
         if (captureStarted) await stopCapture();
         if (recordingTimer) clearInterval(recordingTimer);
@@ -368,6 +374,7 @@
       if (levelTimer) { clearInterval(levelTimer); levelTimer = undefined; }
       if (recordingTimer) { clearInterval(recordingTimer); recordingTimer = undefined; }
       audioLevel = 0;
+      waveformBars = [0, 0, 0, 0, 0];
       liveTranscript = "";
       recording = false;
       showToast("Recording stopped");
@@ -616,12 +623,20 @@
         <div class="flex shrink-0 items-center gap-2.5">
           <button
             type="button"
-            class="m-0 inline-flex items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer {recording ? 'text-[var(--danger)]' : ''}"
+            class="mic-btn {recording ? 'recording' : ''}"
             onclick={toggleRecord}
             aria-label={recording ? "Stop recording" : "Record audio"}
             title={recording ? "Stop recording" : "Record audio"}
           >
-            <MaterialIcon name={recording ? "stop" : "mic"} size={14} />
+            {#if recording}
+              <span class="waveform" aria-hidden="true">
+                {#each waveformBars as bar, i (i)}
+                  <span class="wave-bar" style="height: {Math.max(3, Math.min(20, 3 + bar * 17))}px; transition-delay: {i * 20}ms;"></span>
+                {/each}
+              </span>
+            {:else}
+              <MaterialIcon name="mic" size={14} />
+            {/if}
           </button>
           <button
             type="button"
@@ -809,7 +824,36 @@
   @keyframes stream-marquee { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(-100%); } }
   @keyframes skeleton-shimmer { to { background-position: -200% 0; } }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .mic-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--text);
+    cursor: pointer;
+    transition: color 160ms ease;
+  }
+  .mic-btn.recording {
+    color: var(--danger);
+  }
+  .waveform {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 20px;
+  }
+  .wave-bar {
+    width: 2.5px;
+    min-height: 3px;
+    border-radius: 2px;
+    background: currentColor;
+    transition: height 80ms ease;
+    will-change: height;
+  }
   @media (prefers-reduced-motion: reduce) {
     .stream-marquee span, .streaming .text, .thinking-shimmer .thinking-text, .thinking-shimmer :global(.material-symbols-outlined), .skeleton-line { animation: none; }
+    .wave-bar { transition: none; }
   }
 </style>

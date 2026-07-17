@@ -14,7 +14,7 @@
   import { mobileNav } from "$lib/mobile-nav";
   import { moveSidebarItem, visibleSidebarItems } from "$lib/sidebar-navigation";
   import type { HomeCard } from "$lib/home-cards";
-  import { fade } from "svelte/transition";
+  import { fade, slide } from "svelte/transition";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import Rewind from "$lib/components/Rewind.svelte";
   import Focus from "$lib/components/Focus.svelte";
@@ -73,10 +73,26 @@
   let projectInstructions = $state("");
   let projectSaving = $state(false);
   let draggedSidebarItem = $state<string | null>(null);
+  let workspaceExpanded = $state(true);
+  let memoryExpanded = $state(true);
 
   function markHelpRead() {
     app.helpUnread = 0;
     if (app.helpLatestTimestamp) localStorage.setItem("omi-crisp-last-seen", String(app.helpLatestTimestamp));
+  }
+
+  function toggleWorkspace() {
+    workspaceExpanded = !workspaceExpanded;
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("omi-sidebar-workspace-expanded", String(workspaceExpanded));
+    }
+  }
+
+  function toggleMemory() {
+    memoryExpanded = !memoryExpanded;
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("omi-sidebar-memory-expanded", String(memoryExpanded));
+    }
   }
 
   async function refreshHelpUnread() {
@@ -153,6 +169,10 @@
 
   onMount(() => {
     restoreSidebarCollapsed();
+    if (typeof localStorage !== "undefined") {
+      workspaceExpanded = localStorage.getItem("omi-sidebar-workspace-expanded") !== "false";
+      memoryExpanded = localStorage.getItem("omi-sidebar-memory-expanded") !== "false";
+    }
     void hydrateWorkspace();
     void listen("proactive-briefing", () => {
       void getProactiveBriefing().then((next) => { briefing = next; }).catch(() => {});
@@ -586,50 +606,60 @@
         {/if}
 
         <div class="sidebar-section">
-          <div class="group-label">Workspace</div>
-          <nav class="side-nav" aria-label="Workspace">
-            {#each workspaceItems as item (item.id)}
-              <button
-                type="button"
-                class="nav-item"
-                class:on={sidebarActive(item.id)}
-                draggable="true"
-                ondragstart={() => (draggedSidebarItem = item.id)}
-                ondragend={() => (draggedSidebarItem = null)}
-                ondragover={(event) => event.preventDefault()}
-                ondrop={() => reorderSidebar(item.id)}
-                onclick={() => openSidebarItem(item.id)}
-              >
-                <MaterialIcon name={item.icon} size={18} />
-                <span>{item.label}</span>
-              </button>
-            {/each}
-          </nav>
+          <button type="button" class="group-label" onclick={toggleWorkspace} aria-expanded={workspaceExpanded}>
+            <MaterialIcon name="chevron_right" size={14} class="chevron" />
+            Workspace
+          </button>
+          {#if workspaceExpanded}
+            <nav class="side-nav" aria-label="Workspace" transition:slide={{ duration: 150 }}>
+              {#each workspaceItems as item (item.id)}
+                <button
+                  type="button"
+                  class="nav-item"
+                  class:on={sidebarActive(item.id)}
+                  draggable="true"
+                  ondragstart={() => (draggedSidebarItem = item.id)}
+                  ondragend={() => (draggedSidebarItem = null)}
+                  ondragover={(event) => event.preventDefault()}
+                  ondrop={() => reorderSidebar(item.id)}
+                  onclick={() => openSidebarItem(item.id)}
+                >
+                  <MaterialIcon name={item.icon} size={18} />
+                  <span>{item.label}</span>
+                </button>
+              {/each}
+            </nav>
+          {/if}
         </div>
 
         <div class="sidebar-section">
-          <div class="group-label">Memory</div>
-          <nav class="side-nav" aria-label="Memory">
-            {#each memoryItems as item (item.id)}
-              <button
-                type="button"
-                class="nav-item"
-                class:on={sidebarActive(item.id)}
-                draggable="true"
-                ondragstart={() => (draggedSidebarItem = item.id)}
-                ondragend={() => (draggedSidebarItem = null)}
-                ondragover={(event) => event.preventDefault()}
-                ondrop={() => reorderSidebar(item.id)}
-                onclick={() => openSidebarItem(item.id)}
-              >
-                <MaterialIcon name={item.icon} size={18} />
-                <span>{item.label}</span>
-                {#if item.id === "memories"}
-                  <span class="count">{app.nodes.length}</span>
-                {/if}
-              </button>
-            {/each}
-          </nav>
+          <button type="button" class="group-label" onclick={toggleMemory} aria-expanded={memoryExpanded}>
+            <MaterialIcon name="chevron_right" size={14} class="chevron" />
+            Memory
+          </button>
+          {#if memoryExpanded}
+            <nav class="side-nav" aria-label="Memory" transition:slide={{ duration: 150 }}>
+              {#each memoryItems as item (item.id)}
+                <button
+                  type="button"
+                  class="nav-item"
+                  class:on={sidebarActive(item.id)}
+                  draggable="true"
+                  ondragstart={() => (draggedSidebarItem = item.id)}
+                  ondragend={() => (draggedSidebarItem = null)}
+                  ondragover={(event) => event.preventDefault()}
+                  ondrop={() => reorderSidebar(item.id)}
+                  onclick={() => openSidebarItem(item.id)}
+                >
+                  <MaterialIcon name={item.icon} size={18} />
+                  <span>{item.label}</span>
+                  {#if item.id === "memories"}
+                    <span class="count">{app.nodes.length}</span>
+                  {/if}
+                </button>
+              {/each}
+            </nav>
+          {/if}
         </div>
 
         <div class="sidebar-section chats-section">
@@ -829,14 +859,36 @@
     min-height: 0;
   }
   .group-label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
     padding: 6px 10px;
     margin: 8px 8px 4px;
+    border: 0;
+    background: transparent;
     color: var(--text-muted);
+    font: inherit;
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
+    text-align: left;
+    cursor: pointer;
     user-select: none;
+    transition: color 120ms ease;
+  }
+  .group-label:hover {
+    color: var(--text);
+  }
+  .group-label :global(.material-symbols-outlined) {
+    transition: transform 200ms ease;
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+  }
+  .group-label[aria-expanded="true"] :global(.chevron) {
+    transform: rotate(90deg);
   }
   .workspace {
     flex: 1;
@@ -1016,10 +1068,10 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 8px 8px;
+    padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 0;
   }
   .thread-row {
     position: relative;
@@ -1028,8 +1080,8 @@
     width: 100%;
     text-align: left;
     border: 0;
-    border-radius: 4px;
-    padding: 9px 10px;
+    border-radius: 0;
+    padding: 10px;
     background: transparent;
     color: inherit;
     cursor: pointer;
