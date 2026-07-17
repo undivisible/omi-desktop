@@ -1544,11 +1544,17 @@ fn dictation_start(
     api_key: String,
     vad_gate: Option<bool>,
     audio_ducking: Option<bool>,
+    context: Option<bool>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
     stt::clear_transcript();
     if audio_ducking.unwrap_or(true) {
         let _ = audio_ducking::duck(15.0);
+    }
+    if context.unwrap_or(false) {
+        dictation::set_active_context(dictation::capture_context());
+    } else {
+        dictation::set_active_context(dictation::DictationContext::default());
     }
     listening::start(
         api_key,
@@ -1559,12 +1565,37 @@ fn dictation_start(
 }
 
 #[tauri::command]
-fn dictation_stop() -> String {
+async fn dictation_stop(app: tauri::AppHandle) -> Result<String, String> {
     let _ = audio_ducking::restore();
     listening::stop();
-    let transcript = stt::current_transcript();
+    let mut transcript = stt::current_transcript().trim().to_string();
     stt::clear_transcript();
-    transcript.trim().to_string()
+
+    let config_dir = app.path().app_config_dir().unwrap_or_default();
+    let raw = fs::read_to_string(config_dir.join("settings.json")).unwrap_or_default();
+    let settings: serde_json::Value = if raw.is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(&raw).unwrap_or(serde_json::json!({}))
+    };
+
+    let vocabulary = settings["customVocabulary"].as_str().unwrap_or("");
+    let dictionary = settings["dictationDictionary"].as_str().unwrap_or("");
+    let cleanup_enabled = settings["dictationCleanup"].as_bool().unwrap_or(false);
+
+    if cleanup_enabled && !transcript.is_empty() {
+        let context = dictation::take_active_context().unwrap_or_default();
+        if let Some(cleaned) =
+            dictation::cleanup_transcript(&app, &transcript, &context, vocabulary, dictionary).await
+        {
+            transcript = cleaned;
+        }
+    } else {
+        let _ = dictation::take_active_context();
+    }
+
+    transcript = dictation::apply_dictionary(&transcript, dictionary);
+    Ok(transcript)
 }
 
 #[tauri::command]

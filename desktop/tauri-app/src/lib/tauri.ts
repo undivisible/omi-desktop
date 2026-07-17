@@ -143,6 +143,9 @@ export type Settings = {
   retentionDays?: number;
   vadGate?: boolean;
   customVocabulary?: string;
+  dictationDictionary?: string;
+  dictationContext?: boolean;
+  dictationCleanup?: boolean;
   notificationsEnabled?: boolean;
   notificationFrequency?: string;
   focusNotifications?: boolean;
@@ -211,6 +214,9 @@ export const defaultSettings = (): Settings => ({
   retentionDays: 30,
   vadGate: true,
   customVocabulary: "",
+  dictationDictionary: "",
+  dictationContext: true,
+  dictationCleanup: false,
   notificationsEnabled: true,
   notificationFrequency: "daily",
   focusNotifications: true,
@@ -1346,8 +1352,8 @@ export async function listeningStop(): Promise<void> {
   return invoke("listening_stop");
 }
 
-export async function dictationStart(apiKey: string, vadGate?: boolean, audioDucking?: boolean): Promise<void> {
-  return invoke("dictation_start", { apiKey, vadGate, audioDucking });
+export async function dictationStart(apiKey: string, vadGate?: boolean, audioDucking?: boolean, context?: boolean): Promise<void> {
+  return invoke("dictation_start", { apiKey, vadGate, audioDucking, context });
 }
 
 export async function dictationStop(): Promise<string> {

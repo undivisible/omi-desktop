@@ -29,7 +29,7 @@
     if (!key) throw new Error("Add a Deepgram key in Settings → Providers.");
     holdingDictation = true;
     app.listening = true;
-    await dictationStart(key, app.settings.vadGate, app.settings.audioDucking);
+    await dictationStart(key, app.settings.vadGate, app.settings.audioDucking, app.settings.dictationContext);
   }
 
   async function stopDictationAndAct() {

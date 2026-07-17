@@ -169,6 +169,17 @@
     <span>Custom vocabulary</span>
     <textarea class="setting-input" style="width:100%;min-height:72px" placeholder="names, brands, terms…" value={app.settings.customVocabulary || ""} oninput={(e) => { app.settings.customVocabulary = (e.target as HTMLTextAreaElement).value; debouncedSave(); }}></textarea>
   </div>
+  <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:8px">
+    <span>Dictionary (deterministic replacements)</span>
+    <textarea class="setting-input" style="width:100%;min-height:72px" placeholder="raw -> replacement\nomi -> OMI" value={app.settings.dictationDictionary || ""} oninput={(e) => { app.settings.dictationDictionary = (e.target as HTMLTextAreaElement).value; debouncedSave(); }}></textarea>
+    <span class="sub">One <code>raw -> replacement</code> per line. Applied after cleanup.</span>
+  </div>
+  <div class="setting-row"><span>Capture context for dictation</span>
+    <Switch size="sm" checked={app.settings.dictationContext ?? true} onCheckedChange={(dictationContext) => { app.settings.dictationContext = dictationContext; debouncedSave(); }} aria-label="Capture context for dictation" />
+  </div>
+  <div class="setting-row"><span>LLM cleanup for dictation</span>
+    <Switch size="sm" checked={app.settings.dictationCleanup ?? false} onCheckedChange={(dictationCleanup) => { app.settings.dictationCleanup = dictationCleanup; debouncedSave(); }} aria-label="LLM cleanup for dictation" />
+  </div>
 </div>
 
 <style>
