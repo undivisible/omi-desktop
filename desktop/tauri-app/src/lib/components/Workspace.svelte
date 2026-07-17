@@ -11,7 +11,7 @@
     setThreadMessages,
   } from "$lib/app.svelte";
   import { isPlaceholderThread } from "$lib/thread-placeholders";
-  import { mobileNav } from "$lib/mobile-nav";
+  import { mobileNav, mobileMoreItems } from "$lib/mobile-nav";
   import { moveSidebarItem, visibleSidebarItems } from "$lib/sidebar-navigation";
   import type { HomeCard } from "$lib/home-cards";
   import { fade, slide } from "svelte/transition";
@@ -69,6 +69,7 @@
   let threadMenu = $state<string | null>(null);
   let suppressThreadOpen = false;
   let currentsHintOpen = $state(false);
+  let moreMenuOpen = $state(false);
   let projectName = $state("");
   let projectInstructions = $state("");
   let projectSaving = $state(false);
@@ -860,8 +861,8 @@
       {#each mobileNav as item (item.id)}
         <button
           type="button"
-          class={`flex-1 flex items-center justify-center border-0 bg-transparent cursor-pointer min-h-11 transition-colors duration-150 ease ${app.screen === item.id || (item.id === "dashboard" && app.screen === "dashboard") ? 'text-text' : 'text-text-muted'}`}
-          onclick={() => item.id === "settings" ? openSettings() : go(item.id)}
+          class={`flex-1 flex items-center justify-center border-0 bg-transparent cursor-pointer min-h-11 transition-colors duration-150 ease ${app.screen === item.id || (item.id === "more" && moreMenuOpen) ? 'text-text' : 'text-text-muted'}`}
+          onclick={() => item.id === "more" ? (moreMenuOpen = !moreMenuOpen) : go(item.id as AppScreen)}
           aria-label={item.label}
           aria-current={app.screen === item.id ? "page" : undefined}
         >
@@ -869,6 +870,32 @@
         </button>
       {/each}
     </nav>
+  {/if}
+
+  {#if app.mobile && moreMenuOpen}
+    <div class="fixed inset-0 z-[60]" onclick={() => (moreMenuOpen = false)} role="presentation">
+      <div class="absolute inset-0 bg-black/40" in:fade={{ duration: 120 }}></div>
+      <div class="absolute bottom-14 left-0 right-0 bg-bg-elevated border-t border-border-subtle rounded-t-2xl p-2 shadow-lg" style="padding-bottom: env(safe-area-inset-bottom, 0);" in:slide={{ duration: 200 }}>
+        <div class="flex items-center justify-between px-3 py-2">
+          <span class="text-sm font-medium text-text">More</span>
+          <button type="button" class="border-0 bg-transparent cursor-pointer text-text-muted p-1" onclick={() => (moreMenuOpen = false)} aria-label="Close">
+            <MaterialIcon name="close" size={18} />
+          </button>
+        </div>
+        <div class="grid grid-cols-3 gap-1">
+          {#each mobileMoreItems as item (item.label)}
+            <button
+              type="button"
+              class="flex flex-col items-center gap-1.5 border-0 bg-transparent cursor-pointer rounded-lg p-3 transition-colors hover:bg-bg-element text-text-soft"
+              onclick={() => { moreMenuOpen = false; if (item.screen === "settings") { openSettings(item.section ?? "general"); } else { go(item.screen); } }}
+            >
+              <MaterialIcon name={item.icon} size={24} />
+              <span class="text-[11px]">{item.label}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+    </div>
   {/if}
 </div>
 

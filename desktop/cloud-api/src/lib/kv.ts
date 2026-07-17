@@ -21,6 +21,12 @@ export async function checkMimoRateLimit(
   return checkRateLimitWithMax(kv, "rl:mimo", 100);
 }
 
+export async function checkMimoTranslateRateLimit(
+  kv: KVNamespace,
+): Promise<{ allowed: boolean; remaining: number }> {
+  return checkRateLimitWithMax(kv, "rl:mimo-translate", 60);
+}
+
 async function checkRateLimitWithMax(
   kv: KVNamespace,
   key: string,

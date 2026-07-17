@@ -1,8 +1,9 @@
-// Cloud sync routes: audio file upload + job status.
+// Cloud sync routes: transcript sync + job status.
+// The desktop app transcribes audio locally (Deepgram/MiMo ASR/Whisper) and
+// sends the transcript text + segments to the cloud. No audio storage needed.
 import { Hono } from "hono";
 import type { Bindings, AuthContext, SyncUploadResponse, SyncJobStatus } from "../lib/types";
 import { nowSecs } from "../lib/d1";
-import { audioKey, putAudio } from "../lib/r2";
 
 const app = new Hono<{ Bindings: Bindings; Variables: { auth: AuthContext } }>();
 
@@ -21,41 +22,51 @@ function validJobId(jobId: string): boolean {
   );
 }
 
-// POST /v2/sync-local-files — accept multipart audio upload, store in R2.
+type TranscriptSyncBody = {
+  conversation_id?: string;
+  title?: string;
+  transcript?: string;
+  segments?: Array<{ text: string; speaker?: string; is_user?: boolean; start?: number; end?: number }>;
+  source?: string;
+};
+
+// POST /v2/sync-local-files — accept transcript JSON from the desktop app.
+// The desktop transcribes audio locally and sends the text here.
+// No audio files are stored — audio stays on the device.
 app.post("/", async (c) => {
   const auth = c.get("auth");
   const db = c.env.DB;
-  const bucket = c.env.BUCKET;
 
-  const conversationId = c.req.query("conversation_id")?.trim() || crypto.randomUUID();
-
-  const formData = await c.req.formData();
-  const rawEntry = formData.get("files") ?? formData.get("file");
-  if (rawEntry === null || typeof rawEntry === "string") {
-    return c.json({ error: "A file upload named 'files' or 'file' is required" }, 400);
-  }
-  const file = rawEntry as File;
-  if (file.size === 0) {
-    return c.json({ error: "Uploaded file is empty" }, 400);
+  const body = await c.req.json<TranscriptSyncBody>().catch(() => null);
+  if (!body) {
+    return c.json({ error: "Invalid JSON body" }, 400);
   }
 
-  const filename = file.name || "audio.bin";
-  const key = audioKey(auth.uid, conversationId, filename);
-  const arrayBuffer = await file.arrayBuffer();
-  await putAudio(bucket, key, arrayBuffer, file.type || "application/octet-stream");
+  const conversationId = body.conversation_id?.trim() || crypto.randomUUID();
+  const title = body.title?.trim() || `Conversation ${new Date().toISOString().slice(0, 16)}`;
+  const transcript = body.transcript?.trim() || "";
+  const segments = Array.isArray(body.segments) ? body.segments : [];
+  const source = body.source?.trim() || "local";
+  const segmentCount = segments.length;
+
+  if (!transcript && segmentCount === 0) {
+    return c.json({ error: "Transcript or segments are required" }, 400);
+  }
 
   const jobId = generateJobId();
   const ts = nowSecs();
+  const segmentsJson = JSON.stringify(segments);
+
   await db
     .prepare(
-      `INSERT INTO sync_jobs (id, uid, conversation_id, status, file_key, created_at, updated_at)
-       VALUES (?1, ?2, ?3, 'queued', ?4, ?5, ?5)`,
+      `INSERT INTO sync_jobs (id, uid, conversation_id, title, status, transcript, segments, segment_count, source, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, 'completed', ?5, ?6, ?7, ?8, ?9, ?9)`,
     )
-    .bind(jobId, auth.uid, conversationId, key, ts)
+    .bind(jobId, auth.uid, conversationId, title, transcript, segmentsJson, segmentCount, source, ts)
     .run();
 
-  const response: SyncUploadResponse = { job_id: jobId, status: "queued" };
-  return c.json(response, 202);
+  const response: SyncUploadResponse = { job_id: jobId, status: "completed" };
+  return c.json(response, 201);
 });
 
 // GET /v2/sync-local-files/:job_id — return sync job status.
@@ -70,7 +81,7 @@ app.get("/:job_id", async (c) => {
 
   const row = await db
     .prepare(
-      `SELECT id, status, error, total_segments, processed_segments, successful_segments, failed_segments
+      `SELECT id, status, error, segment_count, conversation_id, title
        FROM sync_jobs WHERE id = ?1 AND uid = ?2`,
     )
     .bind(jobId, auth.uid)
@@ -83,14 +94,33 @@ app.get("/:job_id", async (c) => {
   const status: SyncJobStatus = {
     job_id: String(row.id),
     status: String(row.status),
-    total_segments: Number(row.total_segments ?? 0),
-    processed_segments: Number(row.processed_segments ?? 0),
-    successful_segments: Number(row.successful_segments ?? 0),
-    failed_segments: Number(row.failed_segments ?? 0),
+    total_segments: Number(row.segment_count ?? 0),
+    processed_segments: Number(row.segment_count ?? 0),
+    successful_segments: Number(row.segment_count ?? 0),
+    failed_segments: 0,
     error: row.error ? String(row.error) : null,
   };
 
   return c.json(status);
+});
+
+// GET /v2/sync-local-files — list recent sync jobs for the user.
+app.get("/", async (c) => {
+  const auth = c.get("auth");
+  const db = c.env.DB;
+  const limit = Math.min(Number(c.req.query("limit") ?? "50"), 100);
+  const offset = Math.max(Number(c.req.query("offset") ?? "0"), 0);
+
+  const rows = await db
+    .prepare(
+      `SELECT id, conversation_id, title, status, segment_count, source, created_at
+       FROM sync_jobs WHERE uid = ?1
+       ORDER BY created_at DESC LIMIT ?2 OFFSET ?3`,
+    )
+    .bind(auth.uid, limit, offset)
+    .all();
+
+  return c.json({ jobs: rows.results ?? [] });
 });
 
 export default app;

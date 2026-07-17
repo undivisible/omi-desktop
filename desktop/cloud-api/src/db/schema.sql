@@ -120,18 +120,18 @@ CREATE TABLE IF NOT EXISTS user_payments (
   created_at  INTEGER NOT NULL
 );
 
--- Cloud sync jobs (audio file uploads).
+-- Cloud sync jobs (transcript sync — no audio stored).
 CREATE TABLE IF NOT EXISTS sync_jobs (
   id              TEXT PRIMARY KEY,
   uid             TEXT    NOT NULL,
   conversation_id TEXT,
-  status          TEXT    NOT NULL DEFAULT 'queued',
-  file_key        TEXT    NOT NULL,
+  title           TEXT    NOT NULL DEFAULT '',
+  status          TEXT    NOT NULL DEFAULT 'completed',
+  transcript      TEXT    NOT NULL DEFAULT '',
+  segments        TEXT    NOT NULL DEFAULT '[]',
+  segment_count   INTEGER NOT NULL DEFAULT 0,
+  source          TEXT    NOT NULL DEFAULT 'local',
   error           TEXT,
-  total_segments       INTEGER NOT NULL DEFAULT 0,
-  processed_segments   INTEGER NOT NULL DEFAULT 0,
-  successful_segments  INTEGER NOT NULL DEFAULT 0,
-  failed_segments      INTEGER NOT NULL DEFAULT 0,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL
 );

@@ -856,6 +856,28 @@ export async function omiApiGet<T = unknown>(endpoint: string, authToken?: strin
   return invoke<T>("omi_api_get", { endpoint, authToken: authToken || null });
 }
 
+export type TranslateTextParams = {
+  text: string;
+  targetLang: string;
+  sourceLang?: string;
+  authToken?: string;
+  providerApiKey?: string;
+  providerEndpoint?: string;
+  providerModel?: string;
+};
+
+export async function translateText(params: TranslateTextParams): Promise<string> {
+  return invoke<string>("translate_text", {
+    text: params.text,
+    targetLang: params.targetLang,
+    sourceLang: params.sourceLang ?? null,
+    authToken: params.authToken ?? null,
+    providerApiKey: params.providerApiKey ?? null,
+    providerEndpoint: params.providerEndpoint ?? null,
+    providerModel: params.providerModel ?? null,
+  });
+}
+
 export async function setAppEnabled(appId: string, enabled: boolean, authToken: string): Promise<void> {
   await invoke("set_app_enabled", { appId, enabled, authToken });
 }

@@ -1,16 +1,28 @@
 import { expect, test } from "bun:test";
-import { desktopNav, mobileNav, navItemsForMobile } from "./mobile-nav";
+import { desktopNav, mobileNav, mobileMoreItems, navItemsForMobile } from "./mobile-nav";
 
 test("mobile nav exposes exactly five tabs", () => {
   expect(mobileNav.length).toBe(5);
 });
 
-test("mobile nav includes Home, Memories, Tasks, Notes, and Settings", () => {
-  expect(mobileNav.map((item) => item.label).join(",")).toBe("Home,Memories,Tasks,Notes,Settings");
+test("mobile nav includes Chats, Memories, Research, Notes, and More", () => {
+  expect(mobileNav.map((item) => item.label).join(",")).toBe("Chats,Memories,Research,Notes,More");
 });
 
-test("mobile nav surfaces Settings as the last tab", () => {
-  expect(mobileNav.at(-1)?.id).toBe("settings");
+test("mobile nav surfaces More as the last tab", () => {
+  expect(mobileNav.at(-1)?.id).toBe("more");
+});
+
+test("mobile more menu includes Conversations, Insights, Tasks, Focus, Devices, and Settings", () => {
+  expect(mobileMoreItems.map((item) => item.label).join(",")).toBe(
+    "Conversations,Insights,Tasks,Focus,Devices,Settings",
+  );
+});
+
+test("mobile more menu Settings entry has a section", () => {
+  const settings = mobileMoreItems.find((item) => item.label === "Settings");
+  expect(settings !== undefined).toBe(true);
+  expect(settings?.section).toBe("general");
 });
 
 test("desktop nav exposes all nine tabs", () => {
@@ -38,7 +50,7 @@ test("navItemsForMobile returns the desktop set when mobile is false", () => {
 });
 
 test("every nav item carries an icon and a non-empty label", () => {
-  for (const item of [...desktopNav, ...mobileNav]) {
+  for (const item of [...desktopNav, ...mobileNav, ...mobileMoreItems]) {
     expect(Number(item.label.length) > 0).toBe(true);
     expect(Number(item.icon.length) > 0).toBe(true);
   }

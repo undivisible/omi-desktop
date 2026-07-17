@@ -49,6 +49,7 @@ mod scan;
 mod screen_capture;
 mod speech_profile;
 mod stt;
+mod translation;
 mod vad;
 
 #[cfg(desktop)]
@@ -3584,6 +3585,28 @@ async fn omi_api_get(
 }
 
 #[tauri::command]
+async fn translate_text(
+    text: String,
+    target_lang: String,
+    source_lang: Option<String>,
+    auth_token: Option<String>,
+    provider_api_key: Option<String>,
+    provider_endpoint: Option<String>,
+    provider_model: Option<String>,
+) -> Result<String, String> {
+    translation::translate_text_internal(translation::TranslateParams {
+        text: &text,
+        target_lang: &target_lang,
+        source_lang: source_lang.as_deref(),
+        auth_token: auth_token.as_deref(),
+        provider_api_key: provider_api_key.as_deref(),
+        provider_endpoint: provider_endpoint.as_deref(),
+        provider_model: provider_model.as_deref(),
+    })
+    .await
+}
+
+#[tauri::command]
 async fn set_app_enabled(app_id: String, enabled: bool, auth_token: String) -> Result<(), String> {
     let auth_token = auth_token.trim();
     if auth_token.is_empty() {
@@ -4616,6 +4639,7 @@ pub fn run() {
             is_recording,
             check_backend_health,
             omi_api_get,
+            translate_text,
             set_app_enabled,
             create_customer_portal_session,
             get_crisp_unread,

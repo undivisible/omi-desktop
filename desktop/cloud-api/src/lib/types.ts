@@ -100,7 +100,7 @@ export type CustomerPortalResponse = {
 
 export type SyncUploadResponse = {
   job_id: string;
-  status: "queued";
+  status: "completed" | "queued";
 };
 
 export type SyncJobStatus = {
@@ -187,6 +187,13 @@ export type ExtractedRelationship = {
 export type ExtractionResult = {
   entities: ExtractedEntity[];
   relationships: ExtractedRelationship[];
+};
+
+// --- MiMo translation ---
+
+export type TranslateResponse = {
+  translation: string;
+  model: string;
 };
 
 // --- Auth ---

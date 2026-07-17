@@ -1,6 +1,6 @@
 import type { AppScreen } from "./app.svelte";
 
-export type NavItem = { id: AppScreen; label: string; icon: string };
+export type NavItem = { id: AppScreen | "more"; label: string; icon: string };
 
 export const desktopNav: NavItem[] = [
   { id: "dashboard", label: "Home", icon: "home" },
@@ -15,11 +15,20 @@ export const desktopNav: NavItem[] = [
 ];
 
 export const mobileNav: NavItem[] = [
-  { id: "dashboard", label: "Home", icon: "home" },
+  { id: "chat", label: "Chats", icon: "chat" },
   { id: "memories", label: "Memories", icon: "psychology" },
-  { id: "tasks", label: "Tasks", icon: "task_alt" },
+  { id: "research", label: "Research", icon: "hub" },
   { id: "notes", label: "Notes", icon: "edit_note" },
-  { id: "settings", label: "Settings", icon: "settings" },
+  { id: "more", label: "More", icon: "menu" },
+];
+
+export const mobileMoreItems: { label: string; icon: string; screen: AppScreen; section?: import("./app.svelte").SettingsSection }[] = [
+  { label: "Conversations", icon: "forum", screen: "conversations" },
+  { label: "Insights", icon: "lightbulb", screen: "insights" },
+  { label: "Tasks", icon: "task_alt", screen: "tasks" },
+  { label: "Focus", icon: "center_focus_strong", screen: "focus" },
+  { label: "Devices", icon: "bluetooth", screen: "devices" },
+  { label: "Settings", icon: "settings", screen: "settings", section: "general" },
 ];
 
 export function navItemsForMobile(mobile: boolean): NavItem[] {

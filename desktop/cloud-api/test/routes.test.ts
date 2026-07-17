@@ -226,38 +226,39 @@ describe("Sync routes", () => {
     app = createTestApp();
   });
 
-  it("POST /v2/sync-local-files accepts audio upload and returns job_id", async () => {
-    const formData = new FormData();
-    formData.append("files", new File([new Uint8Array([1, 2, 3])], "audio.wav", { type: "audio/wav" }));
-
+  it("POST /v2/sync-local-files accepts transcript JSON and returns job_id", async () => {
     const res = await app.request("/v2/sync-local-files?conversation_id=conv-1", {
       method: "POST",
-      body: formData,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        conversation_id: "conv-1",
+        title: "Test conversation",
+        transcript: "Hello world",
+        segments: [{ text: "Hello world", speaker: "A", start: 0, end: 1.5 }],
+        source: "local",
+      }),
     }, bindings);
-    expect(res.status).toBe(202);
+    expect(res.status).toBe(201);
     const body = await jsonBody(res);
     expect(body.job_id).toBeDefined();
-    expect(body.status).toBe("queued");
+    expect(body.status).toBe("completed");
   });
 
   it("GET /v2/sync-local-files/:job_id returns job status", async () => {
-    // Upload first.
-    const formData = new FormData();
-    formData.append("files", new File([new Uint8Array([1, 2, 3])], "audio.wav"));
     const uploadRes = await app.request("/v2/sync-local-files", {
       method: "POST",
-      body: formData,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transcript: "Hello world", segments: [{ text: "Hello world" }] }),
     }, bindings);
     const uploadBody = await jsonBody(uploadRes);
     const jobId = uploadBody.job_id as string;
 
-    // Fetch status.
     const res = await app.request(`/v2/sync-local-files/${jobId}`, {}, bindings);
     expect(res.status).toBe(200);
     const body = await jsonBody(res);
     expect(body.job_id).toBe(jobId);
-    expect(body.status).toBe("queued");
-    expect(body.total_segments).toBe(0);
+    expect(body.status).toBe("completed");
+    expect(body.total_segments).toBe(1);
   });
 
   it("GET /v2/sync-local-files/:job_id returns 404 for unknown job", async () => {
@@ -265,12 +266,31 @@ describe("Sync routes", () => {
     expect(res.status).toBe(404);
   });
 
-  it("POST /v2/sync-local-files returns 400 without file", async () => {
+  it("POST /v2/sync-local-files returns 400 for empty body", async () => {
     const res = await app.request("/v2/sync-local-files", {
       method: "POST",
-      body: new FormData(),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
     }, bindings);
     expect(res.status).toBe(400);
+  });
+
+  it("GET /v2/sync-local-files lists recent jobs", async () => {
+    await app.request("/v2/sync-local-files", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transcript: "First" }),
+    }, bindings);
+    await app.request("/v2/sync-local-files", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transcript: "Second" }),
+    }, bindings);
+
+    const res = await app.request("/v2/sync-local-files", {}, bindings);
+    expect(res.status).toBe(200);
+    const body = await jsonBody(res) as { jobs: unknown[] };
+    expect(body.jobs.length).toBe(2);
   });
 });
 
@@ -379,6 +399,65 @@ describe("Managed MiMo route", () => {
       expect(res.status).toBe(200);
       expect(await jsonBody(res)).toEqual({ transcript: "hello", model: "mimo-v2.5-asr", seconds: 1 });
       expect(providerApiKey as string | null).toBe("test-mimo-key");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("POST /v1/mimo/translate requires an active Pro subscription", async () => {
+    const res = await app.request("/v1/mimo/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "Hello", target_lang: "zh" }),
+    }, bindings);
+    expect(res.status).toBe(403);
+  });
+
+  it("POST /v1/mimo/translate requires text and target_lang", async () => {
+    const db = getDb(bindings);
+    db.execute(
+      "INSERT INTO user_subscriptions (uid, plan, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+      ["test-uid", "pro", "active", 0, 0],
+    );
+    bindings.MIMO_API_KEY = "test-mimo-key";
+    const res = await app.request("/v1/mimo/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    }, bindings);
+    expect(res.status).toBe(400);
+  });
+
+  it("POST /v1/mimo/translate proxies text through MiMo-V2.5 for Pro users", async () => {
+    const db = getDb(bindings);
+    db.execute(
+      "INSERT INTO user_subscriptions (uid, plan, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+      ["test-uid", "pro", "active", 0, 0],
+    );
+    bindings.MIMO_API_KEY = "test-mimo-key";
+    const originalFetch = globalThis.fetch;
+    let capturedModel: string | null = null;
+    let capturedApiKey: string | null = null;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      capturedApiKey = req.headers.get("api-key");
+      const text = await req.text();
+      const body = JSON.parse(text) as { model: string };
+      capturedModel = body.model;
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: "你好" } }],
+      }), { headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const res = await app.request("/v1/mimo/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Hello", target_lang: "zh", source_lang: "en" }),
+      }, bindings);
+      expect(res.status).toBe(200);
+      expect(await jsonBody(res)).toEqual({ translation: "你好", model: "mimo-v2.5" });
+      expect(capturedModel).toBe("mimo-v2.5");
+      expect(capturedApiKey).toBe("test-mimo-key");
     } finally {
       globalThis.fetch = originalFetch;
     }

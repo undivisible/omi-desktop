@@ -1,12 +1,13 @@
 import { Hono } from "hono";
 import type { Bindings, AuthContext } from "../lib/types";
 import { nowSecs } from "../lib/d1";
-import { checkMimoRateLimit } from "../lib/kv";
+import { checkMimoRateLimit, checkMimoTranslateRateLimit } from "../lib/kv";
 
 const app = new Hono<{ Bindings: Bindings; Variables: { auth: AuthContext } }>();
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const MAX_AUDIO_JSON_BYTES = Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 4096;
+const MAX_TRANSLATION_CHARS = 8000;
 const MIMO_URL = "https://api.xiaomimimo.com/v1/chat/completions";
 
 app.post("/transcribe", async (c) => {
@@ -45,6 +46,49 @@ app.post("/transcribe", async (c) => {
     return c.json({ transcript, model: "mimo-v2.5-asr", seconds: completionSeconds(data) });
   } catch {
     return c.json({ error: "Managed transcription failed" }, 502);
+  }
+});
+
+// POST /v1/mimo/translate — shared translation capability backed by MiMo-V2.5.
+// Pro-gated, rate-limited, stateless. Source text is never persisted.
+app.post("/translate", async (c) => {
+  const entitlement = await managedMimoAvailable(c.env.DB, c.get("auth").uid);
+  if (!entitlement) return c.json({ error: "Pro subscription required" }, 403);
+  if (!c.env.MIMO_API_KEY) return c.json({ error: "Managed translation is unavailable" }, 503);
+
+  const body = await readJson(c.req.raw, 16384);
+  if (!body || typeof body.text !== "string" || typeof body.target_lang !== "string") {
+    return c.json({ error: "text and target_lang are required" }, 400);
+  }
+  const text = body.text.slice(0, MAX_TRANSLATION_CHARS);
+  if (!text.trim()) return c.json({ error: "text must not be empty" }, 400);
+  const targetLang = String(body.target_lang).trim().slice(0, 40);
+  const sourceLang = typeof body.source_lang === "string" ? String(body.source_lang).trim().slice(0, 40) : "auto";
+  if (!targetLang) return c.json({ error: "target_lang must not be empty" }, 400);
+
+  const rateLimit = await checkMimoTranslateRateLimit(c.env.KV);
+  if (!rateLimit.allowed) return c.json({ error: "Translation rate limit exceeded" }, 429);
+
+  const systemPrompt = `You are a professional translator. Translate the following text${sourceLang !== "auto" ? ` from ${sourceLang}` : ""} to ${targetLang}. Output only the translation, no explanation.`;
+  try {
+    const response = await fetch(MIMO_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "api-key": c.env.MIMO_API_KEY },
+      body: JSON.stringify({
+        model: "mimo-v2.5",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: text },
+        ],
+        temperature: 0.2,
+      }),
+    });
+    const data = await response.json().catch(() => null);
+    const translation = response.ok ? completionContent(data) : null;
+    if (!translation) return c.json({ error: "Translation failed" }, response.status === 429 ? 429 : 502);
+    return c.json({ translation, model: "mimo-v2.5" });
+  } catch {
+    return c.json({ error: "Translation failed" }, 502);
   }
 });
 
