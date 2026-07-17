@@ -10,7 +10,7 @@ export const mainNav: NavItem[] = [
 
 export const timelineSubNav: { id: import("./app.svelte").TimelineView; label: string; icon: string }[] = [
   { id: "conversations", label: "Conversations", icon: "forum" },
-  { id: "rewind", label: "Rewind", icon: "history" },
+  { id: "rewind", label: "Timeline", icon: "history" },
   { id: "memories", label: "Memories", icon: "psychology" },
   { id: "location", label: "Location", icon: "location_on" },
 ];

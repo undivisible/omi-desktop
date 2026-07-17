@@ -10,7 +10,7 @@ test("main nav includes Chat, Timeline, and Workspace", () => {
 });
 
 test("timeline sub nav includes four views", () => {
-  expect(timelineSubNav.map((item) => item.label).join(",")).toBe("Conversations,Rewind,Memories,Location");
+  expect(timelineSubNav.map((item) => item.label).join(",")).toBe("Conversations,Timeline,Memories,Location");
 });
 
 test("workspace sub nav includes four views", () => {

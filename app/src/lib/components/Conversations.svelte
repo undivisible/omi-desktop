@@ -14,7 +14,22 @@
     exportConversationsJson,
     exportConversationsMarkdown,
     chatCompletion,
+    createActiveMeetingAction,
+    createActiveMeetingRecord,
+    meetingCaptureFrame,
+    meetingStart,
+    meetingStop,
+    listMeetingRecords,
+    type MeetingInsight,
+    type MeetingRecord,
   } from "$lib/tauri";
+  import {
+    applyMeetingTranscript,
+    emptyMeetingTranscript,
+    meetingTranscriptText,
+    type MeetingTranscript,
+    type TranscriptChunk,
+  } from "$lib/meeting-transcript";
   import { app, showToast } from "$lib/app.svelte";
   import { chatProviderConfig } from "$lib/chat-provider";
   import { defaultConversationSearchHints, parseConversationSearchHints } from "$lib/conversation-search-hints";
@@ -36,6 +51,22 @@
 
   let meetingReadyUnlisten: (() => void) | undefined;
 
+  let meetingActive = $state(false);
+  let meetingPhase = $state<"idle" | "live" | "wrapping-up">("idle");
+  let meetingTitle = $state("");
+  let meetingElapsed = $state(0);
+  let meetingPrompt = $state("");
+  let meetingInsights = $state<MeetingInsight[]>([]);
+  let meetingNote = $state("");
+  let meetingAction = $state("");
+  let meetingTranscript = $state<MeetingTranscript>(emptyMeetingTranscript());
+  let meetingStartedAt = $state<number | null>(null);
+  let meetingRecords = $state<MeetingRecord[]>([]);
+  let wrapUpTimer: ReturnType<typeof setTimeout> | null = null;
+  let unlistenPrompt: (() => void) | undefined;
+  let unlistenStopped: (() => void) | undefined;
+  let unlistenTranscript: (() => void) | undefined;
+
   onMount(() => {
     void refresh();
     void listen("meeting-conversation-ready", () => {
@@ -44,9 +75,18 @@
         void openDetail(selectedId);
       }
     }).then((unlisten) => { meetingReadyUnlisten = unlisten; });
+
+    void listen<MeetingInsight>("meeting-insight", (event) => { meetingPrompt = event.payload.text; meetingInsights = [event.payload, ...meetingInsights].slice(0, 3); }).then((stop) => { unlistenPrompt = stop; });
+    void listen("meeting-stopped", () => { meetingActive = false; meetingPrompt = ""; meetingTranscript = emptyMeetingTranscript(); if (meetingPhase === "live") beginWrapUp(); }).then((stop) => { unlistenStopped = stop; });
+    void listen<TranscriptChunk>("stt-transcript", (event) => {
+      if (meetingActive) meetingTranscript = applyMeetingTranscript(meetingTranscript, event.payload);
+    }).then((stop) => { unlistenTranscript = stop; });
   });
   onDestroy(() => {
     if (meetingReadyUnlisten) meetingReadyUnlisten();
+    unlistenPrompt?.();
+    unlistenStopped?.();
+    unlistenTranscript?.();
   });
 
   $effect(() => { if (app.nodes.length) void generateSearchHints(); });
@@ -59,6 +99,21 @@
     if (app.screen === "timeline" && app.timelineView === "conversations") {
       app.globalSearchQuery;
       void refresh();
+    }
+  });
+
+  $effect(() => {
+    if (meetingPhase !== "live") return;
+    const started = meetingStartedAt ?? Date.now();
+    const timer = setInterval(() => {
+      meetingElapsed = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  });
+
+  $effect(() => {
+    if (!meetingActive) {
+      meetingTitle = app.globalSearchQuery;
     }
   });
 
@@ -137,10 +192,85 @@
   }
 
   function formatDuration(s: number): string {
-    if (s < 60) return `${s}s`;
-    const m = Math.floor(s / 60);
-    const sec = s % 60;
-    return `${m}m ${sec}s`;
+    if (s < 60) return `${Math.round(s)}s`;
+    return `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
+  }
+
+  function formatTime(iso: string): string {
+    if (!iso) return "";
+    try { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch { return ""; }
+  }
+
+  function beginWrapUp() {
+    meetingPhase = "wrapping-up";
+    meetingStartedAt = null;
+    meetingElapsed = 0;
+    if (wrapUpTimer) clearTimeout(wrapUpTimer);
+    wrapUpTimer = setTimeout(() => { meetingPhase = "idle"; wrapUpTimer = null; }, 3000);
+  }
+
+  async function toggleMeeting() {
+    if (meetingActive) {
+      await meetingStop();
+      meetingActive = false;
+      meetingPrompt = "";
+      meetingTranscript = emptyMeetingTranscript();
+      beginWrapUp();
+      await refresh();
+      return;
+    }
+    const apiKey = app.providerKeys.deepgram?.key || app.settings.providerKeys?.deepgram?.key || "";
+    if (!apiKey) {
+      showToast("Add a Deepgram key in Settings → Providers.");
+      return;
+    }
+    try {
+      await meetingStart(apiKey, meetingTitle.trim(), app.settings.systemAudioCaptureMode, app.settings.vadGate);
+      meetingActive = true;
+      meetingPhase = "live";
+      meetingStartedAt = Date.now();
+      meetingElapsed = 0;
+      meetingInsights = [];
+      meetingTranscript = emptyMeetingTranscript();
+      showToast("Meeting mode started");
+      await refresh();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Meeting mode failed");
+    }
+  }
+
+  async function addMeetingRecord(kind: "note" | "decision", text = meetingNote) {
+    const value = text.trim();
+    if (!value) return;
+    try {
+      await createActiveMeetingRecord(kind, value);
+      meetingNote = "";
+      showToast(kind === "decision" ? "Decision saved" : "Meeting note saved");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Meeting note failed");
+    }
+  }
+
+  async function addMeetingAction(text = meetingAction) {
+    const value = text.trim();
+    if (!value) return;
+    try {
+      await createActiveMeetingAction(value);
+      meetingAction = "";
+      await refresh();
+      showToast("Meeting action saved");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Meeting action failed");
+    }
+  }
+
+  async function sampleMeetingFrame() {
+    try {
+      const result = await meetingCaptureFrame(meetingTitle.trim() || "Meeting", app.settings.rewindRetentionDays);
+      if (result.persisted) await refresh();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Meeting frame failed");
+    }
   }
 
   function statusBadge(status: string): string {
@@ -177,6 +307,89 @@
 </script>
 
 <div class="convos">
+  {#if meetingActive || meetingPhase === "wrapping-up"}
+    <section class="meeting-chat">
+      <div class="meeting-lifecycle" data-phase={meetingPhase}>
+        {#if meetingPhase === "live"}
+          <MaterialIcon name="fiber_manual_record" size={12} class="lc-icon live" />
+          <span class="lc-label">Live</span>
+          <span class="lc-timer">{formatDuration(meetingElapsed)}</span>
+        {:else if meetingPhase === "wrapping-up"}
+          <MaterialIcon name="fiber_manual_record" size={12} class="lc-icon wrapping" />
+          <span class="lc-label">Wrapping up…</span>
+        {:else}
+          <MaterialIcon name="fiber_manual_record" size={12} class="lc-icon idle" />
+          <span class="lc-label">Ready</span>
+        {/if}
+      </div>
+      <div class="meeting-thread">
+        {#if meetingPhase === "wrapping-up"}
+          <div class="bubble omi">
+            <div class="who">Saved</div>
+            <div class="text">Meeting saved. Notes, decisions, and actions are in your history.</div>
+          </div>
+        {/if}
+        {#if meetingActive || meetingPrompt}
+          {#if meetingTitle.trim()}
+            <div class="bubble you">
+              <div class="who">You</div>
+              <div class="text">{meetingTitle.trim()}</div>
+            </div>
+          {/if}
+          {#if meetingActive}
+            <div class="bubble omi">
+              <div class="who">Meeting</div>
+              <div class="text">{meetingTranscriptText(meetingTranscript) || "Listening for speech…"}</div>
+            </div>
+          {/if}
+          {#if meetingPrompt}
+            <div class="bubble omi">
+              <div class="who">Insight</div>
+              <div class="text">{meetingPrompt}</div>
+            </div>
+          {/if}
+        {:else}
+          <div class="meeting-empty">
+            <strong>Start a meeting to capture notes, decisions, and actions.</strong>
+          </div>
+        {/if}
+      </div>
+
+      <form
+        class="meeting-composer"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void toggleMeeting();
+        }}
+      >
+        <div class="meeting-toolbar">
+          <div class="meeting-actions">
+            <button type="submit" class="text-btn transition-all duration-200" class:recording={meetingActive}>
+              <MaterialIcon name={meetingActive ? "stop" : "mic"} size={14} />
+              {meetingActive ? "Stop" : "Start"}
+            </button>
+            {#if meetingActive}
+              <button type="button" class="text-btn transition-all duration-200" onclick={() => void sampleMeetingFrame()}><MaterialIcon name="photo_camera" size={14} /></button>
+            {/if}
+          </div>
+        </div>
+      </form>
+
+      {#if meetingActive}
+        <div class="meeting-capture">
+          <form class="compact-form" onsubmit={(event) => { event.preventDefault(); void addMeetingRecord("note"); }}><input bind:value={meetingNote} placeholder="Capture a note or decision…" aria-label="Meeting note" /><button type="submit" class="ghost xs transition-all duration-200">Note</button><button type="button" class="ghost xs transition-all duration-200" onclick={() => void addMeetingRecord("decision")}>Decision</button></form>
+          <form class="compact-form" onsubmit={(event) => { event.preventDefault(); void addMeetingAction(); }}><input bind:value={meetingAction} placeholder="Capture an action…" aria-label="Meeting action" /><button type="submit" class="ghost xs transition-all duration-200">Action</button></form>
+        </div>
+        {#if meetingInsights.length}<div class="meeting-insights">{#each meetingInsights as insight, index (`${insight.kind}-${index}`)}<button type="button" class="ghost xs transition-all duration-200" onclick={() => insight.kind === "action" ? void addMeetingAction(insight.source_text) : void addMeetingRecord(insight.kind === "decision" ? "decision" : "note", insight.source_text)}>{insight.text}</button>{/each}</div>{/if}
+      {/if}
+    </section>
+  {:else}
+    <div class="meeting-bar">
+      <input class="meeting-title-input" bind:value={meetingTitle} placeholder="Meeting title…" />
+      <button type="button" class="ghost sm" onclick={() => void toggleMeeting()}><MaterialIcon name="mic" size={14} /> Start meeting</button>
+    </div>
+  {/if}
+
   {#if selectedId && detailConv}
     <div class="detail-header">
       <button class="ghost sm" onclick={closeDetail}>
@@ -300,4 +513,34 @@
   .ghost { background: none; border: 0; color: var(--text-muted); cursor: pointer; display: flex; align-items: center; gap: 4px; font-size: 12px; }
   .ghost:hover { color: var(--text); }
   h2 { font-size: 16px; margin: 0; flex: 1; }
+
+  .meeting-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-element); }
+  .meeting-title-input { flex: 1; min-width: 0; background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 6px; color: var(--text); padding: 5px 8px; font-size: 13px; }
+  .meeting-title-input::placeholder { color: var(--text-muted); }
+  .meeting-chat { display: grid; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-element); }
+  .meeting-lifecycle { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: #3b2a32; color: #ffd7e3; font-size: 11px; width: fit-content; }
+  :global(.lc-icon) { display: inline-flex; flex: 0 0 auto; }
+  :global(.lc-icon.idle) { color: #8a8a8a; }
+  :global(.lc-icon.live) { color: #ff5a5a; animation: lc-pulse 1s ease-in-out infinite alternate; }
+  :global(.lc-icon.wrapping) { color: #f5a623; }
+  .lc-label { font-weight: 600; letter-spacing: .02em; }
+  .lc-timer { margin-left: 2px; color: #efb7c8; font-variant-numeric: tabular-nums; }
+  @keyframes lc-pulse { from { opacity: .45; transform: scale(.8); } to { opacity: 1; transform: scale(1); } }
+  .meeting-thread { display: flex; min-height: 140px; max-height: 220px; flex-direction: column; gap: 8px; overflow: auto; }
+  .meeting-empty { margin: auto; max-width: 420px; text-align: center; color: var(--text-muted); }
+  .meeting-empty strong { display: block; margin-bottom: 4px; color: var(--text); font-size: 14px; }
+  .bubble { max-width: 88%; border-radius: 14px; padding: 10px 12px; font-size: 13px; line-height: 1.4; }
+  .bubble.you { align-self: flex-end; background: #3b2a32; color: #ffd7e3; }
+  .bubble.omi { align-self: flex-start; background: #2f3338; color: var(--text); }
+  .who { margin-bottom: 4px; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); }
+  .meeting-composer { overflow: hidden; border-radius: 14px; background: #3b2a32; padding: 8px; }
+  .meeting-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 32px; padding: 4px 4px 0; }
+  .meeting-actions { display: flex; align-items: center; gap: 10px; }
+  .text-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: #ffd7e3; font: inherit; font-size: 12px; cursor: pointer; }
+  .text-btn:disabled { opacity: .4; cursor: default; }
+  .meeting-capture, .meeting-insights { display: flex; align-items: center; gap: 6px; width: 100%; font-size: 11px; color: var(--text-muted); flex-wrap: wrap; }
+  .meeting-capture .compact-form { flex: 1; min-width: 220px; }
+  .recording { color: #ff9aa8; }
+  .compact-form { display: flex; gap: 8px; }
+  .compact-form input { min-width: 0; flex: 1; background: var(--bg-element); border: 0; border-radius: 4px; color: var(--text); padding: 5px 7px; }
 </style>

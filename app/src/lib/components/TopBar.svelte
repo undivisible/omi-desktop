@@ -11,7 +11,7 @@
 
   const timelineSubTabs: { id: TimelineView; label: string }[] = [
     { id: "conversations", label: "conversations" },
-    { id: "rewind", label: "rewind" },
+    { id: "rewind", label: "timeline" },
     { id: "memories", label: "memories" },
     { id: "location", label: "location" },
   ];
