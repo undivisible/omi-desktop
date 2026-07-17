@@ -54,8 +54,7 @@ impl MemoryDb {
                 archived INTEGER NOT NULL DEFAULT 0,
                 pinned INTEGER NOT NULL DEFAULT 0,
                 personality TEXT NOT NULL DEFAULT ''
-            );
-            INSERT OR IGNORE INTO chat_threads (id, title, personality) VALUES ('t-welcome', 'Welcome', '');",
+            );",
         )
         .map_err(|e| format!("chat threads: {e}"))?;
         let has_archived = conn
@@ -106,6 +105,11 @@ impl MemoryDb {
             )
             .map_err(|e| format!("chat threads migration: {e}"))?;
         }
+        conn.execute(
+            "INSERT OR IGNORE INTO chat_threads (id, title, personality) VALUES ('t-welcome', 'Welcome', '')",
+            [],
+        )
+        .map_err(|e| format!("welcome thread: {e}"))?;
         conn.execute(
             "INSERT INTO chat_threads (id, title, archived, pinned, personality) VALUES ('t-companion', 'Companion', 0, 0, '')
              ON CONFLICT(id) DO UPDATE SET title = 'Companion', archived = 0, pinned = 0, personality = COALESCE(personality, '')",
