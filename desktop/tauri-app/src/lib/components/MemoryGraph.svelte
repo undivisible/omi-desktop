@@ -8,12 +8,18 @@
     compact = false,
     bare = false,
     path = "",
+    fullscreen = false,
+    focusedNodeId = null,
+    onGraphReady = () => {},
   }: {
     nodes: MemoryNode[];
     edges: MemoryEdge[];
     compact?: boolean;
     bare?: boolean;
     path?: string;
+    fullscreen?: boolean;
+    focusedNodeId?: string | null;
+    onGraphReady?: (api: { focusNode: (nodeId: string) => void; resetView: () => void }) => void;
   } = $props();
 
   let canvas = $state<HTMLCanvasElement | null>(null);
@@ -49,6 +55,7 @@
   let canvasH = 600;
   let dpr = 1;
   let autoFit = true;
+  let zoomAnim: { fromScale: number; toScale: number; fromX: number; toX: number; fromY: number; toY: number; start: number; duration: number } | null = null;
 
   const renderedGraph = $derived(renderedKnowledgeGraph(nodes, edges));
   const renderedNodes = $derived(renderedGraph[0]);
@@ -207,12 +214,20 @@
     // Nodes
     for (const sn of simNodes) {
       const isHovered = hoveredId === sn.id;
-      const r = isHovered ? RADIUS * 1.3 : RADIUS;
+      const isFocused = focusedNodeId === sn.id;
+      const r = isHovered ? RADIUS * 1.3 : isFocused ? RADIUS * 1.5 : RADIUS;
 
       if (isHovered) {
         ctx.beginPath();
         ctx.arc(sn.x, sn.y, r + 8, 0, Math.PI * 2);
         ctx.fillStyle = "rgba(255,255,255,0.06)";
+        ctx.fill();
+      }
+
+      if (isFocused) {
+        ctx.beginPath();
+        ctx.arc(sn.x, sn.y, r + 12, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(124, 58, 237, 0.3)";
         ctx.fill();
       }
 
@@ -225,8 +240,13 @@
         ctx.lineWidth = 2;
         ctx.stroke();
       }
+      if (isFocused) {
+        ctx.strokeStyle = "rgba(124, 58, 237, 0.6)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
 
-      if (!compact || isHovered) {
+      if (!compact || isHovered || isFocused) {
         const label = sn.label.length > 20 ? sn.label.slice(0, 19) + "…" : sn.label;
         ctx.fillStyle = isHovered ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.55)";
         ctx.font = "11px -apple-system, system-ui, sans-serif";
@@ -240,8 +260,19 @@
 
   function loop() {
     if (!running) return;
-    simulate();
-    draw();
+    if (zoomAnim) {
+      const elapsed = performance.now() - zoomAnim.start;
+      const t = Math.min(1, elapsed / zoomAnim.duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      scale = zoomAnim.fromScale + (zoomAnim.toScale - zoomAnim.fromScale) * eased;
+      offsetX = zoomAnim.fromX + (zoomAnim.toX - zoomAnim.fromX) * eased;
+      offsetY = zoomAnim.fromY + (zoomAnim.toY - zoomAnim.fromY) * eased;
+      if (t >= 1) zoomAnim = null;
+      draw();
+    } else {
+      simulate();
+      draw();
+    }
     rafId = requestAnimationFrame(loop);
   }
 
@@ -381,6 +412,26 @@
     }
   }
 
+  function zoomToNode(nodeId: string) {
+    const sn = simNodes.find((n) => n.id === nodeId);
+    if (!sn) return;
+    autoFit = false;
+    const toScale = 2.5;
+    const toX = canvasW / 2 - sn.x * toScale;
+    const toY = canvasH / 2 - sn.y * toScale;
+    zoomAnim = {
+      fromScale: scale,
+      toScale,
+      fromX: offsetX,
+      toX,
+      fromY: offsetY,
+      toY,
+      start: performance.now(),
+      duration: 600,
+    };
+    start();
+  }
+
   function resetView() {
     autoFit = true;
     fitGraph();
@@ -390,6 +441,7 @@
   $effect(() => {
     if (canvas && renderedNodes.length) {
       initSim();
+      onGraphReady({ focusNode: zoomToNode, resetView });
     }
     return () => stop();
   });
@@ -404,7 +456,20 @@
   });
 </script>
 
-<div class={`flex min-h-0 flex-col ${compact ? "max-h-full" : "h-full"}`}>
+<div class={fullscreen ? "absolute inset-0 overflow-hidden" : `flex min-h-0 flex-col ${compact ? "max-h-full" : "h-full"}`}>
+  {#if fullscreen}
+    <canvas
+      bind:this={canvas}
+      aria-label="Force-directed memory graph"
+      class="absolute inset-0 block touch-none"
+      onpointerdown={onPointerDown}
+      onpointermove={onPointerMove}
+      onpointerup={onPointerUp}
+      onpointercancel={(event) => releaseDrag(event.pointerId)}
+      onlostpointercapture={() => releaseDrag()}
+      onwheel={onWheel}
+    ></canvas>
+  {:else}
   {#if !bare}
     <div class="mb-1.5 flex shrink-0 items-baseline justify-between">
       <h3 class="m-0 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-soft)]">Memory graph</h3>
@@ -460,5 +525,6 @@
         <li class="text-[11px] text-[var(--text-muted)]">+{nodes.length - 10} more</li>
       {/if}
     </ul>
+  {/if}
   {/if}
 </div>

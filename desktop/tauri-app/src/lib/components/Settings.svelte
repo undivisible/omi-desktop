@@ -2,6 +2,7 @@
   import { fade } from "svelte/transition";
   import { app, type SettingsSection } from "$lib/app.svelte";
   import { fuzzyIncludes } from "$lib/settings-search";
+  import { searchSettings } from "$lib/settings-index";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import SettingsProfile from "./settings/SettingsProfile.svelte";
   import SettingsProviders from "./settings/SettingsProviders.svelte";
@@ -48,7 +49,14 @@
   ];
 
   let query = $state("");
-  const visibleSections = $derived(sections.filter(([, label]) => fuzzyIncludes(label, query)));
+  const visibleSections = $derived.by(() => {
+    const needle = query.trim();
+    if (!needle) return sections;
+    const indexMatches = new Set(searchSettings(needle).map((item) => item.sectionId));
+    return sections.filter(
+      ([id, label]) => indexMatches.has(id as SettingsSection) || fuzzyIncludes(label, query),
+    );
+  });
   const searching = $derived(query.trim().length > 0);
 </script>
 

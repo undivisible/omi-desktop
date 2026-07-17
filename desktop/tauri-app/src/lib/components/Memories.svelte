@@ -2,9 +2,12 @@
   import { app } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import MemoryGraph from "$lib/components/MemoryGraph.svelte";
+  import { chatProviderConfig } from "$lib/chat-provider";
   import { embeddingProviderConfig } from "$lib/embedding-provider";
-  import { extractKnowledge, runDreamCycle, searchMemories, searchWorkspaceEmbeddings, type MemoryNode, type MemorySearchHit, type SemanticSearchHit } from "$lib/tauri";
+  import { askMemory, extractKnowledge, runDreamCycle, searchMemories, searchWorkspaceEmbeddings, type MemoryNode, type MemorySearchHit, type SemanticSearchHit } from "$lib/tauri";
   import { showToast } from "$lib/app.svelte";
+
+  type GraphApi = { focusNode: (nodeId: string) => void; resetView: () => void };
 
   type FileHit = { kind: "file"; id: string; path: string; snippet: string; score: number };
   type MemoryHit = MemorySearchHit | MemoryNode;
@@ -20,6 +23,10 @@
   let hasSearched = $state(false);
   let dreaming = $state(false);
   let extracting = $state(false);
+  let graphApi = $state<GraphApi | null>(null);
+  let focusedNodeId = $state<string | null>(null);
+  let aiResponse = $state("");
+  let aiLoading = $state(false);
 
   const recent = $derived(
     app.nodes
@@ -93,6 +100,9 @@
     if (!text && !force) return;
     hasSearched = true;
     if (!text) {
+      focusedNodeId = null;
+      aiResponse = "";
+      aiLoading = false;
       messages = [{
         id: `a-${Date.now()}`,
         role: "assistant",
@@ -134,6 +144,15 @@
           results,
         },
       ];
+      const firstHit = memoryResults[0];
+      if (firstHit && "id" in firstHit) {
+        focusedNodeId = firstHit.id;
+        graphApi?.focusNode(firstHit.id);
+        void fetchAiResponse(text);
+      } else {
+        focusedNodeId = null;
+        aiResponse = "";
+      }
     } catch {
       messages = [
         ...messages,
@@ -146,6 +165,24 @@
       ];
     } finally {
       searching = false;
+    }
+  }
+
+  async function fetchAiResponse(queryText: string) {
+    aiLoading = true;
+    aiResponse = "";
+    try {
+      const config = chatProviderConfig(app.settings, app.providerKeys, app.providerModels);
+      if (!config.model || !config.key) {
+        aiResponse = "Choose a chat provider with an API key in Settings to get AI insights.";
+        return;
+      }
+      const result = await askMemory({ query: queryText, model: config.model, apiKey: config.key, endpoint: config.endpoint });
+      aiResponse = result.answer;
+    } catch (e) {
+      aiResponse = e instanceof Error ? e.message : "Could not get AI response.";
+    } finally {
+      aiLoading = false;
     }
   }
 
@@ -177,10 +214,20 @@
   }
 </script>
 
-<div class="mx-auto flex h-full min-h-0 w-full max-w-[760px] flex-col" class:mobile={app.mobile}>
-  <div class="min-h-0 flex-1 overflow-auto px-1 pb-4 pt-2">
+<div class="relative h-full w-full overflow-hidden">
+  <div class="absolute inset-0 z-0">
+    <MemoryGraph
+      nodes={app.nodes}
+      edges={app.edges}
+      fullscreen
+      {focusedNodeId}
+      onGraphReady={(api) => (graphApi = api)}
+    />
+  </div>
+
+  <div class="pointer-events-none absolute inset-0 z-10 flex flex-col">
     {#if !hasSearched}
-      <div class="mx-auto flex max-w-[480px] flex-col items-center justify-center gap-3 text-center {app.mobile ? 'min-h-[30vh]' : 'min-h-[48vh]'}">
+      <div class="pointer-events-auto mx-auto flex max-w-[480px] flex-col items-center justify-center gap-3 px-4 pt-[10vh] text-center">
         <div class="grid h-12 w-12 place-items-center rounded-[14px] bg-[var(--bg-element)] text-[var(--text)]">
           <MaterialIcon name="psychology" size={22} />
         </div>
@@ -213,11 +260,8 @@
           </button>
         </div>
       </div>
-      <div class="min-h-[340px] flex-1 {app.mobile ? 'min-h-[220px]' : ''}">
-        <MemoryGraph nodes={app.nodes} edges={app.edges} bare />
-      </div>
     {:else}
-      <div class="flex flex-col gap-3">
+      <div class="pointer-events-auto mx-auto flex w-full max-w-[760px] flex-1 flex-col gap-3 overflow-auto px-4 pb-28 pt-4">
         {#each messages as message (message.id)}
           {#if message.role === "user"}
             <div class="max-w-[88%] self-end rounded-[14px] bg-[#2a3440] px-3.5 py-3 text-[#dcecff]">
@@ -253,8 +297,35 @@
     {/if}
   </div>
 
+  {#if focusedNodeId && (aiLoading || aiResponse)}
+    <div class="pointer-events-auto absolute right-8 top-24 z-20 w-80 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--bg)] p-3 shadow-lg">
+      <div class="mb-2 flex items-center justify-between">
+        <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-soft)]">
+          <MaterialIcon name="auto_awesome" size={13} />
+          AI Insight
+        </div>
+        <button
+          type="button"
+          class="border-0 bg-transparent p-0 text-[var(--text-muted)] cursor-pointer hover:text-[var(--text)]"
+          aria-label="Close AI insight"
+          onclick={() => { aiResponse = ""; aiLoading = false; focusedNodeId = null; graphApi?.resetView(); }}
+        >
+          <MaterialIcon name="close" size={16} />
+        </button>
+      </div>
+      {#if aiLoading}
+        <div class="flex items-center gap-2 text-[13px] text-[var(--text-muted)]">
+          <MaterialIcon name="progress_activity" size={14} />
+          Thinking…
+        </div>
+      {:else}
+        <div class="text-[13px] leading-relaxed text-[var(--text-soft)]">{aiResponse}</div>
+      {/if}
+    </div>
+  {/if}
+
   <form
-    class="mt-auto shrink-0 overflow-hidden rounded-[14px] bg-[#223041] p-2 {app.mobile ? 'mx-0' : ''}"
+    class="pointer-events-auto absolute bottom-4 left-1/2 z-20 w-full max-w-[760px] -translate-x-1/2 overflow-hidden rounded-[14px] bg-[#223041] p-2 px-4"
     onsubmit={(event) => {
       event.preventDefault();
       void runSearch();
