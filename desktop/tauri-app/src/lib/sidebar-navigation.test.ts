@@ -5,9 +5,9 @@ test("sidebar keeps valid items in a saved order and ignores stale entries", () 
   expect(visibleSidebarItems(["notes", "missing"], []).map((item) => item.id).join(",")).toBe(["notes", ...sidebarItemIds.filter((id) => id !== "notes")].join(","));
   expect(sidebarItemIds.includes("settings")).toBe(false);
   expect(sidebarItemIds.includes("chats")).toBe(false);
-  expect(sidebarItemIds.includes("devices")).toBe(false);
-  expect(sidebarItemIds.includes("companion")).toBe(false);
-  expect(sidebarItemIds.includes("conversations")).toBe(false);
+  expect(sidebarItemIds.includes("devices")).toBe(true);
+  expect(sidebarItemIds.includes("companion")).toBe(true);
+  expect(sidebarItemIds.includes("conversations")).toBe(true);
 });
 
 test("sidebar reordering moves one item before another", () => {

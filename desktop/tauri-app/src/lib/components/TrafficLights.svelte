@@ -87,7 +87,7 @@
 
   <button
     type="button"
-    class="flex-shrink-0 w-[30px] h-[30px] rounded-[6px] grid place-items-center cursor-pointer border-0 transition-colors duration-100 {app.sidebarCollapsed ? 'bg-bg-element text-text' : 'bg-bg-active text-text'} hover:bg-bg-hover"
+    class="flex-shrink-0 w-[30px] h-[30px] rounded-[6px] grid place-items-center cursor-pointer border-0 transition-colors duration-100 {app.sidebarCollapsed ? 'bg-bg-element text-text' : 'bg-transparent text-text-muted'} hover:bg-bg-active hover:text-text"
     style="-webkit-app-region: no-drag"
     title={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
     aria-label={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -98,7 +98,7 @@
 
   <button
     type="button"
-    class="flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] border border-border-subtle bg-bg-element text-text-muted text-xs cursor-pointer transition-colors duration-100 hover:bg-bg-hover hover:text-text hover:border-border-focus"
+    class="flex items-center gap-2 ml-1 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-bg-element text-text-muted text-xs cursor-pointer transition-colors duration-100 hover:bg-bg-hover hover:text-text hover:border-border-focus"
     style="-webkit-app-region: no-drag"
     aria-label="Open global search"
     onclick={() => (app.globalSearchOpen = true)}

@@ -273,7 +273,9 @@
   const sidebarNav = $derived(visibleSidebarItems(app.settings.sidebarOrder, app.settings.hiddenSidebarItems));
   const workspaceIds = new Set(["notes", "calendar", "tasks", "focus", "projects", "research"]);
   const memoryIds = new Set(["insights", "memories", "rewind"]);
+  const mainIds = new Set(["companion", "conversations", "devices"]);
   const homeItem = $derived(sidebarNav.find((item) => item.id === "home"));
+  const mainItems = $derived(sidebarNav.filter((item) => mainIds.has(item.id)));
   const workspaceItems = $derived(sidebarNav.filter((item) => workspaceIds.has(item.id)));
   const memoryItems = $derived(sidebarNav.filter((item) => memoryIds.has(item.id)));
   const activeProject = $derived(app.projects.find((project) => project.id === app.activeProjectId));
@@ -371,11 +373,20 @@
 
   function sidebarActive(id: string) {
     if (id === "home") return app.screen === "dashboard" && app.chatMode === "general";
+    if (id === "companion") return app.screen === "dashboard" && app.chatMode === "companion";
     return app.screen === sidebarNav.find((item) => item.id === id)?.screen;
   }
 
   function openSidebarItem(id: string) {
     if (id === "home") return openGeneral();
+    if (id === "companion") {
+      if (app.companionThreadId && app.threads.some((thread) => thread.id === app.companionThreadId)) {
+        openThread(app.companionThreadId);
+      } else {
+        void newChat(true);
+      }
+      return;
+    }
     if (id === "projects") {
       app.chatMode = "general";
       app.screen = "projects";
@@ -602,6 +613,26 @@
             <MaterialIcon name={homeItem.icon} size={18} />
             <span>{homeItem.label}</span>
           </button>
+        {/if}
+
+        {#if mainItems.length}
+          <nav class="flex flex-col gap-0.5 px-2 py-1" aria-label="Main">
+            {#each mainItems as item (item.id)}
+              <button
+                type="button"
+                class="flex items-center gap-2.5 text-text-soft py-2 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease rounded-md {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
+                draggable="true"
+                ondragstart={() => (draggedSidebarItem = item.id)}
+                ondragend={() => (draggedSidebarItem = null)}
+                ondragover={(event) => event.preventDefault()}
+                ondrop={() => reorderSidebar(item.id)}
+                onclick={() => openSidebarItem(item.id)}
+              >
+                <MaterialIcon name={item.icon} size={18} />
+                <span>{item.label}</span>
+              </button>
+            {/each}
+          </nav>
         {/if}
 
         <div class="h-px bg-border-subtle"></div>

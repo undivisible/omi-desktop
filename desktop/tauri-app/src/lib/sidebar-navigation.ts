@@ -9,6 +9,9 @@ export type SidebarItem = {
 
 export const sidebarItems: SidebarItem[] = [
   { id: "home", label: "Home", icon: "home", screen: "dashboard" },
+  { id: "companion", label: "Companion", icon: "favorite", screen: "dashboard" },
+  { id: "conversations", label: "Conversations", icon: "forum", screen: "conversations" },
+  { id: "devices", label: "Devices", icon: "bluetooth", screen: "devices" },
   { id: "notes", label: "Notes", icon: "edit_note", screen: "notes" },
   { id: "calendar", label: "Calendar", icon: "calendar_month", screen: "calendar" },
   { id: "tasks", label: "Tasks", icon: "task_alt", screen: "tasks" },
