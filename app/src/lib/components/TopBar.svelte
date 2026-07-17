@@ -4,23 +4,23 @@
   import { disableNotchMode, enableNotchMode, saveSettings } from "$lib/tauri";
 
   const mainTabs: { id: AppScreen; label: string; icon: string }[] = [
-    { id: "chat", label: "Chat", icon: "chat" },
-    { id: "timeline", label: "Timeline", icon: "timeline" },
-    { id: "workspace", label: "Workspace", icon: "work" },
+    { id: "chat", label: "chat", icon: "chat" },
+    { id: "timeline", label: "timeline", icon: "timeline" },
+    { id: "workspace", label: "workspace", icon: "work" },
   ];
 
   const timelineSubTabs: { id: TimelineView; label: string }[] = [
-    { id: "conversations", label: "Conversations" },
-    { id: "rewind", label: "Rewind" },
-    { id: "memories", label: "Memories" },
-    { id: "location", label: "Location" },
+    { id: "conversations", label: "conversations" },
+    { id: "rewind", label: "rewind" },
+    { id: "memories", label: "memories" },
+    { id: "location", label: "location" },
   ];
 
   const workspaceSubTabs: { id: WorkspaceView; label: string }[] = [
-    { id: "projects", label: "Projects" },
-    { id: "notes", label: "Notes" },
-    { id: "tasks", label: "Tasks" },
-    { id: "calendar", label: "Calendar" },
+    { id: "projects", label: "projects" },
+    { id: "notes", label: "notes" },
+    { id: "tasks", label: "tasks" },
+    { id: "calendar", label: "calendars" },
   ];
 
   function go(screen: AppScreen) {
@@ -83,90 +83,96 @@
   }
 </script>
 
-<div class="flex items-center gap-1.5 h-11 px-2.5 border-b border-border-subtle bg-bg-elevated flex-shrink-0" data-tauri-drag-region>
+<div class="flex items-center gap-3 h-14 px-3 bg-[#111111]" data-tauri-drag-region>
   {#if !app.mobile}
-    <div class="flex items-center gap-2 pr-2.5" style="-webkit-app-region: no-drag">
+    <div class="hidden sm:flex items-center gap-2 h-10 px-3 rounded-[20px] bg-[#191919]" style="-webkit-app-region: no-drag">
       <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] bg-[#ff5f57] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Close" onclick={() => void close()}><span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none" aria-hidden="true">×</span></button>
       <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] bg-[#febc2e] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Minimize" onclick={() => void minimize()}><span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none" aria-hidden="true">−</span></button>
       <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-[filter] bg-[#28c840] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Zoom" onclick={() => void toggleMax()}><span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none" aria-hidden="true">+</span></button>
     </div>
   {/if}
 
-  <div class="flex items-center gap-1 overflow-x-auto scrollbar-none" role="tablist" style="-webkit-app-region: no-drag">
-    {#each mainTabs as tab (tab.id)}
-      <button
-        type="button"
-        role="tab"
-        aria-selected={app.screen === tab.id}
-        class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border-0 bg-transparent text-text-muted text-[13px] font-medium cursor-pointer transition-colors duration-100 whitespace-nowrap flex-shrink-0 hover:bg-bg-element hover:text-text"
-        class:bg-bg-active={app.screen === tab.id}
-        class:text-text={app.screen === tab.id}
-        onclick={() => go(tab.id)}
-      >
-        <MaterialIcon name={tab.icon} size={16} />
-        <span>{tab.label}</span>
-      </button>
-    {/each}
-
-    {#if app.screen === "timeline"}
-      <div class="w-px h-4.5 bg-border-subtle mx-1.5 flex-shrink-0" aria-hidden="true"></div>
-      {#each timelineSubTabs as tab (tab.id)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={app.timelineView === tab.id}
-          class="px-2.5 py-1 rounded-lg border-0 bg-transparent text-text-muted text-xs font-normal cursor-pointer transition-colors duration-100 whitespace-nowrap flex-shrink-0 hover:bg-bg-element hover:text-text"
-          class:bg-bg-active={app.timelineView === tab.id}
-          class:text-text={app.timelineView === tab.id}
-          onclick={() => setTimelineView(tab.id)}
-        >
-          {tab.label}
-        </button>
+  <div class="flex-1 flex justify-center min-w-0">
+    <div class="flex items-center p-1 rounded-[20px] bg-[#191919] overflow-x-auto scrollbar-none" role="tablist" style="-webkit-app-region: no-drag">
+      {#each mainTabs as tab (tab.id)}
+        {#if app.screen === tab.id}
+          <div role="tab" aria-selected={true} class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 text-white">
+            <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
+            {#if tab.id === "timeline"}
+              <div class="flex items-center h-7 rounded-full bg-[#252525] p-1 gap-1">
+                {#each timelineSubTabs as st (st.id)}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={app.timelineView === st.id}
+                    class="h-7 px-2.5 rounded-full text-xs font-medium transition {app.timelineView === st.id ? 'bg-white text-black' : 'bg-[#333] text-white hover:bg-[#3d3d3d]'}"
+                    onclick={() => setTimelineView(st.id)}
+                  >
+                    {st.label}
+                  </button>
+                {/each}
+              </div>
+            {:else if tab.id === "workspace"}
+              <div class="flex items-center h-7 rounded-full bg-[#252525] p-1 gap-1">
+                {#each workspaceSubTabs as st (st.id)}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={app.workspaceView === st.id}
+                    class="h-7 px-2.5 rounded-full text-xs font-medium transition {app.workspaceView === st.id ? 'bg-white text-black' : 'bg-[#333] text-white hover:bg-[#3d3d3d]'}"
+                    onclick={() => setWorkspaceView(st.id)}
+                  >
+                    {st.label}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {:else}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={false}
+            class="h-9 px-3 rounded-full text-[13px] font-medium text-text-muted hover:text-text hover:bg-bg-element transition"
+            onclick={() => go(tab.id)}
+          >
+            {tab.label}
+          </button>
+        {/if}
       {/each}
-    {/if}
-
-    {#if app.screen === "workspace"}
-      <div class="w-px h-4.5 bg-border-subtle mx-1.5 flex-shrink-0" aria-hidden="true"></div>
-      {#each workspaceSubTabs as tab (tab.id)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={app.workspaceView === tab.id}
-          class="px-2.5 py-1 rounded-lg border-0 bg-transparent text-text-muted text-xs font-normal cursor-pointer transition-colors duration-100 whitespace-nowrap flex-shrink-0 hover:bg-bg-element hover:text-text"
-          class:bg-bg-active={app.workspaceView === tab.id}
-          class:text-text={app.workspaceView === tab.id}
-          onclick={() => setWorkspaceView(tab.id)}
-        >
-          {tab.label}
-        </button>
-      {/each}
-    {/if}
+    </div>
   </div>
 
-  <div class="flex-1 min-w-2 self-stretch" data-tauri-drag-region></div>
-
-  <div class="flex items-center gap-1" style="-webkit-app-region: no-drag">
+  <div class="flex items-center h-10 p-1 rounded-[20px] bg-[#191919] gap-1" style="-webkit-app-region: no-drag">
     <button
       type="button"
-      class="w-8 h-8 rounded-lg border-0 bg-transparent text-text-muted cursor-pointer transition-colors duration-100 hover:bg-bg-element hover:text-text"
+      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text flex items-center justify-center"
+      aria-label="Profile"
+      onclick={() => openSettings("profile")}
+    >
+      <MaterialIcon name="person" size={18} />
+    </button>
+    <button
+      type="button"
+      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.settings.notchMode}
       class:text-text={app.settings.notchMode}
       title="Notch"
       aria-label="Toggle notch"
       onclick={() => void toggleNotch()}
     >
-      <MaterialIcon name="picture_in_picture_alt" size={15} />
+      <MaterialIcon name="picture_in_picture_alt" size={16} />
     </button>
     <button
       type="button"
-      class="w-8 h-8 rounded-lg border-0 bg-transparent text-text-muted cursor-pointer transition-colors duration-100 hover:bg-bg-element hover:text-text"
+      class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text flex items-center justify-center"
       class:bg-bg-active={app.screen === "settings"}
       class:text-text={app.screen === "settings"}
       title="Settings"
       aria-label="Settings"
       onclick={() => openSettings("profile")}
     >
-      <MaterialIcon name="settings" size={16} />
+      <MaterialIcon name="settings" size={18} />
     </button>
   </div>
 </div>

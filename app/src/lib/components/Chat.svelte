@@ -375,8 +375,7 @@
       aria-label="Open companion"
       onclick={() => void openCompanion()}
     >
-      <MaterialIcon name="favorite" size={18} />
-      {#if menuExpanded}<span>Companion</span>{/if}
+      {#if menuExpanded}<span>companion</span>{:else}<span>comp</span>{/if}
     </button>
 
     <div class="rail-list">
@@ -403,8 +402,7 @@
       aria-label={menuExpanded ? "Show fewer chats" : "Show more chats"}
       onclick={() => (menuExpanded = !menuExpanded)}
     >
-      <MaterialIcon name={menuExpanded ? "expand_less" : "expand_more"} size={18} />
-      {#if menuExpanded}<span>Show less</span>{/if}
+      {#if menuExpanded}<span>show less</span>{:else}<span>more</span>{/if}
     </button>
   </aside>
 
@@ -486,18 +484,17 @@
   .thread-rail {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 6px;
-    background: var(--bg-elevated);
-    border-right: 1px solid var(--border-subtle);
-    width: 56px;
+    align-items: stretch;
+    gap: 6px;
+    padding: 10px 8px;
+    background: #111111;
+    border-right: 1px solid #252525;
+    width: 120px;
     transition: width 180ms ease;
     flex-shrink: 0;
   }
   .thread-rail.expanded {
-    width: 184px;
-    align-items: stretch;
+    width: 180px;
   }
   .rail-list {
     flex: 1;
@@ -505,68 +502,45 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-  }
-  .thread-rail.expanded .rail-list {
     align-items: stretch;
+    gap: 4px;
+    width: 100%;
   }
   .rail-btn {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 6px 8px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 8px;
     background: transparent;
-    color: var(--text-muted);
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 12px;
+    text-align: left;
     cursor: pointer;
     transition: background 120ms ease, color 120ms ease;
   }
   .rail-btn:hover {
-    background: var(--bg-element);
-    color: var(--text);
+    background: #252525;
+    color: #ffffff;
   }
   .rail-btn.active {
-    background: var(--bg-active);
-    color: var(--text);
-  }
-  .rail-btn.companion {
-    width: 40px;
-    height: 40px;
-    padding: 0;
+    background: #333333;
+    color: #ffffff;
   }
   .rail-btn.companion.active {
     color: #f43f5e;
-  }
-  .rail-btn.thread {
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    overflow: hidden;
-  }
-  .thread-rail.expanded .rail-btn.thread {
-    width: auto;
-    height: 34px;
-    padding: 0 10px;
-    justify-content: flex-start;
-  }
-  .rail-btn.more {
-    width: 40px;
-    height: 32px;
-    padding: 0;
-  }
-  .thread-rail.expanded .rail-btn.more {
-    width: auto;
-    padding: 0 10px;
-    justify-content: flex-start;
+    background: rgba(244, 63, 94, 0.12);
   }
   .rail-btn span {
-    font-size: 12px;
-    white-space: nowrap;
+    display: block;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .chat {
     display: flex;
@@ -755,16 +729,16 @@
     text-decoration: underline;
   }
   .chat-layout.mobile .thread-rail {
-    width: 48px;
-    padding: 8px 4px;
+    width: 100px;
+    padding: 8px 6px;
   }
   .chat-layout.mobile .thread-rail.expanded {
     width: 152px;
   }
-  .chat-layout.mobile .rail-btn.companion,
-  .chat-layout.mobile .rail-btn.thread {
-    width: 36px;
-    height: 36px;
+  .chat-layout.mobile .rail-btn {
+    font-size: 11px;
+    min-height: 28px;
+    padding: 5px 6px;
   }
   .chat-layout.mobile .messages {
     padding: 0 10px 72px;

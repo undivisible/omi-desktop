@@ -513,7 +513,7 @@
   });
 </script>
 
-<div class="relative w-full max-w-3xl mx-auto" style="--omni-accent: {context.accent}">
+<div class="relative w-full max-w-[560px] mx-auto" style="--omni-accent: {context.accent}">
   {#if app.omnibarAttachments.length > 0}
     <div class="flex flex-wrap gap-2 px-3 pb-2">
       {#each app.omnibarAttachments as file (file.id)}
@@ -572,7 +572,7 @@
     </div>
   {/if}
 
-  <div class="flex items-center gap-1 px-1.5 py-1.5 rounded-full bg-bg-elevated border border-border-subtle shadow-sm transition-colors focus-within:border-[var(--omni-accent)] focus-within:shadow-md" role="search">
+  <div class="flex items-center gap-1 px-2 py-2 rounded-[20px] bg-[#191919] border border-[#252525] shadow-lg transition-colors focus-within:border-[var(--omni-accent)]" role="search">
     <button
       type="button"
       class="flex items-center justify-center w-10 h-10 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text"
@@ -598,7 +598,7 @@
     {#if context.showModel}
       <button
         type="button"
-        class="hidden sm:flex items-center gap-1 px-3 h-9 rounded-full border-0 bg-bg-element text-text-muted text-xs cursor-pointer transition-colors hover:bg-bg-hover hover:text-text"
+        class="hidden sm:flex items-center gap-1 px-3 h-9 rounded-full border-0 bg-[#252525] text-text-muted text-xs cursor-pointer transition-colors hover:bg-[#333333] hover:text-text"
         aria-label="Select model"
         onclick={openModelPicker}
       >
@@ -612,7 +612,7 @@
       class="flex items-center justify-center w-10 h-10 rounded-full border-0 cursor-pointer transition-opacity flex-shrink-0"
       class:bg-[var(--omni-accent)]={query.trim() || app.omnibarAttachments.length > 0}
       class:text-bg={query.trim() || app.omnibarAttachments.length > 0}
-      class:bg-bg-element={!query.trim() && app.omnibarAttachments.length === 0}
+      class:bg-[#252525]={!query.trim() && app.omnibarAttachments.length === 0}
       class:text-text-muted={!query.trim() && app.omnibarAttachments.length === 0}
       class:opacity-50={app.busy}
       aria-label={context.send}
