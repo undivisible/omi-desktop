@@ -8,14 +8,17 @@
     applyNoteOverwrite,
     chatCompletion,
     createNote,
+    createNoteFromCalendarEvent,
     createTask,
     extractNoteTasks,
     getNote,
+    listCalendarEvents,
     listNotesTree,
     proposeNoteOverwrite,
     renameNote,
     searchNotes,
     summarizeNote,
+    type CalendarEvent,
     type NoteOverwriteProposal,
     type NoteTreeItem,
     type VaultNote,
@@ -52,6 +55,9 @@
   let asking = $state(false);
   let summarizing = $state(false);
   let extractingTasks = $state(false);
+  let calendarEvents = $state<CalendarEvent[]>([]);
+  let calendarLoading = $state(false);
+  let showCalendar = $state(false);
   let chatScroller = $state<HTMLDivElement>();
   let noteEditor = $state<HTMLTextAreaElement>();
   let renameInput = $state<HTMLInputElement>();
@@ -311,6 +317,29 @@
     }
   }
 
+  async function loadCalendar() {
+    if (calendarLoading) return;
+    calendarLoading = true;
+    try {
+      calendarEvents = await listCalendarEvents(0, 14);
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : "Could not load calendar");
+    } finally {
+      calendarLoading = false;
+    }
+  }
+
+  async function noteFromEvent(slug: string) {
+    try {
+      const note = await createNoteFromCalendarEvent(slug);
+      await refresh();
+      await select(note.path);
+      showCalendar = false;
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : "Could not create note from event");
+    }
+  }
+
   function titleFor(path: string) { return path.split("/").at(-1)?.replace(/\.md$/i, "") || "Untitled"; }
   function headingRows(body: string): NoteHeading[] {
     const headings: NoteHeading[] = [];
@@ -379,6 +408,14 @@
         {:else if loading}<div class="empty">Loading notes…</div>
         {:else}{#each tree as item (item.path)}{@render TreeItem(item, selected?.path)}{/each}{#if !tree.length}<div class="empty">Create your first note.</div>{/if}{/if}
       </div>
+      <button type="button" class="calendar-toggle" onclick={() => { showCalendar = !showCalendar; if (showCalendar) void loadCalendar(); }} aria-label={showCalendar ? "Hide calendar" : "Show calendar"}><MaterialIcon name="event" size={15} />{showCalendar ? "Hide calendar" : "Calendar"}</button>
+      {#if showCalendar}
+        <div class="calendar-list" aria-label="Upcoming calendar events">
+          {#if calendarLoading}<div class="empty">Loading calendar…</div>
+          {:else if !calendarEvents.length}<div class="empty">No upcoming events.</div>
+          {:else}{#each calendarEvents as event (event.slug)}<div class="calendar-event"><div><span class="calendar-title">{event.title}</span><span class="calendar-time">{new Date(event.start).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span></div><button type="button" onclick={() => void noteFromEvent(event.slug)} aria-label="Create note from event"><MaterialIcon name="note_add" size={14} /></button></div>{/each}{/if}
+        </div>
+      {/if}
     {:else}
       <button class="collapsed-new" type="button" aria-label="New note" onclick={() => { sidebarCollapsed = false; newPath = "Untitled.md"; }}><MaterialIcon name="note_add" size={18} /></button>
     {/if}
@@ -440,6 +477,8 @@
   .note-menu { position:fixed; z-index:90; min-width:152px; padding:4px; border:1px solid var(--border-strong); background:var(--bg-sidebar); box-shadow:0 12px 32px rgba(0,0,0,.28); }.note-menu button { display:flex; align-items:center; gap:7px; width:100%; padding:7px 8px; text-align:left; }.note-menu button:hover { background:var(--bg-hover); }
   .modal-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:24px; background:rgba(0,0,0,.48); }.review-modal { width:min(920px,100%); max-height:min(700px,calc(100vh - 48px)); display:flex; flex-direction:column; border:1px solid var(--border-strong); background:var(--bg); box-shadow:0 16px 48px rgba(0,0,0,.3); }.review-modal header,.review-modal footer { justify-content:space-between; padding:15px 18px; border-bottom:1px solid var(--border-subtle); }.review-modal h2,.review-modal p { margin:0; }.review-modal h2 { font-size:16px; }.review-modal header p { margin-top:3px; color:var(--text-muted); font-size:11px; }.review-modal footer { border-bottom:0; border-top:1px solid var(--border-subtle); }.review-modal footer button { padding:7px 10px; }.review-modal .apply { background:var(--accent); color:#fff; }.diff { display:grid; grid-template-columns:1fr 1fr; min-height:0; overflow:auto; }.diff > div { min-width:0; padding:14px; }.diff > div + div { border-left:1px solid var(--border-subtle); }.diff h3 { margin:0 0 8px; color:var(--text-muted); font-size:12px; }.diff pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; }
   .note-actions { display:flex; gap:6px; padding:8px 0; border-bottom:1px solid var(--border-subtle); }.note-actions button { display:flex; align-items:center; gap:5px; flex:1; padding:6px 8px; border:0; background:var(--bg-element); color:var(--text); font-size:11px; cursor:pointer; }.note-actions button:disabled { opacity:.45; cursor:default; }.note-actions button:hover:not(:disabled) { background:var(--bg-hover); }
+  .calendar-toggle { display:flex; align-items:center; gap:7px; width:100%; margin-top:10px; padding:6px; border:0; border-top:1px solid var(--border-subtle); background:transparent; color:var(--text-muted); font-size:12px; text-align:left; cursor:pointer; }.calendar-toggle:hover { color:var(--text); }
+  .calendar-list { display:flex; flex-direction:column; gap:4px; max-height:180px; overflow:auto; padding:4px 0; font-size:11px; }.calendar-event { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 6px; color:var(--text); }.calendar-event div { display:flex; flex-direction:column; min-width:0; }.calendar-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.calendar-time { color:var(--text-muted); font-size:10px; }.calendar-event button { display:grid; place-items:center; width:24px; height:24px; flex-shrink:0; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.calendar-event button:hover { background:var(--bg-hover); color:var(--text); }
   @media (max-width:1080px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:230px minmax(0,1fr); }.notes-shell.context-collapsed,.notes-shell.tree-collapsed.context-collapsed { grid-template-columns:230px minmax(0,1fr); }.note-context { display:none; } }
   @media (max-width:620px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:1fr; }.notes-tree { display:none; }.note-editor { padding:16px; }.document-canvas { margin-top:20px; }.editor-stats span:nth-last-child(-n+2) { display:none; }.diff { grid-template-columns:1fr; }.diff > div + div { border-left:0; border-top:1px solid var(--border-subtle); } }
 </style>
