@@ -140,6 +140,8 @@ export type Settings = {
   chatModel?: string;
   recordShortcut?: string;
   recordShortcutMode?: "toggle" | "hold";
+  agentShortcut?: string;
+  agentShortcutMode?: "toggle" | "hold";
   audioDucking?: boolean;
   dictationAction?: "type" | "copy" | "none";
   mobileSystemPrompt?: string;
@@ -217,6 +219,8 @@ export const defaultSettings = (): Settings => ({
   chatModel: "gpt-4o-mini",
   recordShortcut: "⌘⇧R",
   recordShortcutMode: "toggle",
+  agentShortcut: "⌘⇧A",
+  agentShortcutMode: "hold",
   audioDucking: true,
   dictationAction: "type",
   mobileSystemPrompt: "",
@@ -1411,8 +1415,8 @@ export async function dictationStart(apiKey: string, vadGate?: boolean, audioDuc
   return invoke("dictation_start", { apiKey, vadGate, audioDucking, context });
 }
 
-export async function dictationStop(): Promise<string> {
-  return invoke<string>("dictation_stop");
+export async function dictationStop(cleanup = true): Promise<string> {
+  return invoke<string>("dictation_stop", { cleanup });
 }
 
 export async function typeText(text: string): Promise<void> {

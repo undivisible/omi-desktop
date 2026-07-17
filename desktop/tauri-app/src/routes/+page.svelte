@@ -12,13 +12,14 @@
   import { listeningResumeKey } from "$lib/listening-resume";
   import { ownsRecordingShortcut, toggleListeningShortcut } from "$lib/listening-shortcut";
   import { getOAuthStatus, getSettings, listeningStart, listeningStop, restoreAuthSession, saveSettings, dictationStart, dictationStop, typeText } from "$lib/tauri";
-  import { listen } from "@tauri-apps/api/event";
+  import { emit, listen } from "@tauri-apps/api/event";
   import { TooltipProvider } from "kumo-svelte";
 
   let mode = $state<"main" | "notch" | "meeting-overlay">("main");
   let ready = $state(false);
   let togglingRecordShortcut = $state(false);
   let holdingDictation = $state(false);
+  let holdingAgent = $state(false);
 
   function deepgramKey() {
     return app.providerKeys.deepgram?.key?.trim() || app.settings.providerKeys?.deepgram?.key?.trim() || "";
@@ -52,6 +53,24 @@
     }
   }
 
+  async function startAgentDictation() {
+    if (holdingAgent) return;
+    const key = deepgramKey();
+    if (!key) throw new Error("Add a Deepgram key in Settings → Providers.");
+    holdingAgent = true;
+    app.listening = true;
+    await dictationStart(key, app.settings.vadGate, app.settings.audioDucking, app.settings.dictationContext);
+  }
+
+  async function stopAgentDictationAndSend() {
+    if (!holdingAgent) return;
+    holdingAgent = false;
+    app.listening = false;
+    const transcript = await dictationStop(false);
+    if (!transcript) return;
+    await emit("agent-message", transcript);
+  }
+
   async function toggleRecordShortcut() {
     if (togglingRecordShortcut) return;
     togglingRecordShortcut = true;
@@ -69,6 +88,7 @@
 
   onMount(() => {
     let unlistenShortcut: (() => void) | undefined;
+    let unlistenAgent: (() => void) | undefined;
     let unlistenNotch: (() => void) | undefined;
     let unlistenTray: (() => void)[] = [];
     void (async () => {
@@ -106,6 +126,38 @@
           }
         }).then((unlisten) => { unlistenReleased = unlisten; });
         unlistenShortcut = () => { unlistenPressed?.(); unlistenReleased?.(); };
+      }
+
+      if (mode === "main") {
+        let unlistenAgentPressed: (() => void) | undefined;
+        let unlistenAgentReleased: (() => void) | undefined;
+        void listen("agent-shortcut-pressed", () => {
+          if (app.onboardingVoiceDemo) return;
+          if ((app.settings.agentShortcutMode || "hold") === "hold") {
+            if (holdingAgent) return;
+            void startAgentDictation().catch((error) => {
+              holdingAgent = false;
+              showToast(error instanceof Error ? error.message : "Could not start dictation.");
+            });
+          } else if (holdingAgent) {
+            void stopAgentDictationAndSend().catch((error) => {
+              showToast(error instanceof Error ? error.message : "Could not stop dictation.");
+            });
+          } else {
+            void startAgentDictation().catch((error) => {
+              holdingAgent = false;
+              showToast(error instanceof Error ? error.message : "Could not start dictation.");
+            });
+          }
+        }).then((unlisten) => { unlistenAgentPressed = unlisten; });
+        void listen("agent-shortcut-released", () => {
+          if ((app.settings.agentShortcutMode || "hold") === "hold" && holdingAgent) {
+            void stopAgentDictationAndSend().catch((error) => {
+              showToast(error instanceof Error ? error.message : "Could not stop dictation.");
+            });
+          }
+        }).then((unlisten) => { unlistenAgentReleased = unlisten; });
+        unlistenAgent = () => { unlistenAgentPressed?.(); unlistenAgentReleased?.(); };
       }
 
       if (mode === "main") {
@@ -162,6 +214,7 @@
     return () => {
       document.documentElement.classList.remove("notch-window");
       unlistenShortcut?.();
+      unlistenAgent?.();
       unlistenNotch?.();
       for (const stop of unlistenTray) stop();
     };

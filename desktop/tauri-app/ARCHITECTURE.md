@@ -21,6 +21,8 @@ flowchart LR
 
 `src/lib/tauri.ts` is the frontend-native boundary. Rust command handlers live in `src-tauri/src/lib.rs`; memory persistence is split under `src-tauri/src/memory/` and uses the crates.io `gbrain` crate.
 
+Global shortcuts (`recordShortcut` and `agentShortcut`) are registered in `src-tauri/src/lib.rs` through `tauri-plugin-global-shortcut`. The record shortcut starts/stops listening or dictation; the agent shortcut records raw dictation and routes it into the active chat thread as a user message via the `agent-message` event, reusing the normal chat send path (including the `langgraph` provider).
+
 ## AI route
 
 ```mermaid

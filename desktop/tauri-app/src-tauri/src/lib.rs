@@ -83,6 +83,9 @@ use tauri::Emitter;
 
 use tauri::Manager;
 
+#[cfg(desktop)]
+use tauri_plugin_global_shortcut::Shortcut;
+
 pub(crate) const TAURI_AUTH_SERVICE: &str = "com.omi.desktop-tauri.auth";
 pub(crate) const TAURI_PROVIDER_SERVICE: &str = "com.omi.desktop-tauri.provider";
 
@@ -164,7 +167,9 @@ pub struct AppState {
     pub last_scan: Mutex<Option<ScanSnapshot>>,
     pub oauth: Arc<OAuthHub>,
     #[cfg(desktop)]
-    pub record_shortcut: Mutex<String>,
+    pub record_shortcut: Mutex<Option<Shortcut>>,
+    #[cfg(desktop)]
+    pub agent_shortcut: Mutex<Option<Shortcut>>,
 }
 
 impl AppState {
@@ -179,14 +184,16 @@ impl AppState {
             last_scan: Mutex::new(None),
             oauth: Arc::new(OAuthHub::default()),
             #[cfg(desktop)]
-            record_shortcut: Mutex::new(String::new()),
+            record_shortcut: Mutex::new(None),
+            #[cfg(desktop)]
+            agent_shortcut: Mutex::new(None),
         }
     }
 }
 
 #[cfg(desktop)]
-fn record_shortcut_binding(shortcut: Option<&str>) -> Result<String, String> {
-    let shortcut = shortcut.unwrap_or("⌘⇧R").trim();
+fn record_shortcut_binding(shortcut: Option<&str>, default: &str) -> Result<String, String> {
+    let shortcut = shortcut.filter(|s| !s.is_empty()).unwrap_or(default).trim();
     if shortcut.contains('+') {
         return Ok(shortcut.to_string());
     }
@@ -226,34 +233,62 @@ fn record_shortcut_binding(shortcut: Option<&str>) -> Result<String, String> {
 }
 
 #[cfg(desktop)]
+fn parse_shortcut(shortcut: Option<&str>, default: &str) -> Result<Shortcut, String> {
+    record_shortcut_binding(shortcut, default)?
+        .parse::<Shortcut>()
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(desktop)]
+fn configure_global_shortcut(
+    app: &tauri::AppHandle,
+    active: &Mutex<Option<Shortcut>>,
+    shortcut: Option<&str>,
+    default: &str,
+) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+    let shortcut = parse_shortcut(shortcut, default)?;
+    let mut active = active
+        .lock()
+        .map_err(|_| "Shortcut settings are unavailable".to_string())?;
+    if *active == Some(shortcut) {
+        return Ok(());
+    }
+    let prev = *active;
+    *active = None;
+    if let Some(prev) = prev {
+        app.global_shortcut()
+            .unregister(prev)
+            .map_err(|error| error.to_string())?;
+    }
+    if let Err(error) = app.global_shortcut().register(shortcut) {
+        if let Some(prev) = prev {
+            let _ = app.global_shortcut().register(prev);
+        }
+        *active = prev;
+        return Err(error.to_string());
+    }
+    *active = Some(shortcut);
+    Ok(())
+}
+
+#[cfg(desktop)]
 fn configure_record_shortcut(
     app: &tauri::AppHandle,
     state: &AppState,
     shortcut: Option<&str>,
 ) -> Result<(), String> {
-    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    configure_global_shortcut(app, &state.record_shortcut, shortcut, "⌘⇧R")
+}
 
-    let shortcut = record_shortcut_binding(shortcut)?;
-    let mut active = state
-        .record_shortcut
-        .lock()
-        .map_err(|_| "Shortcut settings are unavailable".to_string())?;
-    if *active == shortcut {
-        return Ok(());
-    }
-    if !active.is_empty() {
-        app.global_shortcut()
-            .unregister(active.as_str())
-            .map_err(|error| error.to_string())?;
-    }
-    if let Err(error) = app.global_shortcut().register(shortcut.as_str()) {
-        if !active.is_empty() {
-            let _ = app.global_shortcut().register(active.as_str());
-        }
-        return Err(error.to_string());
-    }
-    *active = shortcut;
-    Ok(())
+#[cfg(desktop)]
+fn configure_agent_shortcut(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    shortcut: Option<&str>,
+) -> Result<(), String> {
+    configure_global_shortcut(app, &state.agent_shortcut, shortcut, "⌘⇧A")
 }
 
 #[cfg(all(test, desktop))]
@@ -263,18 +298,18 @@ mod record_shortcut_tests {
     #[test]
     fn maps_display_shortcuts_to_global_shortcut_codes() {
         assert_eq!(
-            record_shortcut_binding(Some("⌘⇧R")),
+            record_shortcut_binding(Some("⌘⇧R"), "⌘⇧R"),
             Ok("CmdOrCtrl+Shift+KeyR".into())
         );
         assert_eq!(
-            record_shortcut_binding(Some("⌥Space")),
+            record_shortcut_binding(Some("⌥Space"), "⌘⇧R"),
             Ok("Alt+Space".into())
         );
     }
 
     #[test]
     fn rejects_shortcuts_without_a_modified_key() {
-        assert!(record_shortcut_binding(Some("R")).is_err());
+        assert!(record_shortcut_binding(Some("R"), "⌘⇧R").is_err());
     }
 }
 
@@ -423,11 +458,18 @@ fn save_settings(app: tauri::AppHandle, settings: String) -> Result<(), String> 
         langgraph.remove("apiKey");
     }
     #[cfg(desktop)]
-    configure_record_shortcut(
-        &app,
-        app.state::<AppState>().inner(),
-        json.get("recordShortcut").and_then(|value| value.as_str()),
-    )?;
+    {
+        configure_record_shortcut(
+            &app,
+            app.state::<AppState>().inner(),
+            json.get("recordShortcut").and_then(|value| value.as_str()),
+        )?;
+        configure_agent_shortcut(
+            &app,
+            app.state::<AppState>().inner(),
+            json.get("agentShortcut").and_then(|value| value.as_str()),
+        )?;
+    }
     let clean = serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?;
     let settings_path = config_dir.join("settings.json");
     fs::write(settings_path, clean).map_err(|e| e.to_string())?;
@@ -1591,36 +1633,42 @@ fn dictation_start(
 }
 
 #[tauri::command]
-async fn dictation_stop(app: tauri::AppHandle) -> Result<String, String> {
+async fn dictation_stop(app: tauri::AppHandle, cleanup: Option<bool>) -> Result<String, String> {
     let _ = audio_ducking::restore();
     listening::stop();
     let mut transcript = stt::current_transcript().trim().to_string();
     stt::clear_transcript();
 
-    let config_dir = app.path().app_config_dir().unwrap_or_default();
-    let raw = fs::read_to_string(config_dir.join("settings.json")).unwrap_or_default();
-    let settings: serde_json::Value = if raw.is_empty() {
-        serde_json::json!({})
-    } else {
-        serde_json::from_str(&raw).unwrap_or(serde_json::json!({}))
-    };
+    if cleanup.unwrap_or(true) {
+        let config_dir = app.path().app_config_dir().unwrap_or_default();
+        let raw = fs::read_to_string(config_dir.join("settings.json")).unwrap_or_default();
+        let settings: serde_json::Value = if raw.is_empty() {
+            serde_json::json!({})
+        } else {
+            serde_json::from_str(&raw).unwrap_or(serde_json::json!({}))
+        };
 
-    let vocabulary = settings["customVocabulary"].as_str().unwrap_or("");
-    let dictionary = settings["dictationDictionary"].as_str().unwrap_or("");
-    let cleanup_enabled = settings["dictationCleanup"].as_bool().unwrap_or(false);
+        let vocabulary = settings["customVocabulary"].as_str().unwrap_or("");
+        let dictionary = settings["dictationDictionary"].as_str().unwrap_or("");
+        let cleanup_enabled = settings["dictationCleanup"].as_bool().unwrap_or(false);
 
-    if cleanup_enabled && !transcript.is_empty() {
-        let context = dictation::take_active_context().unwrap_or_default();
-        if let Some(cleaned) =
-            dictation::cleanup_transcript(&app, &transcript, &context, vocabulary, dictionary).await
-        {
-            transcript = cleaned;
+        if cleanup_enabled && !transcript.is_empty() {
+            let context = dictation::take_active_context().unwrap_or_default();
+            if let Some(cleaned) =
+                dictation::cleanup_transcript(&app, &transcript, &context, vocabulary, dictionary)
+                    .await
+            {
+                transcript = cleaned;
+            }
+        } else {
+            let _ = dictation::take_active_context();
         }
+
+        transcript = dictation::apply_dictionary(&transcript, dictionary);
     } else {
         let _ = dictation::take_active_context();
     }
 
-    transcript = dictation::apply_dictionary(&transcript, dictionary);
     Ok(transcript)
 }
 
@@ -4036,12 +4084,25 @@ pub fn run() {
         }));
         builder = builder.plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _, event| {
+                .with_handler(|app, shortcut, event| {
+                    let state = app.state::<AppState>();
+                    let record = state.record_shortcut.lock().ok().and_then(|g| *g);
+                    let agent = state.agent_shortcut.lock().ok().and_then(|g| *g);
                     if event.state == ShortcutState::Pressed {
-                        let _ = app.emit("record-shortcut", ());
-                        let _ = app.emit("record-shortcut-pressed", ());
+                        if Some(*shortcut) == record {
+                            let _ = app.emit("record-shortcut", ());
+                            let _ = app.emit("record-shortcut-pressed", ());
+                        }
+                        if Some(*shortcut) == agent {
+                            let _ = app.emit("agent-shortcut-pressed", ());
+                        }
                     } else if event.state == ShortcutState::Released {
-                        let _ = app.emit("record-shortcut-released", ());
+                        if Some(*shortcut) == record {
+                            let _ = app.emit("record-shortcut-released", ());
+                        }
+                        if Some(*shortcut) == agent {
+                            let _ = app.emit("agent-shortcut-released", ());
+                        }
                     }
                 })
                 .build(),
@@ -4070,20 +4131,32 @@ pub fn run() {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             #[cfg(desktop)]
             {
-                let shortcut = fs::read_to_string(&settings_path)
+                let settings = fs::read_to_string(&settings_path)
                     .ok()
-                    .and_then(|settings| serde_json::from_str::<serde_json::Value>(&settings).ok())
-                    .and_then(|settings| {
-                        settings
-                            .get("recordShortcut")
-                            .and_then(|shortcut| shortcut.as_str().map(str::to_string))
-                    });
+                    .and_then(|settings| serde_json::from_str::<serde_json::Value>(&settings).ok());
+                let record_shortcut = settings.as_ref().and_then(|settings| {
+                    settings
+                        .get("recordShortcut")
+                        .and_then(|shortcut| shortcut.as_str().map(str::to_string))
+                });
                 if let Err(error) = configure_record_shortcut(
                     app.handle(),
                     app.state::<AppState>().inner(),
-                    shortcut.as_deref(),
+                    record_shortcut.as_deref(),
                 ) {
                     eprintln!("record shortcut unavailable: {error}");
+                }
+                let agent_shortcut = settings.as_ref().and_then(|settings| {
+                    settings
+                        .get("agentShortcut")
+                        .and_then(|shortcut| shortcut.as_str().map(str::to_string))
+                });
+                if let Err(error) = configure_agent_shortcut(
+                    app.handle(),
+                    app.state::<AppState>().inner(),
+                    agent_shortcut.as_deref(),
+                ) {
+                    eprintln!("agent shortcut unavailable: {error}");
                 }
             }
             rewind_scheduler::start(settings_path)?;

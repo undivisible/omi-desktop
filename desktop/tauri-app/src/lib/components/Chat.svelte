@@ -49,6 +49,7 @@
     let unlistenTranscript: (() => void) | undefined;
     let unlistenError: (() => void) | undefined;
     let unlistenChatStream: (() => void) | undefined;
+    let unlistenAgent: (() => void) | undefined;
     void listen<{ transcript: string; is_final: boolean }>("stt-transcript", (event) => {
       if (event.payload.is_final) {
         draft = [draft, event.payload.transcript].filter(Boolean).join(" ");
@@ -67,8 +68,12 @@
       setThreadMessages(threadId, messages.at(-1)?.sender === "assistant" ? [...messages.slice(0, -1), assistant] : [...messages, assistant]);
       if (event.payload.done && event.payload.interrupted) showToast("Chat response stalled; kept the partial reply.");
     }).then((stop) => { unlistenChatStream = stop; });
+    void listen<string>("agent-message", (event) => {
+      draft = event.payload;
+      void send();
+    }).then((stop) => { unlistenAgent = stop; });
     if (activeProvider) void refreshModels(activeProvider);
-    return () => { unlistenTranscript?.(); unlistenError?.(); unlistenChatStream?.(); };
+    return () => { unlistenTranscript?.(); unlistenError?.(); unlistenChatStream?.(); unlistenAgent?.(); };
   });
 
   function getProviderConfig() {
