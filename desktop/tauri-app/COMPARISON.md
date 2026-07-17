@@ -83,7 +83,8 @@ Rust `cfg` gates hide or clearly fail unsupported native paths. Desktop still sh
 
 ### Strong in this fork
 - Local-first memory graph, notes, tasks, goals, insights, and focus sessions
-- General chat with pinning, one dedicated Companion thread, and separate Projects with automatic Omi context
+- General chat with pinning, one dedicated Companion thread, and separate Projects with automatic Omi context and `automatic`/`always`/`exclude` source modes
+- Unified Research workspace with cross-source search, AI ask with citations, and an interactive graph of files, emails, and memories
 - Local Markdown notes with autosaved drafts, note chat, right-click rename, collapsible panes, and reviewed body diffs
 - Direct provider BYOK + authenticated xAI OAuth catalog
 - Local embeddings and profile-safe semantic workspace search

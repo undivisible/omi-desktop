@@ -54,6 +54,7 @@ flowchart TB
 | Conversation processing | Cloud LLM extracts title, overview, action items, events, memories from transcripts | Local `insight_engine` + `local_inference` extracts tasks, memories, goals, insights on-device |
 | Vision | Omi Glass captures photos; cloud LLM processes them | Native screen capture → vision model (Gemini → OpenAI → Ollama) for live meeting insights |
 | Transcription | Deepgram cloud STT via WebSocket (`/v4/listen`), speaker diarization, speech profiles | Deepgram WebSocket streaming for capture, listening, and meeting audio; Deepgram REST fallback for ad-hoc audio files |
+| Research / unified retrieval | Cloud LangGraph ReAct agent with 22+ retrieval tools and citations across memories, files, and apps | Local Research workspace: search memories, notes, conversations, workspace files, and Gmail-synced emails; ask with cited sources; interactive graph of files, emails, and memories |
 | Classification | `requires_context()` routes to no-context / agentic / persona paths | Heuristic `predict_insight` + `local_inference` classifies meeting utterances (decision/action/response) |
 
 ## 2. Agent loop

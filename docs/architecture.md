@@ -7,12 +7,15 @@ Omi Desktop is a Tauri application: Svelte 5 renders the product UI and Rust own
 ```mermaid
 flowchart LR
   User --> UI["Svelte workspace"]
+  User --> Research["Research workspace"]
   UI --> Bridge["src/lib/tauri.ts"]
+  Research --> Bridge
   Bridge --> Commands["Tauri commands"]
   Commands --> Memory["gbrain + SQLite"]
   Commands --> Native["capture, BLE, notch, scan"]
   Commands --> Providers["rs_ai + rs_ai_local"]
   Memory --> UI
+  Memory --> Research
   Native --> Memory
   Providers --> Memory
 ```
@@ -217,9 +220,9 @@ flowchart TD
 
 The local graph is authoritative for the desktop UI. A cloud graph request is only used to enrich an initial bootstrap graph when an authenticated user has no meaningful local graph; it is not synchronization or source-of-truth replacement.
 
-## Workspace, companion, projects, and notes
+## Workspace, companion, projects, research, and notes
 
-General chat persists independent threads and supports pinning. Companion is one dedicated unpinned long-running thread; its system context is consolidated through the existing dream/memory flow. Projects are separate workspaces with user instructions, linked chats, and file or conversation sources. The project context builder includes Omi's local context automatically, includes small or `always` sources directly, and retrieves larger `automatic` sources through the local index.
+General chat persists independent threads and supports pinning. Companion is one dedicated unpinned long-running thread; its system context is consolidated through the existing dream/memory flow. Projects are separate workspaces with user instructions, linked chats, and file or conversation sources. The project context builder includes Omi's local context automatically, includes small or `always` sources directly, and retrieves larger `automatic` sources through the local index. A dedicated **Research** workspace unifies search across memories, notes, conversations, workspace files, and Gmail-synced emails; it can ask questions against the assembled local sources and render an interactive graph of connected files, emails, and memories. Research Ask uses the same BYOK or on-device provider path as chat and does not add any Omi-managed gateway, metering, or paid tier.
 
 Notes are local Markdown records in the same SQLite authority. The Notes surface is a live editor with local drafts, an inline title, searchable tree, collapsible tree/chat panes, and note-scoped Omi chat. A body write must use `propose_note_overwrite` followed by `apply_note_overwrite` with the reviewed previous body; title changes use the separate `rename_note` metadata command. This keeps assistant and navigation-triggered edits reviewable without treating a title rename as a file move.
 
@@ -280,6 +283,6 @@ BLE uses `btleplug` on all desktop targets. Local inference and capture degrade 
 
 ## Scope and verification
 
-Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, tasks, goals, insights, focus sessions with active-session foreground-app tracking, Rewind, capture controls, settings, provider configuration, native BLE workflows, cross-platform local inference hooks, the macOS notch, rotary (rx4) agent engine with skill engine and background review, meeting AI with profiles, a stealth overlay (invisible/minimal/full modes, opacity, position presets, live Q&A), screen capture vision, system audio transcription with configurable providers (Deepgram, OpenAI Whisper, local `whispercpp` with CoreML/ANE and a managed model cache), and proactive assistants (focus, morning briefing, dream, scan, skill_review, skill_curator). Permission probes and workspace scans run off the UI command path; provider selectors refresh their authenticated catalog on activation.
+Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, a Research workspace with unified memory/file/email search, AI ask with cited sources, and an interactive graph, project workspaces with source context modes, tasks, goals, insights, focus sessions with active-session foreground-app tracking, Rewind, capture controls, settings, provider configuration, native BLE workflows, cross-platform local inference hooks, the macOS notch, rotary (rx4) agent engine with skill engine and background review, meeting AI with profiles, a stealth overlay (invisible/minimal/full modes, opacity, position presets, live Q&A), screen capture vision, system audio transcription with configurable providers (Deepgram, OpenAI Whisper, local `whispercpp` with CoreML/ANE and a managed model cache), and proactive assistants (focus, morning briefing, dream, scan, skill_review, skill_curator). Permission probes and workspace scans run off the UI command path; provider selectors refresh their authenticated catalog on activation.
 
 Run `bun run check`, `bun run check:contracts`, `bun test`, and `bun run build` in `desktop/tauri-app`, then `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` in `desktop/tauri-app/src-tauri`. Those checks prove the local build and contracts; they do not prove hardware, production permissions, release signing, or provider credentials.

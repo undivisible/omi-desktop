@@ -13,10 +13,12 @@ flowchart LR
   Commands --> Capture["capture, scan, BLE, notch"]
   Commands --> Chat["chat completion + local_inference"]
   Memory --> Context["context graph, notes, tasks, goals"]
+  Memory --> Research["Research: search, ask, graph"]
   Capture --> Context
   Chat --> Context
   Context --> Suggestions["ranked Suggested now events"]
   Context --> Svelte
+  Research --> Svelte
 ```
 
 `src/lib/tauri.ts` is the frontend-native boundary. Rust command handlers live in `src-tauri/src/lib.rs`; memory persistence is split under `src-tauri/src/memory/` and uses the crates.io `gbrain` crate.
@@ -170,9 +172,11 @@ flowchart TD
 
 The current graph source is local first, with a cloud fallback only when the local graph is the initial bootstrap seed. The rendered force simulation is bounded to 64 nodes and excludes edges outside that visible set, so large imported graphs cannot lock the desktop UI. It is not a bidirectional reconciliation system. Focus is local session tracking and records the foreground app only while a session is active, excluding Omi and known sensitive apps; it is not yet a task-linked productivity model or distracted/focused classifier. Computer use automation is available behind an opt-in toggle in Advanced settings (disabled by default), while deterministic local task, insight, briefing, and goal helpers remain available through the command layer. Cloud memory sync (`cloud_sync`) is opt-out: it is enabled by default and can be disabled with `cloudMemorySyncEnabled` in Settings → Privacy.
 
-## Workspace scopes and notes
+## Workspace, research, and notes
 
 General chat stores independent threads, with pinned threads sorted first. Companion is a single dedicated unpinned thread whose memory is consolidated by the existing dream path. Projects are a separate workspace screen: each project has user instructions, linked chats, and file/conversation sources with `automatic`, `always`, or `exclude` context modes. Omi context is automatically available to every project.
+
+The **Research** workspace searches across local memories, notes, conversations, workspace files, and Gmail-synced emails; the Ask tab sends the assembled sources to the configured BYOK provider with source citations; the Map tab renders an interactive graph of connected files, emails, and memories using `MemoryGraph`. Research uses the same local BYOK or on-device path as chat and does not introduce any Omi-managed gateway, metering, or paid tier.
 
 Notes are local Markdown records. The editor has no preview/save mode: it keeps a debounced local draft, exposes formatting helpers and note-scoped chat, and uses collapsible file-tree and chat panes. Switching away from a changed body or pressing `⌘S` opens the existing review diff. `apply_note_overwrite` rejects stale or unreviewed bodies; `rename_note` updates only note metadata and preserves the Markdown path. Notes can also be summarized and have actionable tasks extracted through the configured LLM (`summarize_note` and `extract_note_tasks`), and imported calendar events can be turned into notes via `create_note_from_calendar_event`.
 

@@ -31,7 +31,7 @@ cd src-tauri && cargo check && cargo test
 
 ## Layout
 
-- `src/` — Svelte workspace, onboarding, settings, chat, graph, context, and Rewind surfaces.
+- `src/` — Svelte workspace, onboarding, settings, chat, graph, context, research, projects, and Rewind surfaces.
 - `src/lib/tauri.ts` — the frontend-to-native command boundary.
 - `src-tauri/src/` — Tauri commands and Rust services.
 - `src-tauri/src/memory/` — gbrain-backed local memory.

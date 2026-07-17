@@ -131,6 +131,24 @@ Current maturity: **~20-30%** toward Plane-inspired personal task UX.
 
 Current maturity: **~50-60%** — graph + search foundation exists, needs interaction bridge.
 
+## Research maturity (current)
+
+### Where Omi is now
+- Dedicated Research workspace in the main navigation.
+- Cross-source search across memories, notes, conversations, workspace files, and Gmail-synced emails.
+- AI ask with cited sources using the user's configured BYOK provider.
+- Interactive graph view of connected files, emails, and memories via `MemoryGraph`.
+- Project source panel with `automatic`/`always`/`exclude` context modes.
+
+### Where a great research surface would be
+- Graph and list coexist with bidirectional highlighting (selecting a result highlights the node).
+- Time filters and source filters in search.
+- Save a search result as a note or project source.
+- Open local files directly from a file result.
+- Email body previews and thread grouping.
+
+Current maturity: **~70-75%** — unified search, ask, and graph are wired; interaction polish and direct file/email actions remain.
+
 ## Focus maturity (current)
 
 ### Where Omi is now
