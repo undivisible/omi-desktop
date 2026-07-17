@@ -17,6 +17,7 @@ export const timelineSubNav: { id: import("./app.svelte").TimelineView; label: s
 
 export const workspaceSubNav: { id: import("./app.svelte").WorkspaceView; label: string; icon: string }[] = [
   { id: "projects", label: "Projects", icon: "folder" },
+  { id: "companions", label: "Companions", icon: "smart_toy" },
   { id: "notes", label: "Notes", icon: "edit_note" },
   { id: "tasks", label: "Tasks", icon: "task_alt" },
   { id: "calendar", label: "Calendar", icon: "calendar_month" },

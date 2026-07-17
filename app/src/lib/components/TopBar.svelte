@@ -18,10 +18,10 @@
 
   const workspaceSubTabs: { id: WorkspaceView; label: string }[] = [
     { id: "projects", label: "projects" },
+    { id: "companions", label: "companions" },
     { id: "notes", label: "notes" },
     { id: "tasks", label: "tasks" },
     { id: "calendar", label: "calendars" },
-    { id: "companions", label: "companions" },
   ];
 
   function resetChat() {
