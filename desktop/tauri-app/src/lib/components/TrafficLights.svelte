@@ -71,7 +71,7 @@
 </script>
 
 <div class="flex items-center gap-2 min-h-[44px] px-3 pl-3.5 bg-bg-elevated border-b border-border-subtle" style="-webkit-app-region: drag" data-tauri-drag-region>
-  <div class="flex items-center gap-2">
+  <div class="group flex items-center gap-2">
     <button type="button" class="relative w-3 h-3 rounded-full border-0 p-0 cursor-pointer grid place-items-center transition-[filter] duration-100 bg-[#ff5f57] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Close" onclick={() => void close()}>
       <span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none group-hover:opacity-100 transition-opacity" aria-hidden="true">×</span>
     </button>
