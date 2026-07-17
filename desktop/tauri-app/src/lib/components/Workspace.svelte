@@ -861,7 +861,7 @@
     min-height: 0;
   }
   .sidebar-section:first-of-type {
-    margin-top: 4px;
+    margin-top: 0;
   }
   .sidebar-section {
     margin-top: 8px;
