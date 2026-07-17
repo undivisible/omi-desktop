@@ -249,12 +249,16 @@ mod tests {
                 id: format!("node-{index}"),
                 label: format!("Node {index}"),
                 node_type: "concept".into(),
+                created_at: String::new(),
             })
             .unwrap();
             db.upsert_edge(&MemoryEdge {
                 source: "user".into(),
                 target: format!("node-{index}"),
                 label: "knows".into(),
+                confidence: 1.0,
+                created_at: String::new(),
+                origin: String::new(),
             })
             .unwrap();
         }
@@ -262,6 +266,9 @@ mod tests {
             source: "user".into(),
             target: "missing-node".into(),
             label: "knows".into(),
+            confidence: 1.0,
+            created_at: String::new(),
+            origin: String::new(),
         })
         .unwrap();
         let (nodes, edges) = db.graph().unwrap();

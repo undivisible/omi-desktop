@@ -1410,6 +1410,159 @@ fn run_dream_cycle(state: tauri::State<'_, AppState>) -> Result<String, String> 
 }
 
 #[tauri::command]
+async fn get_graph_pagerank(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<(String, f64)>, String> {
+    let memory = state.memory.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (nodes, edges) = memory.graph()?;
+        Ok(compute_pagerank(&nodes, &edges))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_graph_communities(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<(String, usize)>, String> {
+    let memory = state.memory.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (nodes, edges) = memory.graph()?;
+        Ok(compute_communities(&nodes, &edges))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn compute_pagerank(nodes: &[MemoryNode], edges: &[MemoryEdge]) -> Vec<(String, f64)> {
+    let n = nodes.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let damping = 0.85_f64;
+    let init = 1.0 / n as f64;
+    let id_set: std::collections::HashSet<&str> =
+        nodes.iter().map(|node| node.id.as_str()).collect();
+    let mut out_degree: std::collections::HashMap<&str, usize> = nodes
+        .iter()
+        .map(|node| (node.id.as_str(), 0usize))
+        .collect();
+    let mut reverse: std::collections::HashMap<&str, Vec<&str>> = nodes
+        .iter()
+        .map(|node| (node.id.as_str(), Vec::new()))
+        .collect();
+    for edge in edges {
+        if id_set.contains(edge.source.as_str()) && id_set.contains(edge.target.as_str()) {
+            if let Some(deg) = out_degree.get_mut(edge.source.as_str()) {
+                *deg += 1;
+            }
+            if let Some(preds) = reverse.get_mut(edge.target.as_str()) {
+                preds.push(edge.source.as_str());
+            }
+        }
+    }
+    let mut scores: std::collections::HashMap<&str, f64> =
+        nodes.iter().map(|node| (node.id.as_str(), init)).collect();
+    for _ in 0..30 {
+        let dangling_sum: f64 = nodes
+            .iter()
+            .filter(|node| out_degree.get(node.id.as_str()).copied().unwrap_or(0) == 0)
+            .map(|node| scores[node.id.as_str()])
+            .sum();
+        let mut next: std::collections::HashMap<&str, f64> =
+            std::collections::HashMap::with_capacity(n);
+        for node in nodes {
+            let id = node.id.as_str();
+            let mut rank = (1.0 - damping) / n as f64;
+            rank += damping * dangling_sum / n as f64;
+            if let Some(preds) = reverse.get(id) {
+                for &p in preds {
+                    let deg = out_degree.get(p).copied().unwrap_or(0);
+                    if deg > 0 {
+                        rank += damping * scores[p] / deg as f64;
+                    }
+                }
+            }
+            next.insert(id, rank);
+        }
+        scores = next;
+    }
+    let mut result: Vec<(String, f64)> = scores
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+    result.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    result
+}
+
+fn compute_communities(nodes: &[MemoryNode], edges: &[MemoryEdge]) -> Vec<(String, usize)> {
+    let id_set: std::collections::HashSet<&str> =
+        nodes.iter().map(|node| node.id.as_str()).collect();
+    let mut adjacency: std::collections::HashMap<&str, Vec<&str>> = nodes
+        .iter()
+        .map(|node| (node.id.as_str(), Vec::new()))
+        .collect();
+    for edge in edges {
+        if id_set.contains(edge.source.as_str()) && id_set.contains(edge.target.as_str()) {
+            if let Some(neighbors) = adjacency.get_mut(edge.source.as_str()) {
+                neighbors.push(edge.target.as_str());
+            }
+            if let Some(neighbors) = adjacency.get_mut(edge.target.as_str()) {
+                neighbors.push(edge.source.as_str());
+            }
+        }
+    }
+    let mut labels: std::collections::HashMap<&str, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, node)| (node.id.as_str(), i))
+        .collect();
+    let mut order: Vec<&str> = nodes.iter().map(|node| node.id.as_str()).collect();
+    order.sort();
+    for _ in 0..20 {
+        let mut changed = false;
+        for &node_id in &order {
+            let neighbors = match adjacency.get(node_id) {
+                Some(n) => n,
+                None => continue,
+            };
+            if neighbors.is_empty() {
+                continue;
+            }
+            let mut counts: std::collections::HashMap<usize, usize> =
+                std::collections::HashMap::new();
+            for &nb in neighbors {
+                if let Some(&l) = labels.get(nb) {
+                    *counts.entry(l).or_insert(0) += 1;
+                }
+            }
+            if counts.is_empty() {
+                continue;
+            }
+            let best = counts
+                .into_iter()
+                .max_by_key(|(_, c)| *c)
+                .map(|(l, _)| l)
+                .unwrap();
+            if labels.get(node_id) != Some(&best) {
+                labels.insert(node_id, best);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut result: Vec<(String, usize)> = labels
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+    result.sort_by(|a, b| a.0.cmp(&b.0));
+    result
+}
+
+#[tauri::command]
 fn start_browser_extension_relay() -> Result<(), String> {
     browser_extension::start_relay()
 }
@@ -4380,6 +4533,8 @@ pub fn run() {
             get_scan_roots,
             set_scan_roots,
             run_dream_cycle,
+            get_graph_pagerank,
+            get_graph_communities,
             start_browser_extension_relay,
             stop_browser_extension_relay,
             browser_extension_relay_status,

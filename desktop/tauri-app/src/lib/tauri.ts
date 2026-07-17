@@ -43,6 +43,7 @@ export type MemoryNode = {
   id: string;
   label: string;
   node_type: string;
+  created_at?: string;
 };
 
 export type MemorySearchHit = {
@@ -77,6 +78,9 @@ export type MemoryEdge = {
   source: string;
   target: string;
   label: string;
+  confidence?: number;
+  created_at?: string;
+  origin?: string;
 };
 
 export type OAuthStatus = "idle" | "pending" | "connected" | "failed";
@@ -689,6 +693,14 @@ export async function getMemoryGraph(authToken?: string): Promise<[MemoryNode[],
   } catch {
     return renderedKnowledgeGraph(graph[0], graph[1]);
   }
+}
+
+export async function getGraphPagerank(): Promise<Array<[string, number]>> {
+  return invoke<Array<[string, number]>>("get_graph_pagerank");
+}
+
+export async function getGraphCommunities(): Promise<Array<[string, number]>> {
+  return invoke<Array<[string, number]>>("get_graph_communities");
 }
 
 

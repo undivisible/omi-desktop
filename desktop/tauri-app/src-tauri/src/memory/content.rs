@@ -127,6 +127,7 @@ impl MemoryDb {
                 id: p.slug,
                 label: p.title,
                 node_type: p.page_type,
+                created_at: String::new(),
             })
             .collect())
     }
@@ -142,6 +143,9 @@ impl MemoryDb {
                     source: r.get(0)?,
                     target: r.get(1)?,
                     label: r.get(2)?,
+                    confidence: 1.0,
+                    created_at: String::new(),
+                    origin: String::new(),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -173,11 +177,15 @@ impl MemoryDb {
             id: id.into(),
             label: label.into(),
             node_type: node_type.into(),
+            created_at: String::new(),
         })?;
         self.upsert_edge(&MemoryEdge {
             source: edge_from.into(),
             target: id.into(),
             label: edge_label.into(),
+            confidence: 1.0,
+            created_at: String::new(),
+            origin: String::from("manual"),
         })?;
         Ok(())
     }

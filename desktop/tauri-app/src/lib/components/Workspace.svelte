@@ -851,25 +851,20 @@
   .sidebar-section {
     display: flex;
     flex-direction: column;
-    min-height: 0;
+    margin-top: 8px;
+    margin-bottom: 8px;
   }
   .sidebar-section + .sidebar-section {
     border-top: 1px solid var(--border-subtle);
   }
-  .chats-section {
-    flex: 1;
-    min-height: 0;
-  }
   .sidebar-section:first-of-type {
     margin-top: 0;
   }
-  .sidebar-section {
-    margin-top: 8px;
-    margin-bottom: 8px;
+  .chats-section {
+    flex: 1;
   }
   .sidebar-divider {
     height: 1px;
-    margin: 4px 10px;
     background: var(--border-subtle);
   }
   .group-label {
@@ -878,9 +873,6 @@
     gap: 4px;
     width: 100%;
     padding: 6px 10px;
-    margin: 0;
-    border: 0;
-    background: transparent;
     color: var(--text-muted);
     font: inherit;
     font-size: 11px;
@@ -942,21 +934,12 @@
     gap: 2px;
     padding: 0 8px;
   }
-  .side-nav .nav-item {
-    border-radius: 6px;
-    margin: 0;
-    padding: 8px 10px;
-  }
   .nav-item {
     display: flex;
     align-items: center;
     gap: 10px;
-    border: 0;
-    background: transparent;
     color: var(--text-soft);
-    border-radius: 0;
-    padding: 10px 10px;
-    margin: 0;
+    padding: 8px 10px;
     font: inherit;
     font-size: 13px;
     font-weight: 500;
@@ -965,6 +948,9 @@
     transition:
       background var(--dur-fast) var(--ease-soft),
       color var(--dur-fast) var(--ease-soft);
+  }
+  .side-nav .nav-item {
+    border-radius: 6px;
   }
   .nav-item:hover {
     background: var(--bg-element);
@@ -1056,14 +1042,10 @@
     .projects-layout { grid-template-columns: 1fr; gap: 28px; }
   }
   .search {
-    margin: 0;
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 7px 10px;
-    border-radius: 0;
-    background: transparent;
-    border: 0;
     border-bottom: 1px solid var(--border-subtle);
     color: var(--text-muted);
     transition: background 120ms ease;
@@ -1087,25 +1069,16 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0;
   }
   .thread-row {
     position: relative;
-    margin: 0;
-    border-radius: 0;
   }
   .thread {
     width: 100%;
     text-align: left;
-    border: 0;
-    border-radius: 0;
     padding: 10px;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
     font: inherit;
     transition: background var(--dur-fast) var(--ease-soft);
   }

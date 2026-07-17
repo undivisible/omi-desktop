@@ -92,7 +92,7 @@
     aria-label={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
     onclick={toggleSidebar}
   >
-    <MaterialIcon name="menu" size={16} />
+    <MaterialIcon name={app.sidebarCollapsed ? "chevron_right" : "chevron_left"} size={18} />
   </button>
   <button type="button" class="search-trigger" onclick={() => (app.globalSearchOpen = true)} aria-label="Open global search">
     <MaterialIcon name="search" size={14} />
@@ -251,10 +251,10 @@
     color: var(--text);
   }
   .tool.collapse {
-    color: var(--text-soft, var(--text));
-    background: var(--bg-active);
+    color: var(--text);
+    background: var(--bg-element);
   }
   .tool.collapse:hover {
-    color: var(--text);
+    background: var(--bg-hover);
   }
 </style>

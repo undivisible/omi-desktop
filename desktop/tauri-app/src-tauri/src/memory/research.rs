@@ -253,6 +253,7 @@ impl MemoryDb {
                 id: source.id,
                 label: source.title,
                 node_type: source.source_type,
+                created_at: String::new(),
             });
         }
 
@@ -296,6 +297,9 @@ impl MemoryDb {
                     source: "user".to_string(),
                     target: node.id.clone(),
                     label: relation.to_string(),
+                    confidence: 1.0,
+                    created_at: String::new(),
+                    origin: String::from("research"),
                 });
             }
         }

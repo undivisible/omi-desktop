@@ -38,11 +38,12 @@ pub struct ExtractionReport {
 const EXTRACTION_PROMPT: &str = r#"You are a knowledge graph extractor. Analyze the conversation and extract entities and relationships.
 
 Return ONLY valid JSON in this exact format:
-{"entities":[{"label":"Entity Name","entity_type":"person|organization|place|thing|concept|project|technology","aliases":["alt name"]}],"relationships":[{"source":"Entity A","target":"Entity B","label":"works_at|knows|uses|built_with|part_of|member_of|speaks|prefers|related_to|created|manages"}]}
+{"entities":[{"label":"Entity Name","entity_type":"agent|concept|technology|project|document|memory|feature|email|task|conversation","aliases":["alt name"]}],"relationships":[{"source":"Entity A","target":"Entity B","label":"works_at|knows|uses|built_with|part_of|member_of|speaks|prefers|related_to|created|manages"}]}
 
 Rules:
 - Extract only concrete, factual entities mentioned in the conversation.
-- Use entity_type from: person, organization, place, thing, concept, project, technology.
+- Use entity_type from: agent, concept, technology, project, document, memory, feature, email, task, conversation.
+- Use "agent" for people and persons, "concept" for organizations and abstract ideas, "document" for physical or digital things, "technology" for tools and frameworks, "project" for named initiatives.
 - Use relationship labels that are active verbs or prepositions: works_at, knows, uses, built_with, part_of, member_of, speaks, prefers, created, manages, related_to.
 - Source and target in relationships must match entity labels exactly.
 - Skip generic entities (the user, the assistant, today, now).
@@ -50,6 +51,22 @@ Rules:
 - Keep it concise: maximum 8 entities and 12 relationships per extraction."#;
 
 const MAX_CONVERSATION_CHARS: usize = 4000;
+
+fn map_entity_type(raw: &str) -> &'static str {
+    match raw.trim().to_lowercase().as_str() {
+        "person" | "agent" | "user" => "agent",
+        "organization" | "org" | "company" | "place" | "location" | "concept" => "concept",
+        "thing" | "document" | "file" => "document",
+        "project" => "project",
+        "technology" | "tech" | "tool" | "framework" => "technology",
+        "memory" => "memory",
+        "feature" => "feature",
+        "email" => "email",
+        "task" => "task",
+        "conversation" => "conversation",
+        _ => "concept",
+    }
+}
 
 impl MemoryDb {
     /// Extract entities and relationships from conversation text using an LLM
@@ -143,7 +160,8 @@ impl MemoryDb {
             let node = MemoryNode {
                 id: slug.clone(),
                 label: entity.label.clone(),
-                node_type: entity.entity_type.clone(),
+                node_type: map_entity_type(&entity.entity_type).to_string(),
+                created_at: String::new(),
             };
             if self.upsert_node(&node).is_ok() {
                 entities_added += 1;
@@ -153,6 +171,9 @@ impl MemoryDb {
                 source: "user".into(),
                 target: slug,
                 label: "mentions".into(),
+                confidence: 1.0,
+                created_at: String::new(),
+                origin: String::from("extraction"),
             });
         }
 
@@ -174,11 +195,13 @@ impl MemoryDb {
                 id: source_slug.clone(),
                 label: rel.source.clone(),
                 node_type: "concept".into(),
+                created_at: String::new(),
             });
             let _ = self.upsert_node(&MemoryNode {
                 id: target_slug.clone(),
                 label: rel.target.clone(),
                 node_type: "concept".into(),
+                created_at: String::new(),
             });
 
             if self
@@ -186,6 +209,9 @@ impl MemoryDb {
                     source: source_slug,
                     target: target_slug,
                     label: rel.label.clone(),
+                    confidence: 1.0,
+                    created_at: String::new(),
+                    origin: String::from("extraction"),
                 })
                 .is_ok()
             {
@@ -354,6 +380,10 @@ mod tests {
         let (nodes, edges) = db.graph().unwrap();
         assert!(nodes.iter().any(|n| n.label == "Acme Corp"));
         assert!(nodes.iter().any(|n| n.label == "Jane Doe"));
+        let acme = nodes.iter().find(|n| n.label == "Acme Corp").unwrap();
+        let jane = nodes.iter().find(|n| n.label == "Jane Doe").unwrap();
+        assert_eq!(acme.node_type, "concept");
+        assert_eq!(jane.node_type, "agent");
         assert!(edges.iter().any(|e| {
             e.label == "works_at"
                 && nodes

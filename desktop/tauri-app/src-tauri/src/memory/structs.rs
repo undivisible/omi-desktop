@@ -60,11 +60,17 @@ pub struct FocusSession {
     pub note: String,
 }
 
+fn default_confidence() -> f64 {
+    1.0
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct MemoryNode {
     pub id: String,
     pub label: String,
     pub node_type: String,
+    #[serde(default)]
+    pub created_at: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -72,6 +78,12 @@ pub struct MemoryEdge {
     pub source: String,
     pub target: String,
     pub label: String,
+    #[serde(default = "default_confidence")]
+    pub confidence: f64,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub origin: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
