@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { MemoryEdge, MemoryNode } from "$lib/tauri";
-  import { fitKnowledgeGraph, hasMeaningfulMemoryGraph, renderedKnowledgeGraph } from "$lib/knowledge-graph";
+  import { hasMeaningfulMemoryGraph, renderedKnowledgeGraph } from "$lib/knowledge-graph";
+  import type { ForceGraph3DInstance, NodeObject } from "3d-force-graph";
 
   let {
     nodes,
@@ -22,52 +23,15 @@
     onGraphReady?: (api: { focusNode: (nodeId: string) => void; resetView: () => void }) => void;
   } = $props();
 
-  let canvas = $state<HTMLCanvasElement | null>(null);
-  let ctx = $state<CanvasRenderingContext2D | null>(null);
-
-  type SimNode = {
-    id: string;
-    label: string;
-    type: string;
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    fx: number;
-    fy: number;
-    pinned: boolean;
-  };
-
-  let simNodes: SimNode[] = [];
-  let simEdges: { source: number; target: number }[] = [];
-  let hoveredId: string | null = $state(null);
-  let draggedIdx = $state(-1);
-  let isPanning = $state(false);
-  let panStartX = $state(0);
-  let panStartY = $state(0);
-  let offsetX = $state(0);
-  let offsetY = $state(0);
-  let scale = $state(1);
-  let rafId = 0;
-  let running = false;
-  let energy = 0;
-  let canvasW = 800;
-  let canvasH = 600;
-  let dpr = 1;
-  let autoFit = true;
-  let zoomAnim: { fromScale: number; toScale: number; fromX: number; toX: number; fromY: number; toY: number; start: number; duration: number } | null = null;
+  let container = $state<HTMLDivElement | null>(null);
+  let graphInstance = $state<ForceGraph3DInstance | null>(null);
+  let initialFitDone = false;
 
   const renderedGraph = $derived(renderedKnowledgeGraph(nodes, edges));
   const renderedNodes = $derived(renderedGraph[0]);
   const renderedEdges = $derived(renderedGraph[1]);
 
-  const RADIUS = $derived(compact ? 10 : 16);
-  const REPULSION = 12000;
-  const ATTRACTION = 0.004;
-  const DAMPING = 0.92;
-  const CENTER = 0.005;
-  const REST_DISTANCE = 140;
-  const ENERGY_THRESHOLD = 0.5;
+  const BASE_VAL = $derived(compact ? 1 : 2);
 
   function colorFor(t: string): string {
     const c: Record<string, string> = {
@@ -79,396 +43,109 @@
     return c[t] || "#888";
   }
 
-  function initSim() {
-    const nodeMap = new Map<string, number>();
-    const cx = canvasW / 2;
-    const cy = canvasH / 2;
-    simNodes = renderedNodes.map((n, i) => {
-      nodeMap.set(n.id, i);
-      const angle = (2 * Math.PI * i) / Math.max(renderedNodes.length, 1);
-      const r = Math.min(Math.min(canvasW, canvasH) * 0.3, 40 + renderedNodes.length * 6);
-      return {
-        id: n.id, label: n.label, type: n.node_type,
-        x: cx + r * Math.cos(angle) + (Math.random() - 0.5) * 20,
-        y: cy + r * Math.sin(angle) + (Math.random() - 0.5) * 20,
-        vx: 0, vy: 0, fx: 0, fy: 0, pinned: false,
-      };
-    });
-    simEdges = renderedEdges
-      .map(e => ({ source: nodeMap.get(e.source), target: nodeMap.get(e.target) }))
-      .filter(e => e.source !== undefined && e.target !== undefined) as { source: number; target: number }[];
-    energy = 100;
-    fitGraph();
-    start();
-  }
-
-  function fitGraph() {
-    const fitted = fitKnowledgeGraph(simNodes, canvasW, canvasH, RADIUS);
-    scale = fitted.scale;
-    offsetX = fitted.offsetX;
-    offsetY = fitted.offsetY;
-  }
-
-  function simulate() {
-    if (!simNodes.length) return;
-    const n = simNodes.length;
-    const cx = canvasW / 2;
-    const cy = canvasH / 2;
-
-    for (let i = 0; i < n; i++) {
-      simNodes[i].fx = 0;
-      simNodes[i].fy = 0;
-    }
-
-    // Centering force — pull toward canvas center
-    let gcx = 0, gcy = 0;
-    for (let i = 0; i < n; i++) { gcx += simNodes[i].x; gcy += simNodes[i].y; }
-    gcx /= n; gcy /= n;
-    for (let i = 0; i < n; i++) {
-      simNodes[i].fx += (cx - gcx) * CENTER;
-      simNodes[i].fy += (cy - gcy) * CENTER;
-    }
-
-    // Repulsion — O(n²) but fine for <500 nodes
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const dx = simNodes[j].x - simNodes[i].x;
-        const dy = simNodes[j].y - simNodes[i].y;
-        let dist2 = dx * dx + dy * dy;
-        if (dist2 < 1) dist2 = 1;
-        const dist = Math.sqrt(dist2);
-        const force = REPULSION / dist2;
-        const fx = (dx / dist) * force;
-        const fy = (dy / dist) * force;
-        simNodes[i].fx -= fx;
-        simNodes[i].fy -= fy;
-        simNodes[j].fx += fx;
-        simNodes[j].fy += fy;
-      }
-    }
-
-    // Attraction along edges — spring force
-    for (const e of simEdges) {
-      const dx = simNodes[e.target].x - simNodes[e.source].x;
-      const dy = simNodes[e.target].y - simNodes[e.source].y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      const displacement = dist - REST_DISTANCE;
-      const force = ATTRACTION * displacement;
-      const fx = (dx / dist) * force;
-      const fy = (dy / dist) * force;
-      simNodes[e.source].fx += fx;
-      simNodes[e.source].fy += fy;
-      simNodes[e.target].fx -= fx;
-      simNodes[e.target].fy -= fy;
-    }
-
-    // Integrate — velocity Verlet style
-    let totalEnergy = 0;
-    for (let i = 0; i < n; i++) {
-      if (simNodes[i].pinned) {
-        simNodes[i].vx = 0;
-        simNodes[i].vy = 0;
-        continue;
-      }
-      simNodes[i].vx = (simNodes[i].vx + simNodes[i].fx) * DAMPING;
-      simNodes[i].vy = (simNodes[i].vy + simNodes[i].fy) * DAMPING;
-      // Clamp velocity to prevent explosions
-      const speed = Math.sqrt(simNodes[i].vx ** 2 + simNodes[i].vy ** 2);
-      if (speed > 30) {
-        simNodes[i].vx = (simNodes[i].vx / speed) * 30;
-        simNodes[i].vy = (simNodes[i].vy / speed) * 30;
-      }
-      simNodes[i].x += simNodes[i].vx;
-      simNodes[i].y += simNodes[i].vy;
-      totalEnergy += speed;
-    }
-
-    energy = totalEnergy;
-    if (autoFit) fitGraph();
-    if (energy < ENERGY_THRESHOLD && draggedIdx < 0) {
-      stop();
-    }
-  }
-
-  function draw() {
-    if (!ctx || !canvas) return;
-    ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
-    ctx.save();
-    ctx.translate(offsetX, offsetY);
-    ctx.scale(scale, scale);
-
-    // Edges
-    for (const e of simEdges) {
-      const src = simNodes[e.source];
-      const tgt = simNodes[e.target];
-      if (!src || !tgt) continue;
-      const isHovered = hoveredId === src.id || hoveredId === tgt.id;
-      ctx.beginPath();
-      ctx.moveTo(src.x, src.y);
-      ctx.lineTo(tgt.x, tgt.y);
-      ctx.strokeStyle = isHovered ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.1)";
-      ctx.lineWidth = isHovered ? 2 : 1;
-      ctx.stroke();
-    }
-
-    // Nodes
-    for (const sn of simNodes) {
-      const isHovered = hoveredId === sn.id;
-      const isFocused = focusedNodeId === sn.id;
-      const r = isHovered ? RADIUS * 1.3 : isFocused ? RADIUS * 1.5 : RADIUS;
-
-      if (isHovered) {
-        ctx.beginPath();
-        ctx.arc(sn.x, sn.y, r + 8, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255,255,255,0.06)";
-        ctx.fill();
-      }
-
-      if (isFocused) {
-        ctx.beginPath();
-        ctx.arc(sn.x, sn.y, r + 12, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(124, 58, 237, 0.3)";
-        ctx.fill();
-      }
-
-      ctx.beginPath();
-      ctx.arc(sn.x, sn.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = colorFor(sn.type);
-      ctx.fill();
-      if (isHovered) {
-        ctx.strokeStyle = "rgba(255,255,255,0.5)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-      if (isFocused) {
-        ctx.strokeStyle = "rgba(124, 58, 237, 0.6)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-
-      if (!compact || isHovered || isFocused) {
-        const label = sn.label.length > 20 ? sn.label.slice(0, 19) + "…" : sn.label;
-        ctx.fillStyle = isHovered ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.55)";
-        ctx.font = "11px -apple-system, system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText(label, sn.x, sn.y + r + 14);
-      }
-    }
-
-    ctx.restore();
-  }
-
-  function loop() {
-    if (!running) return;
-    if (zoomAnim) {
-      const elapsed = performance.now() - zoomAnim.start;
-      const t = Math.min(1, elapsed / zoomAnim.duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      scale = zoomAnim.fromScale + (zoomAnim.toScale - zoomAnim.fromScale) * eased;
-      offsetX = zoomAnim.fromX + (zoomAnim.toX - zoomAnim.fromX) * eased;
-      offsetY = zoomAnim.fromY + (zoomAnim.toY - zoomAnim.fromY) * eased;
-      if (t >= 1) zoomAnim = null;
-      draw();
-    } else {
-      simulate();
-      draw();
-    }
-    rafId = requestAnimationFrame(loop);
-  }
-
-  function start() {
-    if (running) return;
-    running = true;
-    rafId = requestAnimationFrame(loop);
-  }
-
-  function stop() {
-    running = false;
-    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-  }
-
-  function hitTest(mx: number, my: number): number {
-    const x = (mx - offsetX) / scale;
-    const y = (my - offsetY) / scale;
-    for (let i = simNodes.length - 1; i >= 0; i--) {
-      const dx = simNodes[i].x - x;
-      const dy = simNodes[i].y - y;
-      if (dx * dx + dy * dy < (RADIUS + 6) ** 2) return i;
-    }
-    return -1;
-  }
-
-  function onPointerDown(e: PointerEvent) {
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const idx = hitTest(mx, my);
-    if (idx >= 0) {
-      autoFit = false;
-      draggedIdx = idx;
-      simNodes[idx].pinned = true;
-      simNodes[idx].vx = 0;
-      simNodes[idx].vy = 0;
-      canvas.style.cursor = "grabbing";
-      canvas.setPointerCapture(e.pointerId);
-      energy = 100;
-      start();
-    } else {
-      autoFit = false;
-      isPanning = true;
-      panStartX = mx - offsetX;
-      panStartY = my - offsetY;
-      canvas.style.cursor = "grabbing";
-      canvas.setPointerCapture(e.pointerId);
-    }
-  }
-
-  function onPointerMove(e: PointerEvent) {
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-
-    if (draggedIdx >= 0) {
-      const x = (mx - offsetX) / scale;
-      const y = (my - offsetY) / scale;
-      simNodes[draggedIdx].x = x;
-      simNodes[draggedIdx].y = y;
-      return;
-    }
-
-    if (isPanning) {
-      offsetX = mx - panStartX;
-      offsetY = my - panStartY;
-      if (!running) draw();
-      return;
-    }
-
-    const idx = hitTest(mx, my);
-    const newHovered = idx >= 0 ? simNodes[idx]?.id || null : null;
-    if (newHovered !== hoveredId) {
-      hoveredId = newHovered;
-      canvas.style.cursor = idx >= 0 ? "pointer" : "";
-      if (!running) draw();
-    }
-  }
-
-  function onPointerUp(e: PointerEvent) {
-    releaseDrag(e.pointerId);
-  }
-
-  function releaseDrag(pointerId?: number) {
-    if (draggedIdx >= 0) {
-      simNodes[draggedIdx].pinned = false;
-      draggedIdx = -1;
-    }
-    isPanning = false;
-    if (canvas) canvas.style.cursor = "";
-    if (pointerId !== undefined && canvas?.hasPointerCapture?.(pointerId)) canvas.releasePointerCapture(pointerId);
-  }
-
-  function onWheel(e: WheelEvent) {
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? 0.9 : 1.1;
-    autoFit = false;
-    const newScale = Math.max(0.2, Math.min(5, scale * delta));
-    if (canvas) {
-      const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const wx = (mx - offsetX) / scale;
-      const wy = (my - offsetY) / scale;
-      scale = newScale;
-      offsetX = mx - wx * scale;
-      offsetY = my - wy * scale;
-    } else {
-      scale = newScale;
-    }
-    if (!running) draw();
-  }
-
-  function onResize() {
-    if (!canvas) return;
-    const parent = canvas.parentElement;
-    if (!parent) return;
-    dpr = window.devicePixelRatio || 1;
-    const w = parent.clientWidth;
-    const h = parent.clientHeight;
-    const pw = Math.floor(w * dpr);
-    const ph = Math.floor(h * dpr);
-    if (canvas.width === pw && canvas.height === ph) return;
-    canvas.width = pw;
-    canvas.height = ph;
-    canvas.style.width = `${w}px`;
-    canvas.style.height = `${h}px`;
-    canvasW = w;
-    canvasH = h;
-    ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (autoFit) fitGraph();
-      draw();
-    }
+  function buildGraphData() {
+    const graphNodes: NodeObject[] = renderedNodes.map((n) => ({
+      id: n.id,
+      name: n.label,
+      node_type: n.node_type,
+      val: focusedNodeId === n.id ? BASE_VAL * 3.375 : BASE_VAL,
+      color: colorFor(n.node_type),
+    }));
+    const graphLinks = renderedEdges.map((e) => ({
+      source: e.source,
+      target: e.target,
+    }));
+    return { nodes: graphNodes, links: graphLinks };
   }
 
   function zoomToNode(nodeId: string) {
-    const sn = simNodes.find((n) => n.id === nodeId);
-    if (!sn) return;
-    autoFit = false;
-    const toScale = 2.5;
-    const toX = canvasW / 2 - sn.x * toScale;
-    const toY = canvasH / 2 - sn.y * toScale;
-    zoomAnim = {
-      fromScale: scale,
-      toScale,
-      fromX: offsetX,
-      toX,
-      fromY: offsetY,
-      toY,
-      start: performance.now(),
-      duration: 600,
-    };
-    start();
+    if (!graphInstance) return;
+    const data = graphInstance.graphData();
+    const node = data.nodes.find((n) => (n as { id?: string }).id === nodeId);
+    if (!node) return;
+    const n = node as { x?: number; y?: number; z?: number };
+    const distance = 150;
+    graphInstance.cameraPosition(
+      { x: n.x ?? 0, y: n.y ?? 0, z: (n.z ?? 0) + distance },
+      { x: n.x ?? 0, y: n.y ?? 0, z: n.z ?? 0 },
+      600,
+    );
   }
 
   function resetView() {
-    autoFit = true;
-    fitGraph();
-    draw();
+    if (!graphInstance) return;
+    graphInstance.zoomToFit(500, 60);
   }
 
   $effect(() => {
-    if (canvas && renderedNodes.length) {
-      initSim();
+    if (!container) return;
+    let destroyed = false;
+    let resizeObserver: ResizeObserver | null = null;
+
+    (async () => {
+      const ForceGraph3D = (await import("3d-force-graph")).default;
+      if (destroyed || !container) return;
+
+      const graph = new ForceGraph3D(container)
+        .backgroundColor("rgba(0,0,0,0)")
+        .nodeRelSize(5)
+        .nodeLabel((n: NodeObject) => (n as { name?: string }).name ?? "")
+        .nodeColor((n: NodeObject) => (n as { color?: string }).color ?? "#888")
+        .nodeVal((n: NodeObject) => (n as { val?: number }).val ?? 1)
+        .linkColor(() => "rgba(255,255,255,0.15)")
+        .linkWidth(1)
+        .nodeOpacity(0.9)
+        .showNavInfo(false);
+
+      const charge = graph.d3Force("charge");
+      if (charge) charge.strength(-200);
+      const link = graph.d3Force("link");
+      if (link) link.distance(60);
+
+      const w = container.clientWidth || 800;
+      const h = container.clientHeight || 600;
+      graph.width(w).height(h);
+
+      graphInstance = graph;
+
+      resizeObserver = new ResizeObserver(() => {
+        if (!container || !graphInstance) return;
+        graphInstance.width(container.clientWidth).height(container.clientHeight);
+      });
+      resizeObserver.observe(container);
+
       onGraphReady({ focusNode: zoomToNode, resetView });
-    }
-    return () => stop();
+    })();
+
+    return () => {
+      destroyed = true;
+      initialFitDone = false;
+      if (resizeObserver) resizeObserver.disconnect();
+      if (graphInstance) {
+        graphInstance._destructor();
+        graphInstance = null;
+      }
+    };
   });
 
   $effect(() => {
-    if (canvas) {
-      onResize();
-      const ro = new ResizeObserver(onResize);
-      ro.observe(canvas.parentElement!);
-      return () => { ro.disconnect(); stop(); };
+    if (!graphInstance) return;
+    const data = buildGraphData();
+    graphInstance.graphData(data);
+    if (!initialFitDone && data.nodes.length) {
+      initialFitDone = true;
+      setTimeout(() => graphInstance?.zoomToFit(800, 60), 500);
     }
   });
 </script>
 
 <div class={fullscreen ? "absolute inset-0 overflow-hidden" : `flex min-h-0 flex-col ${compact ? "max-h-full" : "h-full"}`}>
   {#if fullscreen}
-    <canvas
-      bind:this={canvas}
+    <div
+      bind:this={container}
       aria-label="Force-directed memory graph"
-      class="absolute inset-0 block touch-none"
-      onpointerdown={onPointerDown}
-      onpointermove={onPointerMove}
-      onpointerup={onPointerUp}
-      onpointercancel={(event) => releaseDrag(event.pointerId)}
-      onlostpointercapture={() => releaseDrag()}
-      onwheel={onWheel}
-    ></canvas>
+      class="absolute inset-0 touch-none"
+    ></div>
   {:else}
   {#if !bare}
     <div class="mb-1.5 flex shrink-0 items-baseline justify-between">
@@ -484,17 +161,11 @@
       <div class="rounded-[var(--radius)] border border-dashed border-[var(--border-subtle)] p-6 text-center text-[13px] text-[var(--text-muted)]">Your graph will appear after Omi has saved memories from chats, scans, or imports.</div>
     {:else}
       <div class="relative flex min-h-[280px] flex-1 items-center justify-center overflow-hidden">
-        <canvas
-          bind:this={canvas}
+        <div
+          bind:this={container}
           aria-label="Force-directed memory graph"
-          class="block touch-none"
-          onpointerdown={onPointerDown}
-          onpointermove={onPointerMove}
-          onpointerup={onPointerUp}
-          onpointercancel={(event) => releaseDrag(event.pointerId)}
-          onlostpointercapture={() => releaseDrag()}
-          onwheel={onWheel}
-        ></canvas>
+          class="absolute inset-0 touch-none"
+        ></div>
         {#if renderedNodes.length}
           <button class="absolute right-2 top-2 border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)]" type="button" onclick={resetView}>Fit graph</button>
         {/if}
@@ -502,17 +173,11 @@
     {/if}
   {:else}
     <div class={`relative min-h-[280px] flex-1 overflow-hidden ${bare ? "" : "rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--bg)]"}`}>
-      <canvas
-        bind:this={canvas}
+      <div
+        bind:this={container}
         aria-label="Force-directed memory graph"
-        class="block touch-none"
-        onpointerdown={onPointerDown}
-        onpointermove={onPointerMove}
-        onpointerup={onPointerUp}
-        onpointercancel={(event) => releaseDrag(event.pointerId)}
-        onlostpointercapture={() => releaseDrag()}
-        onwheel={onWheel}
-      ></canvas>
+        class="absolute inset-0 touch-none"
+      ></div>
       <button class="absolute right-2 top-2 border border-[var(--border-subtle)] bg-[var(--bg)] px-2 py-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)]" type="button" onclick={resetView}>Fit graph</button>
     </div>
   {/if}

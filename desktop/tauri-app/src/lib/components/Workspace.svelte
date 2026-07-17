@@ -591,7 +591,7 @@
         {#if homeItem}
           <button
             type="button"
-            class="flex items-center gap-2.5 text-text-soft py-2 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease rounded-md my-0.5 mb-1 {sidebarActive(homeItem.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
+            class="flex items-center gap-2.5 text-text-soft py-2.5 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease {sidebarActive(homeItem.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
             draggable="true"
             ondragstart={() => (draggedSidebarItem = homeItem.id)}
             ondragend={() => (draggedSidebarItem = null)}
@@ -663,7 +663,7 @@
 
         <div class="flex-1 flex flex-col">
           <div class="flex-1 min-h-0 flex flex-col">
-            <label class="group flex items-center gap-2 py-1.5 px-2.5 border-b border-border-subtle text-text-muted transition-colors duration-100 hover:bg-white/[0.04] focus-within:bg-white/[0.06]">
+            <label class="flex items-center gap-2 py-2.5 px-2.5 border-y border-border-subtle bg-bg text-text-muted transition-colors duration-100 hover:bg-white/[0.04] focus-within:bg-white/[0.06]">
               <MaterialIcon name="search" size={15} />
               <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" class="flex-1 border-0 outline-none bg-transparent text-text text-xs" />
             </label>

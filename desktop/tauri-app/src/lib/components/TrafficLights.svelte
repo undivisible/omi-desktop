@@ -70,7 +70,7 @@
   }
 </script>
 
-<div class="flex items-center gap-3 min-h-[44px] px-3 pl-3.5 bg-bg-elevated border-b border-border-subtle" style="-webkit-app-region: drag" data-tauri-drag-region>
+<div class="flex items-center gap-2 min-h-[44px] px-3 pl-3.5 bg-bg-elevated border-b border-border-subtle" style="-webkit-app-region: drag" data-tauri-drag-region>
   <div class="flex items-center gap-2">
     <button type="button" class="relative w-3 h-3 rounded-full border-0 p-0 cursor-pointer grid place-items-center transition-[filter] duration-100 bg-[#ff5f57] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Close" onclick={() => void close()}>
       <span class="text-[9px] font-bold opacity-0 text-black/65 pointer-events-none group-hover:opacity-100 transition-opacity" aria-hidden="true">×</span>
@@ -87,39 +87,33 @@
 
   <button
     type="button"
-    class="flex-shrink-0 w-8 h-8 rounded-lg grid place-items-center cursor-pointer border-0 bg-bg-element text-text transition-colors duration-100 hover:bg-bg-hover"
+    class="flex-shrink-0 w-[30px] h-[30px] rounded-[6px] grid place-items-center cursor-pointer border-0 transition-colors duration-100 {app.sidebarCollapsed ? 'bg-bg-element text-text' : 'bg-bg-active text-text'} hover:bg-bg-hover"
     style="-webkit-app-region: no-drag"
     title={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
     aria-label={app.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
     onclick={toggleSidebar}
   >
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      {#if app.sidebarCollapsed}
-        <path d="M3 8h10M3 8l4-4M3 8l4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-      {:else}
-        <path d="M13 8H3M13 8l-4-4M13 8l-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-      {/if}
-    </svg>
+    <MaterialIcon name={app.sidebarCollapsed ? "left_panel_open" : "left_panel_close"} size={15} />
   </button>
 
   <button
     type="button"
-    class="flex items-center gap-2 ml-3 px-2.5 py-1 rounded-lg border border-border-subtle bg-bg-active text-text-muted text-xs cursor-pointer transition-colors duration-100 hover:bg-bg-element hover:text-text hover:border-border-focus"
+    class="flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] border border-border-subtle bg-bg-element text-text-muted text-xs cursor-pointer transition-colors duration-100 hover:bg-bg-hover hover:text-text hover:border-border-focus"
     style="-webkit-app-region: no-drag"
     aria-label="Open global search"
     onclick={() => (app.globalSearchOpen = true)}
   >
     <MaterialIcon name="search" size={14} />
     <span class="min-w-[96px] text-left">Search…</span>
-    <kbd class="font-inherit text-[11px] px-1.5 py-0.5 rounded bg-bg-element text-text-muted">⌘K</kbd>
+    <kbd class="font-inherit text-[11px] px-1.5 py-0.5 rounded bg-bg-active text-text-muted">⌘K</kbd>
   </button>
 
   <div class="flex-1 min-w-2 self-stretch" data-tauri-drag-region></div>
 
-  <div class="flex items-center gap-1" style="-webkit-app-region: no-drag">
+  <div class="flex items-center gap-2" style="-webkit-app-region: no-drag">
     <button
       type="button"
-      class="w-8 h-8 rounded-lg grid place-items-center cursor-pointer border-0 bg-transparent text-text-muted transition-colors duration-100 hover:bg-bg-active hover:text-text {app.settings.notchMode ? 'bg-bg-active text-text' : ''}"
+      class="w-[30px] h-[30px] rounded-[6px] grid place-items-center cursor-pointer border-0 transition-colors duration-100 {app.settings.notchMode ? 'bg-bg-element text-text' : 'bg-transparent text-text-muted hover:bg-bg-active hover:text-text'}"
       title="Notch"
       aria-label="Toggle notch"
       onclick={() => void toggleNotch()}
@@ -128,7 +122,7 @@
     </button>
     <button
       type="button"
-      class="w-8 h-8 rounded-lg grid place-items-center cursor-pointer border-0 bg-transparent text-text-muted transition-colors duration-100 hover:bg-bg-active hover:text-text {app.screen === 'settings' ? 'bg-bg-active text-text' : ''}"
+      class="w-[30px] h-[30px] rounded-[6px] grid place-items-center cursor-pointer border-0 transition-colors duration-100 {app.screen === 'settings' ? 'bg-bg-element text-text' : 'bg-transparent text-text-muted hover:bg-bg-active hover:text-text'}"
       title="Settings"
       aria-label="Settings"
       onclick={openSettings}
