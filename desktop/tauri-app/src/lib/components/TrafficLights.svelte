@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, showToast } from "$lib/app.svelte";
+  import { app, goHome, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import {
     disableNotchMode,
@@ -79,6 +79,16 @@
   </div>
 
   <div class="title" data-tauri-drag-region>Omi</div>
+  <button
+    type="button"
+    class="tool home"
+    class:on={app.screen === "dashboard" && app.chatMode === "general"}
+    title="Home"
+    aria-label="Home"
+    onclick={() => goHome()}
+  >
+    <MaterialIcon name="home" size={16} />
+  </button>
   <button type="button" class="search-trigger" onclick={() => (app.globalSearchOpen = true)} aria-label="Open global search">
     <MaterialIcon name="search" size={14} />
     <span>Search…</span>

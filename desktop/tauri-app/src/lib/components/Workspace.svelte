@@ -72,6 +72,12 @@
   let projectInstructions = $state("");
   let projectSaving = $state(false);
   let draggedSidebarItem = $state<string | null>(null);
+  let sidebarCollapsed = $state(false);
+
+  function toggleSidebar() {
+    sidebarCollapsed = !sidebarCollapsed;
+    localStorage.setItem("omi-sidebar-collapsed", String(sidebarCollapsed));
+  }
 
   function markHelpRead() {
     app.helpUnread = 0;
@@ -151,6 +157,7 @@
   }
 
   onMount(() => {
+    sidebarCollapsed = localStorage.getItem("omi-sidebar-collapsed") === "true";
     void hydrateWorkspace();
     void listen("proactive-briefing", () => {
       void getProactiveBriefing().then((next) => { briefing = next; }).catch(() => {});
@@ -251,7 +258,6 @@
   const sidebarNav = $derived(visibleSidebarItems(app.settings.sidebarOrder, app.settings.hiddenSidebarItems));
   const workspaceIds = new Set(["notes", "calendar", "tasks", "focus", "projects", "research"]);
   const memoryIds = new Set(["insights", "memories", "rewind"]);
-  const homeItem = $derived(sidebarNav.find((item) => item.id === "home"));
   const workspaceItems = $derived(sidebarNav.filter((item) => workspaceIds.has(item.id)));
   const memoryItems = $derived(sidebarNav.filter((item) => memoryIds.has(item.id)));
   const activeProject = $derived(app.projects.find((project) => project.id === app.activeProjectId));
@@ -309,13 +315,6 @@
     app.screen = "dashboard";
   }
 
-  function openGeneral() {
-    app.chatMode = "general";
-    const thread = app.threads.find((item) => item.id !== app.companionThreadId);
-    if (thread) openThread(thread.id);
-    else void newChat();
-  }
-
   function openThread(id: string) {
     threadMenu = null;
     app.chatMode = id === app.companionThreadId ? "companion" : "general";
@@ -348,12 +347,10 @@
   }
 
   function sidebarActive(id: string) {
-    if (id === "home") return app.screen === "dashboard" && app.chatMode === "general";
     return app.screen === sidebarNav.find((item) => item.id === id)?.screen;
   }
 
   function openSidebarItem(id: string) {
-    if (id === "home") return openGeneral();
     if (id === "projects") {
       app.chatMode = "general";
       app.screen = "projects";
@@ -564,122 +561,134 @@
 
 <div class="workspace" class:mobile={app.mobile}>
   {#if !app.mobile}
-    <aside class="sidebar">
-      {#if homeItem}
+    <aside class="sidebar" class:collapsed={sidebarCollapsed}>
+      <div class="sidebar-header" class:collapsed={sidebarCollapsed}>
+        {#if !sidebarCollapsed}
+          <span class="sidebar-title">Omi</span>
+        {/if}
         <button
           type="button"
-          class="nav-item"
-          class:on={sidebarActive(homeItem.id)}
-          draggable="true"
-          ondragstart={() => (draggedSidebarItem = homeItem.id)}
-          ondragend={() => (draggedSidebarItem = null)}
-          ondragover={(event) => event.preventDefault()}
-          ondrop={() => reorderSidebar(homeItem.id)}
-          onclick={() => openSidebarItem(homeItem.id)}
+          class="collapse-btn"
+          onclick={toggleSidebar}
+          aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
-          <MaterialIcon name={homeItem.icon} size={18} />
-          <span>{homeItem.label}</span>
+          <MaterialIcon name={sidebarCollapsed ? "left_panel_open" : "left_panel_close"} size={20} />
         </button>
-      {/if}
-
-      <div class="sidebar-section">
-        <div class="group-label">Workspace</div>
-        <nav class="side-nav" aria-label="Workspace">
-          {#each workspaceItems as item (item.id)}
-            <button
-              type="button"
-              class="nav-item"
-              class:on={sidebarActive(item.id)}
-              draggable="true"
-              ondragstart={() => (draggedSidebarItem = item.id)}
-              ondragend={() => (draggedSidebarItem = null)}
-              ondragover={(event) => event.preventDefault()}
-              ondrop={() => reorderSidebar(item.id)}
-              onclick={() => openSidebarItem(item.id)}
-            >
-              <MaterialIcon name={item.icon} size={18} />
-              <span>{item.label}</span>
-            </button>
-          {/each}
-        </nav>
       </div>
 
-      <div class="sidebar-section">
-        <div class="group-label">Memory</div>
-        <nav class="side-nav" aria-label="Memory">
-          {#each memoryItems as item (item.id)}
-            <button
-              type="button"
-              class="nav-item"
-              class:on={sidebarActive(item.id)}
-              draggable="true"
-              ondragstart={() => (draggedSidebarItem = item.id)}
-              ondragend={() => (draggedSidebarItem = null)}
-              ondragover={(event) => event.preventDefault()}
-              ondrop={() => reorderSidebar(item.id)}
-              onclick={() => openSidebarItem(item.id)}
-            >
-              <MaterialIcon name={item.icon} size={18} />
-              <span>{item.label}</span>
-              {#if item.id === "memories"}
-                <span class="count">{app.nodes.length}</span>
-              {/if}
-            </button>
-          {/each}
-        </nav>
-      </div>
-
-      <div class="sidebar-section chats-section">
-        <div class="group-label">Chats</div>
-        <div class="thread-block">
-          <label class="search">
-            <MaterialIcon name="search" size={15} />
-            <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" />
-          </label>
-          <div class="thread-list">
-            {#each threads as t (t.id)}
-              <div class="thread-row" class:menu-open={threadMenu === t.id}>
-                <button
-                  type="button"
-                  class="thread"
-                  class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
-                  onclick={(event) => openThreadFromList(event, t.id)}
-                  oncontextmenu={(event) => openThreadMenu(event, t.id)}
-                  aria-haspopup="menu"
-                  aria-expanded={threadMenu === t.id}
-                >
-                  <div class="tt">{t.title}</div>
-                  <div class="tp">{t.preview}</div>
-                </button>
-                {#if t.pinned}
-                  <span class="thread-pin" aria-label="Pinned"><MaterialIcon name="push_pin" size={14} /></span>
-                {/if}
-                <button
-                  type="button"
-                  class="thread-archive"
-                  onclick={(event) => { event.stopPropagation(); void archiveThread(t.id); }}
-                  aria-label={`Archive ${t.title}`}
-                  title="Archive chat"
-                >
-                  <MaterialIcon name="archive" size={15} />
-                </button>
-                {#if threadMenu === t.id}
-                  <div class="thread-menu" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
-                    <button type="button" role="menuitem" onclick={() => void togglePinned(t)}>{t.pinned ? "Unpin" : "Pin"}</button>
-                    <button type="button" role="menuitem" onclick={() => void renameThread(t)}>Rename</button>
-                    <button type="button" role="menuitem" onclick={() => void archiveThread(t.id)}>Archive</button>
-                    <button type="button" role="menuitem" class="danger" onclick={() => void deleteThread(t.id)}>Delete</button>
-                  </div>
-                {/if}
-              </div>
+      {#if !sidebarCollapsed}
+        <div class="sidebar-section">
+          <div class="group-label">Workspace</div>
+          <nav class="side-nav" aria-label="Workspace">
+            {#each workspaceItems as item (item.id)}
+              <button
+                type="button"
+                class="nav-item"
+                class:on={sidebarActive(item.id)}
+                draggable="true"
+                ondragstart={() => (draggedSidebarItem = item.id)}
+                ondragend={() => (draggedSidebarItem = null)}
+                ondragover={(event) => event.preventDefault()}
+                ondrop={() => reorderSidebar(item.id)}
+                onclick={() => openSidebarItem(item.id)}
+              >
+                <MaterialIcon name={item.icon} size={18} />
+                <span>{item.label}</span>
+              </button>
             {/each}
-            {#if !threads.length}
-              <div class="empty-side">No chats yet</div>
-            {/if}
+          </nav>
+        </div>
+
+        <div class="sidebar-section">
+          <div class="group-label">Memory</div>
+          <nav class="side-nav" aria-label="Memory">
+            {#each memoryItems as item (item.id)}
+              <button
+                type="button"
+                class="nav-item"
+                class:on={sidebarActive(item.id)}
+                draggable="true"
+                ondragstart={() => (draggedSidebarItem = item.id)}
+                ondragend={() => (draggedSidebarItem = null)}
+                ondragover={(event) => event.preventDefault()}
+                ondrop={() => reorderSidebar(item.id)}
+                onclick={() => openSidebarItem(item.id)}
+              >
+                <MaterialIcon name={item.icon} size={18} />
+                <span>{item.label}</span>
+                {#if item.id === "memories"}
+                  <span class="count">{app.nodes.length}</span>
+                {/if}
+              </button>
+            {/each}
+          </nav>
+        </div>
+
+        <div class="sidebar-section chats-section">
+          <div class="thread-block">
+            <label class="search">
+              <MaterialIcon name="search" size={15} />
+              <input bind:value={app.threadQuery} placeholder="Search chats…" aria-label="Search chats" />
+            </label>
+            <div class="thread-list">
+              {#each threads as t (t.id)}
+                <div class="thread-row" class:menu-open={threadMenu === t.id}>
+                  <button
+                    type="button"
+                    class="thread"
+                    class:active={t.id === app.activeThreadId && app.screen === "dashboard"}
+                    onclick={(event) => openThreadFromList(event, t.id)}
+                    oncontextmenu={(event) => openThreadMenu(event, t.id)}
+                    aria-haspopup="menu"
+                    aria-expanded={threadMenu === t.id}
+                  >
+                    <div class="tt">{t.title}</div>
+                    <div class="tp">{t.preview}</div>
+                  </button>
+                  {#if t.pinned}
+                    <span class="thread-pin" aria-label="Pinned"><MaterialIcon name="push_pin" size={14} /></span>
+                  {/if}
+                  <button
+                    type="button"
+                    class="thread-archive"
+                    onclick={(event) => { event.stopPropagation(); void archiveThread(t.id); }}
+                    aria-label={`Archive ${t.title}`}
+                    title="Archive chat"
+                  >
+                    <MaterialIcon name="archive" size={15} />
+                  </button>
+                  {#if threadMenu === t.id}
+                    <div class="thread-menu" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+                      <button type="button" role="menuitem" onclick={() => void togglePinned(t)}>{t.pinned ? "Unpin" : "Pin"}</button>
+                      <button type="button" role="menuitem" onclick={() => void renameThread(t)}>Rename</button>
+                      <button type="button" role="menuitem" onclick={() => void archiveThread(t.id)}>Archive</button>
+                      <button type="button" role="menuitem" class="danger" onclick={() => void deleteThread(t.id)}>Delete</button>
+                    </div>
+                  {/if}
+                </div>
+              {/each}
+              {#if !threads.length}
+                <div class="empty-side">No chats yet</div>
+              {/if}
+            </div>
           </div>
         </div>
-      </div>
-
+      {:else}
+        <div class="sidebar-collapsed" aria-label="Collapsed sidebar">
+          {#each sidebarNav as item (item.id)}
+            <button
+              type="button"
+              class="nav-item icon-only"
+              class:on={sidebarActive(item.id)}
+              title={item.label}
+              onclick={() => openSidebarItem(item.id)}
+            >
+              <MaterialIcon name={item.icon} size={22} />
+            </button>
+          {/each}
+        </div>
+      {/if}
     </aside>
   {/if}
 
@@ -813,8 +822,8 @@
     min-height: 0;
   }
   .group-label {
-    padding: 8px 12px;
-    margin: 2px 8px;
+    padding: 6px 10px;
+    margin: 8px 8px 4px;
     color: var(--text-muted);
     font-size: 11px;
     font-weight: 600;
@@ -838,12 +847,53 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+    transition: width 200ms ease, flex-basis 200ms ease;
+  }
+  .sidebar.collapsed {
+    width: 64px;
+    flex: 0 0 64px;
+  }
+  .sidebar-header {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 10px;
+    height: 48px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex: 0 0 auto;
+  }
+  .collapse-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .collapse-btn:hover {
+    background: var(--bg-active);
+    color: var(--text);
+  }
+  .sidebar-collapsed {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 0;
+    gap: 4px;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
   }
   .side-nav {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 14px 8px 10px;
+    padding: 4px 8px 10px;
   }
   .nav-item {
     display: flex;
@@ -870,6 +920,13 @@
   .nav-item.on {
     background: var(--bg-active);
     color: var(--text);
+  }
+  .nav-item.icon-only {
+    justify-content: center;
+    width: 48px;
+    height: 44px;
+    padding: 0;
+    border-radius: 8px;
   }
   .count {
     margin-left: auto;

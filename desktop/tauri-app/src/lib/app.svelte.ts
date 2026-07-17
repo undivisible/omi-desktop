@@ -115,6 +115,14 @@ export function activeThread(): ChatThread | undefined {
   return app.threads.find((t) => t.id === app.activeThreadId);
 }
 
+export function goHome() {
+  app.chatMode = "general";
+  const thread = app.threads.find((t) => t.id !== app.companionThreadId);
+  app.activeThreadId = thread?.id ?? "";
+  app.chat = thread?.messages ?? [];
+  app.screen = "dashboard";
+}
+
 export function setThreadMessages(threadId: string, messages: ChatMessage[]) {
   app.threads = app.threads.map((thread) =>
     thread.id === threadId
