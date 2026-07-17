@@ -35,7 +35,7 @@ export type AppScreen =
 export type TimelineView = "conversations" | "rewind" | "memories" | "location";
 
 /** Sub-views within the Workspace space. */
-export type WorkspaceView = "projects" | "notes" | "tasks" | "calendar";
+export type WorkspaceView = "projects" | "notes" | "tasks" | "calendar" | "companions";
 
 /** Chat modes within the Chat space. */
 export type ChatMode = "chat" | "research" | "companion" | "project";

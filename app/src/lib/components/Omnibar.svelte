@@ -22,7 +22,7 @@
   } from "$lib/tauri";
   import { fade } from "svelte/transition";
 
-  type ContextKey = "chat" | "settings" | "conversations" | "rewind" | "memories" | "location" | "projects" | "notes" | "tasks" | "calendar";
+  type ContextKey = "chat" | "settings" | "conversations" | "rewind" | "memories" | "location" | "projects" | "notes" | "tasks" | "calendar" | "companions";
 
   type SearchItem = {
     id: string;
@@ -44,6 +44,7 @@
     notes: { label: "Notes", placeholder: "Search notes…", accent: "#f59e0b", plus: "New note", send: "Search", showModel: false },
     tasks: { label: "Tasks", placeholder: "Search tasks…", accent: "#f43f5e", plus: "New task", send: "Search", showModel: false },
     calendar: { label: "Calendar", placeholder: "Search calendar…", accent: "#0ea5e9", plus: "New event", send: "Search", showModel: false },
+    companions: { label: "Companions", placeholder: "Search companions…", accent: "#ec4899", plus: "New companion", send: "Search", showModel: false },
   };
 
   let query = $state("");

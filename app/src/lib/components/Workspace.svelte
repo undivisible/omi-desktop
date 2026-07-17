@@ -29,6 +29,8 @@
     defaultSettings,
     getChatThreads,
     createChatThread,
+    renameChatThread,
+    deleteChatThread,
     listProjects,
     createProject,
     linkProjectChat,
@@ -58,6 +60,13 @@
   let projectInstructions = $state("");
   let projectSaving = $state(false);
   let locationMemories = $state<LocationMemory[]>([]);
+
+  let companionFormOpen = $state(false);
+  let newCompanionName = $state("");
+  let newCompanionPersonality = $state("");
+  let editingCompanionId = $state("");
+  let editingCompanionTitle = $state("");
+  let editingCompanionPersonality = $state("");
 
   let graphPoll: number | undefined;
 
@@ -327,6 +336,73 @@
       else void newChat(true);
     }
   }
+
+  async function createCompanion() {
+    const name = newCompanionName.trim();
+    if (!name) return;
+    const personality = newCompanionPersonality.trim();
+    const id = `t-${Date.now()}`;
+    try {
+      await createChatThread(id, name);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not create companion");
+      return;
+    }
+    const thread = { id, title: name, preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true, personality };
+    app.threads = [thread, ...app.threads];
+    app.companionThreads = [...app.companionThreads, { id, title: name, personality }];
+    newCompanionName = "";
+    newCompanionPersonality = "";
+    companionFormOpen = false;
+  }
+
+  function cancelCompanionForm() {
+    newCompanionName = "";
+    newCompanionPersonality = "";
+    companionFormOpen = false;
+  }
+
+  function startEditCompanion(companion: { id: string; title: string; personality: string }) {
+    editingCompanionId = companion.id;
+    editingCompanionTitle = companion.title;
+    editingCompanionPersonality = companion.personality;
+  }
+
+  function cancelEditCompanion() {
+    editingCompanionId = "";
+    editingCompanionTitle = "";
+    editingCompanionPersonality = "";
+  }
+
+  async function saveEditCompanion() {
+    const id = editingCompanionId;
+    if (!id) return;
+    const title = editingCompanionTitle.trim();
+    if (!title) return;
+    const personality = editingCompanionPersonality.trim();
+    app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, title, personality } : c));
+    app.threads = app.threads.map((t) => (t.id === id ? { ...t, title, personality } : t));
+    try {
+      await renameChatThread(id, title);
+    } catch {}
+    editingCompanionId = "";
+    editingCompanionTitle = "";
+    editingCompanionPersonality = "";
+  }
+
+  async function deleteCompanion(id: string) {
+    const wasActive = app.activeThreadId === id;
+    app.companionThreads = app.companionThreads.filter((c) => c.id !== id);
+    app.threads = app.threads.filter((t) => t.id !== id);
+    if (wasActive) {
+      app.activeThreadId = "";
+      app.chat = [];
+      app.chatMode = "chat";
+    }
+    try {
+      await deleteChatThread(id);
+    } catch {}
+  }
 </script>
 
 <div class="flex flex-col flex-1 min-h-0 bg-bg text-text font-sans">
@@ -389,6 +465,130 @@
               <div class="flex-1 min-h-0 max-w-none flex flex-col"><Tasks /></div>
             {:else if app.workspaceView === "calendar"}
               <div class="flex-1 min-h-0 max-w-none flex flex-col"><Calendar /></div>
+            {:else if app.workspaceView === "companions"}
+              <div class="h-full overflow-auto py-9 px-[clamp(24px,5vw,72px)] max-[720px]:py-6 max-[720px]:px-4">
+                <div class="max-w-[1120px] mx-auto">
+                  <div class="flex items-end justify-between gap-6 mb-7 max-[720px]:flex-col max-[720px]:items-start">
+                    <div>
+                      <h1 class="m-0 text-[22px] tracking-tight">Companions</h1>
+                      <p class="mt-1.5 text-text-muted text-[13px]">Custom AI companions for focused conversations.</p>
+                    </div>
+                    {#if !companionFormOpen}
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer rounded-lg bg-bg-element text-text hover:bg-bg-active transition-all duration-200"
+                        onclick={() => (companionFormOpen = true)}
+                      >
+                        <MaterialIcon name="add" size={16} /> Add companion
+                      </button>
+                    {/if}
+                  </div>
+
+                  {#if companionFormOpen}
+                    <form
+                      in:fade={{ duration: 160 }}
+                      onsubmit={(event) => { event.preventDefault(); void createCompanion(); }}
+                      class="mb-6 p-4 rounded-xl bg-bg-elevated border border-border-subtle"
+                    >
+                      <div class="flex flex-col gap-3">
+                        <input
+                          type="text"
+                          placeholder="Name"
+                          bind:value={newCompanionName}
+                          class="min-w-0 w-full border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg"
+                        />
+                        <textarea
+                          placeholder="Personality"
+                          bind:value={newCompanionPersonality}
+                          class="min-w-0 w-full min-h-[80px] resize-y border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg"
+                        ></textarea>
+                        <div class="flex items-center gap-2">
+                          <button
+                            type="submit"
+                            class="py-2 px-2.5 bg-text text-bg text-xs border-0 rounded-lg cursor-pointer hover:opacity-90 transition-all duration-200"
+                          >
+                            Create
+                          </button>
+                          <button
+                            type="button"
+                            class="py-2 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active transition-all duration-200"
+                            onclick={() => cancelCompanionForm()}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  {/if}
+
+                  <div class="flex flex-col min-h-[180px] m-0 border-t border-b border-border-subtle" aria-label="Companions">
+                    {#each app.companionThreads as companion (companion.id)}
+                      <div class="flex items-center justify-between gap-3 p-3 rounded-lg mb-1 bg-transparent hover:bg-bg-active transition-all duration-100">
+                        {#if editingCompanionId === companion.id}
+                          <form
+                            in:fade={{ duration: 120 }}
+                            onsubmit={(event) => { event.preventDefault(); void saveEditCompanion(); }}
+                            class="flex-1 min-w-0 flex flex-col gap-2"
+                          >
+                            <input
+                              type="text"
+                              bind:value={editingCompanionTitle}
+                              class="min-w-0 w-full border border-border-subtle bg-bg-element text-text text-[13px] py-1.5 px-2 rounded-lg"
+                            />
+                            <textarea
+                              bind:value={editingCompanionPersonality}
+                              class="min-w-0 w-full min-h-[64px] resize-y border border-border-subtle bg-bg-element text-text text-[13px] py-1.5 px-2 rounded-lg"
+                            ></textarea>
+                          </form>
+                          <div class="flex items-center gap-1.5 flex-none">
+                            <button
+                              type="button"
+                              class="p-1.5 rounded-full bg-bg-element text-text hover:bg-bg-active transition-all duration-200"
+                              aria-label="Save"
+                              onclick={() => void saveEditCompanion()}
+                            >
+                              <MaterialIcon name="check" size={16} />
+                            </button>
+                            <button
+                              type="button"
+                              class="p-1.5 rounded-full bg-bg-element text-text hover:bg-bg-active transition-all duration-200"
+                              aria-label="Cancel"
+                              onclick={() => cancelEditCompanion()}
+                            >
+                              <MaterialIcon name="close" size={16} />
+                            </button>
+                          </div>
+                        {:else}
+                          <div class="flex-1 min-w-0">
+                            <div class="text-sm text-text truncate">{companion.title}</div>
+                            <div class="text-xs text-text-muted truncate">{companion.personality || "No personality set."}</div>
+                          </div>
+                          <div class="flex items-center gap-1.5 flex-none">
+                            <button
+                              type="button"
+                              class="p-1.5 rounded-full bg-bg-element text-text hover:bg-bg-active transition-all duration-200"
+                              aria-label="Edit"
+                              onclick={() => startEditCompanion(companion)}
+                            >
+                              <MaterialIcon name="edit" size={16} />
+                            </button>
+                            <button
+                              type="button"
+                              class="p-1.5 rounded-full bg-bg-element text-text hover:bg-bg-active transition-all duration-200"
+                              aria-label="Delete"
+                              onclick={() => void deleteCompanion(companion.id)}
+                            >
+                              <MaterialIcon name="delete" size={16} />
+                            </button>
+                          </div>
+                        {/if}
+                      </div>
+                    {:else}
+                      <p class="m-0 p-3 text-text-muted text-xs leading-relaxed">No companions yet. Add one to start a focused conversation.</p>
+                    {/each}
+                  </div>
+                </div>
+              </div>
             {/if}
           {/if}
         </div>

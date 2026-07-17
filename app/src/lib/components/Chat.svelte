@@ -207,20 +207,25 @@
     app.chatMode = mode;
     if (mode === "chat" && !app.activeThreadId) {
       await newChat();
+    } else if (mode === "project" && !app.activeProjectId && app.projects.length > 0) {
+      selectProject(app.projects[0].id);
+    } else if (mode === "companion" && !app.activeThreadId) {
+      await openCompanion();
     }
   }
 
-  async function openProject(projectId: string) {
-    const project = app.projects.find((p) => p.id === projectId);
-    if (!project) return;
+  function selectProject(projectId: string) {
     app.activeProjectId = projectId;
-    const existing = [...app.threads]
-      .filter((t) => t.projectId === projectId)
-      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
-    if (existing) {
-      openThread(existing.id);
-      return;
-    }
+    app.chatMode = "project";
+    app.activeThreadId = "";
+    app.chat = [];
+    app.predictedNextQuestion = "";
+  }
+
+  async function newProjectChat() {
+    if (!app.activeProjectId) return;
+    const project = app.projects.find((p) => p.id === app.activeProjectId);
+    if (!project) return;
     const id = `t-${Date.now()}`;
     const thread = { id, title: project.name, preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: project.id };
     try {
@@ -229,7 +234,17 @@
       app.threads = [thread, ...app.threads];
       openThread(id);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not open project chat");
+      showToast(err instanceof Error ? err.message : "Could not create project chat");
+    }
+  }
+
+  async function openProject(projectId: string) {
+    selectProject(projectId);
+    const existing = [...app.threads]
+      .filter((t) => t.projectId === projectId)
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (existing) {
+      openThread(existing.id);
     }
   }
 
@@ -734,7 +749,10 @@
   {/if}
   <aside class="thread-rail" onmouseenter={showRails} onmouseleave={hideRails}>
     <div class="rail-list">
-      {#if app.chatMode === "chat"}
+      {#if app.chatMode === "chat" || app.chatMode === "project"}
+        {#if app.chatMode === "project"}
+          <button type="button" class="rail-btn action" onclick={() => void newProjectChat()}>New chat</button>
+        {/if}
         {#each railThreads as thread (thread.id)}
           <button
             type="button"
@@ -745,19 +763,6 @@
             oncontextmenu={(event) => openContextMenu(event, "thread", thread.id)}
           >
             <span class="truncate">{thread.title}</span>
-          </button>
-        {/each}
-      {:else if app.chatMode === "project"}
-        {#each app.projects as project (project.id)}
-          <button
-            type="button"
-            class="rail-btn project"
-            class:active={app.activeProjectId === project.id}
-            title={project.name}
-            onclick={() => void openProject(project.id)}
-            oncontextmenu={(event) => openContextMenu(event, "project", project.id)}
-          >
-            <span class="truncate">{project.name}</span>
           </button>
         {/each}
       {:else if app.chatMode === "companion"}
@@ -773,25 +778,7 @@
             <span class="truncate">{companion.title}</span>
           </button>
         {/each}
-      {/if}
-    </div>
-
-    {#if app.chatMode === "project"}
-      <div class="rail-section" transition:slide={{ duration: 200 }}>
-        {#if projectFormOpen}
-          <input
-            type="text"
-            class="rail-input"
-            placeholder="Project name…"
-            bind:value={newProjectName}
-            onkeydown={handleProjectKeydown}
-          />
-        {:else}
-          <button type="button" class="rail-btn action" onclick={() => (projectFormOpen = true)}>Create project</button>
-        {/if}
-      </div>
-    {:else if app.chatMode === "companion"}
-      <div class="rail-section" transition:slide={{ duration: 200 }}>
+        <button type="button" class="rail-btn action" onclick={() => (companionFormOpen = true)}>New companion</button>
         {#if companionFormOpen}
           <div class="companion-form" transition:slide={{ duration: 200 }}>
             <input type="text" placeholder="Name" bind:value={newCompanionName} />
@@ -801,11 +788,9 @@
               <button type="button" class="rail-btn" onclick={cancelCompanionForm}>Cancel</button>
             </div>
           </div>
-        {:else}
-          <button type="button" class="rail-btn action" onclick={() => (companionFormOpen = true)}>New companion</button>
         {/if}
-      </div>
-    {/if}
+      {/if}
+    </div>
   </aside>
 
   <aside class="mode-rail" onmouseenter={showRails} onmouseleave={hideRails}>
@@ -829,6 +814,41 @@
         onclick={() => void selectChatMode("companion")}
       >companion</button>
     </div>
+
+    {#if app.chatMode === "project"}
+      <div class="rail-section" transition:slide={{ duration: 200 }}>
+        <button
+          type="button"
+          class="rail-btn action"
+          onclick={() => { app.screen = "workspace"; app.workspaceView = "projects"; }}
+        >Configure projects</button>
+        <div class="rail-scroll">
+          {#each app.projects as project (project.id)}
+            <button
+              type="button"
+              class="rail-btn project"
+              class:active={app.activeProjectId === project.id}
+              title={project.name}
+              onclick={() => selectProject(project.id)}
+              oncontextmenu={(event) => openContextMenu(event, "project", project.id)}
+            >
+              <span class="truncate">{project.name}</span>
+            </button>
+          {/each}
+        </div>
+        {#if projectFormOpen}
+          <input
+            type="text"
+            class="rail-input"
+            placeholder="Project name…"
+            bind:value={newProjectName}
+            onkeydown={handleProjectKeydown}
+          />
+        {:else}
+          <button type="button" class="rail-btn action" onclick={() => (projectFormOpen = true)}>Create project</button>
+        {/if}
+      </div>
+    {/if}
   </aside>
 
   <div class="chat">
@@ -915,7 +935,7 @@
       <button type="button" class="context-item danger" role="menuitem" onclick={() => { deleteThread(contextMenu!.target); closeContextMenu(); }}>Delete</button>
     {:else if contextMenu.type === "project"}
       <button type="button" class="context-item" role="menuitem" onclick={() => { renameProject(contextMenu!.target); closeContextMenu(); }}>Rename</button>
-      <button type="button" class="context-item" role="menuitem" onclick={() => { void openProject(contextMenu!.target); closeContextMenu(); }}>Create chat</button>
+      <button type="button" class="context-item" role="menuitem" onclick={() => { selectProject(contextMenu!.target); void newProjectChat(); closeContextMenu(); }}>Create chat</button>
       <button type="button" class="context-item danger" role="menuitem" onclick={() => { void deleteProject(contextMenu!.target); closeContextMenu(); }}>Delete</button>
     {:else if contextMenu.type === "companion"}
       <button type="button" class="context-item" role="menuitem" onclick={() => { renameCompanion(contextMenu!.target); closeContextMenu(); }}>Rename</button>

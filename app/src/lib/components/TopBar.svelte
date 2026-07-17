@@ -21,6 +21,7 @@
     { id: "notes", label: "notes" },
     { id: "tasks", label: "tasks" },
     { id: "calendar", label: "calendars" },
+    { id: "companions", label: "companions" },
   ];
 
   function resetChat() {
@@ -93,9 +94,9 @@
   }
 </script>
 
-<div class="relative flex items-center h-14 px-3 bg-[#111111]" data-tauri-drag-region style="-webkit-app-region: drag">
+<div class="flex items-center justify-between h-14 px-3 bg-[#111111]" data-tauri-drag-region style="-webkit-app-region: drag">
   {#if !app.mobile}
-    <div class="absolute left-3 top-1/2 -translate-y-1/2 flex items-center p-1 rounded-[20px] bg-[#191919] transition-all duration-200">
+    <div class="flex-none flex items-center p-1 rounded-[20px] bg-[#191919] transition-all duration-200">
       <div class="flex items-center gap-2 h-9 px-2 transition-all duration-200">
         <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-all duration-200 group bg-[#ff5f57] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Close" onclick={() => void close()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">×</span></button>
         <button type="button" class="w-3 h-3 rounded-full border-0 p-0 grid place-items-center transition-all duration-200 group bg-[#febc2e] hover:brightness-105" style="-webkit-app-region: no-drag" aria-label="Minimize" onclick={() => void minimize()}><span class="text-[9px] font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-black/65 pointer-events-none" aria-hidden="true">−</span></button>
@@ -104,82 +105,84 @@
     </div>
   {/if}
 
-  <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center p-1 rounded-[20px] bg-[#191919] overflow-x-auto scrollbar-none transition-all duration-200 max-w-[calc(100%-19rem)] min-w-0" role="tablist">
-    {#each mainTabs as tab (tab.id)}
-      {#if app.screen === tab.id}
-        {#if tab.id === "chat"}
+  <div class="flex-1 flex justify-center min-w-0 px-3" role="tablist">
+    <div class="flex items-center justify-center p-1 rounded-[20px] bg-[#191919] overflow-x-auto scrollbar-none transition-all duration-200 min-w-0">
+      {#each mainTabs as tab (tab.id)}
+        {#if app.screen === tab.id}
+          {#if tab.id === "chat"}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={true}
+              class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 gap-1 text-white transition-all duration-200"
+              style="-webkit-app-region: no-drag"
+              onclick={() => go("chat")}
+            >
+              <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
+            </button>
+          {:else}
+            <div
+              role="tab"
+              aria-selected={true}
+              tabindex="0"
+              class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 gap-1 text-white transition-all duration-200"
+            >
+              <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
+              {#if tab.id === "timeline"}
+                <div class="sub-tabs-wrap" class:open={app.screen === "timeline"}>
+                  <div class="sub-tabs-inner">
+                    {#each timelineSubTabs as st (st.id)}
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={app.timelineView === st.id}
+                        class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.timelineView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
+                        style="-webkit-app-region: no-drag"
+                        onclick={() => setTimelineView(st.id)}
+                      >
+                        {st.label}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              {:else if tab.id === "workspace"}
+                <div class="sub-tabs-wrap" class:open={app.screen === "workspace"}>
+                  <div class="sub-tabs-inner">
+                    {#each workspaceSubTabs as st (st.id)}
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={app.workspaceView === st.id}
+                        class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.workspaceView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
+                        style="-webkit-app-region: no-drag"
+                        onclick={() => setWorkspaceView(st.id)}
+                      >
+                        {st.label}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        {:else}
           <button
             type="button"
             role="tab"
-            aria-selected={true}
-            class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 gap-1 text-white transition-all duration-200"
+            aria-selected={false}
+            class="h-9 px-3 rounded-full text-[13px] font-medium text-text-muted hover:text-text hover:bg-bg-element transition-all duration-200"
             style="-webkit-app-region: no-drag"
-            onclick={() => go("chat")}
+            onclick={() => go(tab.id)}
           >
-            <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
+            {tab.label}
           </button>
-        {:else}
-          <div
-            role="tab"
-            aria-selected={true}
-            tabindex="0"
-            class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 gap-1 text-white transition-all duration-200"
-          >
-            <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
-            {#if tab.id === "timeline"}
-              <div class="sub-tabs-wrap" class:open={app.screen === "timeline"}>
-                <div class="sub-tabs-inner">
-                  {#each timelineSubTabs as st (st.id)}
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={app.timelineView === st.id}
-                      class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.timelineView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
-                      style="-webkit-app-region: no-drag"
-                      onclick={() => setTimelineView(st.id)}
-                    >
-                      {st.label}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-            {:else if tab.id === "workspace"}
-              <div class="sub-tabs-wrap" class:open={app.screen === "workspace"}>
-                <div class="sub-tabs-inner">
-                  {#each workspaceSubTabs as st (st.id)}
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={app.workspaceView === st.id}
-                      class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.workspaceView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
-                      style="-webkit-app-region: no-drag"
-                      onclick={() => setWorkspaceView(st.id)}
-                    >
-                      {st.label}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-            {/if}
-          </div>
         {/if}
-      {:else}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={false}
-          class="h-9 px-3 rounded-full text-[13px] font-medium text-text-muted hover:text-text hover:bg-bg-element transition-all duration-200"
-          style="-webkit-app-region: no-drag"
-          onclick={() => go(tab.id)}
-        >
-          {tab.label}
-        </button>
-      {/if}
-    {/each}
+      {/each}
+    </div>
   </div>
 
-  <div class="absolute right-3 top-1/2 -translate-y-1/2 flex items-center p-1 rounded-[20px] bg-[#191919] transition-all duration-200">
-    {#if app.screen === "chat"}
+  <div class="flex-none flex items-center p-1 rounded-[20px] bg-[#191919] transition-all duration-200">
+    {#if app.screen === "chat" && app.chatMode !== "companion"}
       <button
         type="button"
         class="w-8 h-8 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text flex items-center justify-center"
@@ -233,13 +236,15 @@
 
 <style>
   .sub-tabs-wrap {
-    display: grid;
-    grid-template-columns: 0fr;
-    transition: grid-template-columns 300ms ease;
+    display: flex;
+    max-width: 0;
+    opacity: 0;
     overflow: hidden;
+    transition: max-width 300ms ease, opacity 200ms ease;
   }
   .sub-tabs-wrap.open {
-    grid-template-columns: 1fr;
+    max-width: 520px;
+    opacity: 1;
   }
   .sub-tabs-inner {
     min-width: 0;
