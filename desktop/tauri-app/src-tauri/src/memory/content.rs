@@ -1,5 +1,6 @@
 use super::*;
 use crate::memory::structs::{slugify, MeetingBrief};
+use chrono::Utc;
 use std::collections::HashMap;
 
 fn conversation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
@@ -47,6 +48,70 @@ impl MemoryDb {
             meeting_brief_from_pages(title, &terms, rows.filter_map(Result::ok).collect());
         enrich_meeting_brief_with_research(&mut brief);
         Ok(brief)
+    }
+
+    pub fn list_calendar_events(
+        &self,
+        days_back: i64,
+        days_forward: i64,
+    ) -> Result<Vec<CalendarEvent>, String> {
+        let items = self
+            .brain()
+            .list_pages(Some("mem-calendar-"), 500)
+            .map_err(|e| e.to_string())?;
+        let now = Utc::now();
+        let start_window = now - chrono::Duration::days(days_back);
+        let end_window = now + chrono::Duration::days(days_forward);
+        let mut events = Vec::new();
+        for item in items {
+            let Some(page) = self
+                .brain()
+                .get_page(&item.slug)
+                .map_err(|e| e.to_string())?
+            else {
+                continue;
+            };
+            let Some((title, start, end)) = crate::proactive::parse_calendar_event(&page.title)
+            else {
+                continue;
+            };
+            if end < start_window || start > end_window {
+                continue;
+            }
+            events.push(CalendarEvent {
+                slug: page.slug,
+                title: title.to_string(),
+                start: start.to_rfc3339(),
+                end: end.to_rfc3339(),
+                body: page.body,
+            });
+        }
+        events.sort_by(|a, b| a.start.cmp(&b.start));
+        Ok(events)
+    }
+
+    pub fn create_note_from_calendar_event(&self, slug: &str) -> Result<Note, String> {
+        let page = self
+            .brain()
+            .get_page(slug)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "calendar event not found".to_string())?;
+        let (title, start, end) = crate::proactive::parse_calendar_event(&page.title)
+            .ok_or_else(|| "calendar event title is not in the expected format".to_string())?;
+        let path = format!("calendar/{}.md", crate::memory::structs::slugify(title));
+        let body = format!(
+            "# {}\n\n- **Start:** {}\n- **End:** {}\n\n{}",
+            title,
+            start.to_rfc3339(),
+            end.to_rfc3339(),
+            page.body
+        );
+        let summary = format!(
+            "Calendar event from {} to {}",
+            start.format("%Y-%m-%d %H:%M"),
+            end.format("%Y-%m-%d %H:%M")
+        );
+        self.create_note(&path, title, &body, Some(&summary), "calendar")
     }
 
     pub fn list_nodes(&self) -> Result<Vec<MemoryNode>, String> {

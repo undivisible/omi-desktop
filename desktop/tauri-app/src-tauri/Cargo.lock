@@ -3970,9 +3970,11 @@ dependencies = [
  "image",
  "jni 0.21.1",
  "keyring",
+ "ndarray",
  "objc2 0.6.4",
  "objc2-app-kit",
  "objc2-foundation 0.3.2",
+ "ort",
  "pdf-extract",
  "reqwest 0.11.27",
  "reqwest 0.12.28",
@@ -5193,7 +5195,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rx4"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "async-trait",
  "cancellation-token",

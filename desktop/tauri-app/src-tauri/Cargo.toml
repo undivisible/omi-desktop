@@ -55,6 +55,8 @@ rs_peekaboo = "0.3"
 thiserror = "2"
 pdf-extract = "0.7"
 enigo = "0.6"
+ndarray = "0.17.2"
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["ndarray", "std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSPanel", "NSRunningApplication", "NSScreen", "NSView", "NSWindow"] }

@@ -17,7 +17,6 @@ static STREAMING: AtomicBool = AtomicBool::new(false);
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 static ACTIVE_REWIND_OBSERVATION: Mutex<Option<i64>> = Mutex::new(None);
 static VAD_GATE: AtomicBool = AtomicBool::new(true);
-const VAD_RMS_THRESHOLD: f32 = 0.008;
 const MAX_AUDIO_SAMPLES_PER_CHUNK: usize = 16_384;
 
 /// Push audio samples into the STT pipeline.
@@ -46,14 +45,11 @@ pub fn push_mobile_audio(samples: Vec<f32>) -> Result<(), String> {
 
 pub fn set_vad_gate(enabled: bool) {
     VAD_GATE.store(enabled, Ordering::Release);
+    crate::vad::set_enabled(enabled);
 }
 
 fn should_buffer_audio(samples: &[f32], vad_gate: bool) -> bool {
-    !vad_gate
-        || (!samples.is_empty()
-            && (samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32)
-                .sqrt()
-                >= VAD_RMS_THRESHOLD)
+    !vad_gate || crate::vad::is_speech(samples)
 }
 
 /// Get current interim transcript.
@@ -144,6 +140,7 @@ pub fn reserve_stream() -> Result<(), String> {
         });
     }
     STOP_REQUESTED.store(false, Ordering::Release);
+    crate::vad::reset();
     Ok(())
 }
 

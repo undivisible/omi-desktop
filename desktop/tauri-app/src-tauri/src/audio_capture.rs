@@ -352,13 +352,45 @@ fn pcm_i16_to_f32(samples: &[i16]) -> Vec<f32> {
         .collect()
 }
 
-/// Parse a Deepgram streaming WebSocket response into `(transcript, is_final)`.
+/// Group Deepgram word-level results by speaker into `[Speaker N]: ...` lines.
+fn diarized_transcript_from_words(words: &[serde_json::Value]) -> Option<String> {
+    let mut groups: Vec<(usize, Vec<&str>)> = Vec::new();
+    for word in words {
+        let speaker = word["speaker"].as_i64()? as usize;
+        let text = word["word"].as_str()?.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if groups.last().is_some_and(|group| group.0 == speaker) {
+            groups.last_mut().unwrap().1.push(text);
+        } else {
+            groups.push((speaker, vec![text]));
+        }
+    }
+    if groups.is_empty() {
+        return None;
+    }
+    Some(
+        groups
+            .into_iter()
+            .map(|(speaker, words)| format!("[Speaker {speaker}]: {}", words.join(" ")))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+/// Parse a Deepgram streaming WebSocket response into `(transcript, is_final)`,
+/// grouping words by speaker when Deepgram diarization is enabled.
 fn parse_deepgram_stream_response(text: &str) -> Option<(String, bool)> {
     let resp: serde_json::Value = serde_json::from_str(text).ok()?;
     let is_final = resp["is_final"].as_bool().unwrap_or(false);
-    let transcript = resp["channel"]["alternatives"][0]["transcript"]
-        .as_str()?
-        .to_string();
+    let transcript = if let Some(words) = resp["channel"]["alternatives"][0]["words"].as_array() {
+        diarized_transcript_from_words(words)?
+    } else {
+        resp["channel"]["alternatives"][0]["transcript"]
+            .as_str()?
+            .to_string()
+    };
     if transcript.is_empty() {
         return None;
     }
@@ -463,7 +495,7 @@ pub async fn transcribe_audio_deepgram(
         wav_from_pcm(&decoded, TARGET_SAMPLE_RATE)
     };
     let response = reqwest::Client::new()
-        .post("https://api.deepgram.com/v1/listen?model=nova-3")
+        .post("https://api.deepgram.com/v1/listen?model=nova-3&diarize=true&utterances=true")
         .header("Authorization", format!("Token {api_key}"))
         .header("Content-Type", "audio/wav")
         .body(wav)
@@ -480,6 +512,27 @@ pub async fn transcribe_audio_deepgram(
         .json::<serde_json::Value>()
         .await
         .map_err(|error| format!("Deepgram response invalid: {error}"))?;
+    if let Some(utterances) = body["results"]["utterances"].as_array() {
+        let lines: Vec<String> = utterances
+            .iter()
+            .filter_map(|utterance| {
+                let speaker = utterance["speaker"].as_i64()? as usize;
+                let text = utterance["transcript"].as_str()?.trim();
+                if text.is_empty() {
+                    return None;
+                }
+                Some(format!("[Speaker {speaker}]: {text}"))
+            })
+            .collect();
+        if !lines.is_empty() {
+            return Ok(lines.join("\n"));
+        }
+    }
+    if let Some(words) = body["results"]["channels"][0]["alternatives"][0]["words"].as_array() {
+        if let Some(transcript) = diarized_transcript_from_words(words) {
+            return Ok(transcript);
+        }
+    }
     body["results"]["channels"][0]["alternatives"][0]["transcript"]
         .as_str()
         .map(str::to_string)
@@ -636,6 +689,9 @@ async fn run_batch_transcription_loop(config: TranscriptionConfig, app: tauri::A
         if samples.len() < TRANSCRIPTION_BATCH_SAMPLES {
             continue;
         }
+        if !crate::vad::is_speech_i16(&samples, TARGET_SAMPLE_RATE) {
+            continue;
+        }
         match transcribe_pcm(&config, &samples).await {
             Ok(transcript) => {
                 emit_meeting_transcript(&app, &transcript, true).await;
@@ -658,7 +714,7 @@ async fn run_deepgram_transcription_loop(config: TranscriptionConfig, app: tauri
     }
 
     let uri = format!(
-        "wss://api.deepgram.com/v1/listen?model=nova-3&encoding=linear16&sample_rate={}&channels=1&interim_results=true",
+        "wss://api.deepgram.com/v1/listen?model=nova-3&encoding=linear16&sample_rate={}&channels=1&interim_results=true&diarize=true&utterances=true",
         TARGET_SAMPLE_RATE
     );
 

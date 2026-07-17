@@ -738,6 +738,14 @@ export async function importCalendarEvents(daysBack = 365, daysForward = 30): Pr
   return invoke<ConnectorImportResult>("import_calendar_events", { daysBack, daysForward });
 }
 
+export async function listCalendarEvents(daysBack?: number, daysForward?: number): Promise<CalendarEvent[]> {
+  return invoke<CalendarEvent[]>("list_calendar_events", { daysBack: daysBack ?? null, daysForward: daysForward ?? null });
+}
+
+export async function createNoteFromCalendarEvent(slug: string): Promise<VaultNote> {
+  return invoke<VaultNote>("create_note_from_calendar_event", { slug });
+}
+
 export async function importAppleNotes(selectedFolder?: string, limit = 200): Promise<ConnectorImportResult> {
   return invoke<ConnectorImportResult>("import_apple_notes", { selectedFolder: selectedFolder || null, limit });
 }
@@ -1017,6 +1025,14 @@ export type NoteSearchHit = {
   score: number;
 };
 
+export type CalendarEvent = {
+  slug: string;
+  title: string;
+  start: string;
+  end: string;
+  body: string;
+};
+
 export async function listNotesTree(): Promise<NoteTreeItem[]> {
   return invoke<NoteTreeItem[]>("list_notes_tree");
 }
@@ -1031,6 +1047,14 @@ export async function createNote(path: string, title: string, body = "", summary
 
 export async function renameNote(path: string, title: string): Promise<VaultNote> {
   return invoke<VaultNote>("rename_note", { path, title });
+}
+
+export async function summarizeNote(path: string): Promise<string> {
+  return invoke<string>("summarize_note", { path });
+}
+
+export async function extractNoteTasks(path: string): Promise<string[]> {
+  return invoke<string[]>("extract_note_tasks", { path });
 }
 
 export async function proposeNoteOverwrite(path: string, body: string, summary?: string): Promise<NoteOverwriteProposal> {

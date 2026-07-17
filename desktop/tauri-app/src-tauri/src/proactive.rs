@@ -20,13 +20,13 @@ pub struct ProactiveEvent {
     pub score: i64,
 }
 
-fn parse_rfc3339(value: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn parse_rfc3339(value: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(value)
         .ok()
         .map(|value| value.with_timezone(&Utc))
 }
 
-fn parse_calendar_event(value: &str) -> Option<(&str, DateTime<Utc>, DateTime<Utc>)> {
+pub(crate) fn parse_calendar_event(value: &str) -> Option<(&str, DateTime<Utc>, DateTime<Utc>)> {
     let (title, times) = value
         .strip_prefix("Calendar event: ")?
         .rsplit_once(" from ")?;

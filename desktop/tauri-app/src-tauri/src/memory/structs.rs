@@ -219,6 +219,15 @@ pub struct NoteOverwriteProposal {
     pub diff: String,
 }
 
+#[derive(Serialize, Clone, Debug)]
+pub struct CalendarEvent {
+    pub slug: String,
+    pub title: String,
+    pub start: String,
+    pub end: String,
+    pub body: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct StoredInsight {
     pub id: String,

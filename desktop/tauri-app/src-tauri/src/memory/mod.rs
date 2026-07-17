@@ -11,9 +11,10 @@ pub(crate) use briefing::proactive_briefing_in;
 pub use briefing::ProactiveBriefing;
 pub(crate) use structs::db_path;
 pub use structs::{
-    ChatMessage, ChatThread, Conversation, ConversationSegment, FocusSession, Goal, LiveNote,
-    MeetingBrief, MemoryDb, MemoryEdge, MemoryNode, MemorySearchHit, Note, NoteOverwriteProposal,
-    NoteSearchHit, NoteTreeNode, Project, ProjectItem, StoredInsight, Task, TaskUpdate,
+    CalendarEvent, ChatMessage, ChatThread, Conversation, ConversationSegment, FocusSession, Goal,
+    LiveNote, MeetingBrief, MemoryDb, MemoryEdge, MemoryNode, MemorySearchHit, Note,
+    NoteOverwriteProposal, NoteSearchHit, NoteTreeNode, Project, ProjectItem, StoredInsight, Task,
+    TaskUpdate,
 };
 
 use gbrain::BrainEngine;
