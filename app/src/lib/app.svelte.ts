@@ -84,6 +84,10 @@ export const app = $state({
   workspaceView: "projects" as WorkspaceView,
   settingsSection: "profile" as SettingsSection,
   globalSearchOpen: false,
+  omnibarDraft: "" as string,
+  omnibarPendingMessage: "" as string,
+  omnibarFocused: false,
+  sidebarVisible: true,
   homeCards: [] as HomeCard[],
   proactiveEvents: [] as ProactiveEvent[],
   listening: false,
@@ -113,9 +117,17 @@ export function toggleSidebar() {
   }
 }
 
+export function toggleSidebarVisible() {
+  app.sidebarVisible = !app.sidebarVisible;
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem("omi-sidebar-visible", String(app.sidebarVisible));
+  }
+}
+
 export function restoreSidebarCollapsed() {
   if (typeof localStorage !== "undefined") {
     app.sidebarCollapsed = localStorage.getItem("omi-sidebar-collapsed") === "true";
+    app.sidebarVisible = localStorage.getItem("omi-sidebar-visible") !== "false";
   }
 }
 

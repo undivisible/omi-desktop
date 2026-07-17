@@ -90,7 +90,7 @@ tauri-plugin-autostart = "2.5.1"
 tauri-plugin-global-shortcut = "2.3.2"
 tauri-plugin-single-instance = "2.4.2"
 
-[patch.crates-io]
+# [patch.crates-io]
 # Local development override — uses the git checkout instead of the published crate.
-# Comment out to use the published crates.io version.
-rx4 = { path = "../../../../rotary" }
+# Uncomment to use a local checkout instead of the published crates.io version:
+# rx4 = { path = "../../../rotary" }

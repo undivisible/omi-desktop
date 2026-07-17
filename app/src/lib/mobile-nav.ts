@@ -2,13 +2,6 @@ import type { AppScreen } from "./app.svelte";
 
 export type NavItem = { id: AppScreen | "more"; label: string; icon: string };
 
-export const desktopNav: NavItem[] = [
-  { id: "home", label: "Home", icon: "home" },
-  { id: "chat", label: "Chat", icon: "chat" },
-  { id: "timeline", label: "Timeline", icon: "timeline" },
-  { id: "workspace", label: "Workspace", icon: "work" },
-];
-
 export const mobileNav: NavItem[] = [
   { id: "home", label: "Home", icon: "home" },
   { id: "chat", label: "Chat", icon: "chat" },
@@ -25,5 +18,5 @@ export const mobileMoreItems: { label: string; icon: string; screen: AppScreen; 
 ];
 
 export function navItemsForMobile(mobile: boolean): NavItem[] {
-  return mobile ? mobileNav : desktopNav;
+  return mobileNav;
 }

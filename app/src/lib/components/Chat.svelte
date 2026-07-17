@@ -482,6 +482,14 @@
     void last?.text;
     queueMicrotask(() => requestAnimationFrame(anchorScroll));
   });
+
+  $effect(() => {
+    const pending = app.omnibarPendingMessage;
+    if (!pending) return;
+    app.omnibarPendingMessage = "";
+    draft = pending;
+    void send();
+  });
 </script>
 
 <div class="chat" class:mobile={app.mobile}>
@@ -520,140 +528,12 @@
     {/if}
   </div>
 
-  <div class="mt-auto shrink-0 overflow-hidden rounded-[10px] bg-[var(--bg-active)] font-[system-ui,sans-serif] antialiased [font-synthesis:none]">
-    {#if app.chatMode === "chat" && activeProject}
-      <div class="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)]">
-        <MaterialIcon name="folder" size={13} /> <span>{activeProject.name}</span><span>· Omi context</span>
-      </div>
-    {:else if app.chatMode === "companion"}
-      <div class="flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)]"><MaterialIcon name="favorite" size={13} /> Companion</div>
-    {/if}
-    {#if modelPickerOpen}
-      <ProviderModelPicker
-        providers={chatProviders}
-        credentials={app.providerKeys}
-        discovered={app.providerModels}
-        provider={activeProvider}
-        model={activeModel}
-        loading={modelsLoading}
-        bind:query={modelQuery}
-        bind:open={modelPickerOpen}
-        bind:highlighted={highlightedModel}
-        onValueChange={selectModel}
-      />
-    {:else if attachments.length}
-      <div class="flex flex-wrap gap-1.5 border-b border-[var(--border-subtle)] px-2.5 pt-2.5 pb-2">
-        {#each attachments as file (file.id)}
-          <div class="inline-flex max-w-full items-center gap-1.5 rounded-[10px] bg-black/30 px-2 py-1 text-[11px] text-[var(--text)]">
-            <MaterialIcon name="attach_file" size={13} />
-            <span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap">{file.name}</span>
-            <span class="text-[var(--text-muted)]">{file.sizeLabel}</span>
-            <button
-              type="button"
-              class="m-0 inline-flex items-center border-0 bg-transparent p-0 text-[var(--text-muted)] cursor-pointer hover:text-[var(--text)]"
-              onclick={() => removeAttachment(file.id)}
-              aria-label={`Remove ${file.name}`}
-            >
-              <MaterialIcon name="close" size={13} />
-            </button>
-          </div>
-        {/each}
-      </div>
-    {/if}
-
-    <div class="relative min-h-[60px] overflow-hidden rounded-[10px] bg-[var(--bg-elevated)]">
-      <Textarea
-        id="chat-composer"
-        value={modelPickerOpen ? modelQuery : draft}
-        onValueChange={(value) => {
-          const next = String(value ?? "");
-          if (modelPickerOpen) {
-            modelQuery = next;
-            return;
-          }
-          draft = next;
-          resize();
-        }}
-        onkeydown={onKey}
-        class="chat-composer !min-h-[60px] !max-h-40 !resize-none !rounded-[10px] !border-0 !bg-transparent !px-3.5 !py-3.5 !text-base !leading-6 !text-[var(--text)] !ring-0 focus:!ring-0 placeholder:!text-[var(--text-muted)]"
-        placeholder={modelPickerOpen ? "Search for models..." : app.busy ? "" : attachments.length ? "Add a note about these files..." : "Talk to omi..."}
-        disabled={app.busy && !modelPickerOpen}
-        aria-label={modelPickerOpen ? "Search for models" : app.busy ? "Omi is thinking" : "Talk to omi"}
-      />
-      {#if app.busy && !modelPickerOpen}
-        <div class="thinking-shimmer pointer-events-none" aria-hidden="true">
-          <MaterialIcon name="progress_activity" size={14} />
-          <span class="thinking-text">Omi is thinking…</span>
-        </div>
-      {/if}
+  {#if app.busy}
+    <div class="flex h-9 items-center gap-2 px-4 text-xs text-text-muted border-t border-border-subtle">
+      <MaterialIcon name="progress_activity" size={14} />
+      <span>Omi is thinking…</span>
     </div>
-
-    <div class="flex h-[30px] items-center gap-2.5 px-2.5">
-      <div class="flex min-w-0 flex-1 items-center justify-between gap-2.5">
-        <div class="flex min-w-0 items-center gap-2.5">
-          <button
-            type="button"
-            class="m-0 inline-flex shrink-0 items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer opacity-90 hover:opacity-100 disabled:opacity-50"
-            onclick={() => void onAddButton()}
-            disabled={attaching || app.busy}
-            aria-label="Attach files"
-            title="Attach files"
-          >
-            <MaterialIcon name={attaching ? "progress_activity" : "add"} size={14} />
-          </button>
-          <button
-            type="button"
-            class="m-0 inline-flex min-w-0 items-center gap-1.5 border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer disabled:opacity-50"
-            onclick={toggleModelPicker}
-            disabled={!chatProviders.length && !modelsLoading}
-            aria-expanded={modelPickerOpen}
-            aria-label="Chat model"
-          >
-            {#if app.mobile}
-              <MaterialIcon name="tune" size={14} />
-            {:else}
-              <span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap">
-                {modelsLoading && !activeModel ? "Loading models…" : activeModel || "Choose model"}
-              </span>
-            {/if}
-          </button>
-          {#if recording}<span class="text-xs leading-4 text-[var(--danger)] tabular-nums">{formatRecordingDuration(recordingSeconds)}</span>{/if}
-          {#if liveTranscript}<span class="min-w-0 max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap text-xs leading-4 text-[var(--text-muted)]">{liveTranscript}</span>{/if}
-        </div>
-        <div class="flex shrink-0 items-center gap-2.5">
-          <button
-            type="button"
-            class="mic-btn {recording ? 'recording' : ''}"
-            onclick={toggleRecord}
-            aria-label={recording ? "Stop recording" : "Record audio"}
-            title={recording ? "Stop recording" : "Record audio"}
-          >
-            {#if recording}
-              <span class="waveform" aria-hidden="true">
-                {#each waveformBars as bar, i (i)}
-                  <span class="wave-bar" style="height: {Math.max(3, Math.min(20, 3 + bar * 17))}px; transition-delay: {i * 20}ms;"></span>
-                {/each}
-              </span>
-            {:else}
-              <MaterialIcon name="mic" size={14} />
-            {/if}
-          </button>
-          <button
-            type="button"
-            class="m-0 inline-flex items-center border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] cursor-pointer disabled:opacity-40"
-            onclick={() => {
-              if (modelPickerOpen) confirmHighlightedModel();
-              else void send();
-            }}
-            disabled={modelPickerOpen ? !highlightedModel : app.busy || (!draft.trim() && !attachments.length)}
-            aria-label={modelPickerOpen ? "Select model" : "Send"}
-          >
-            <MaterialIcon name="arrow_upward" size={14} />
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
+  {/if}
 </div>
 
 <style>
@@ -757,19 +637,6 @@
     color: inherit;
     text-decoration: underline;
   }
-  :global(.chat-composer) {
-    width: 100%;
-    border: 0;
-    outline: none;
-    resize: none;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    field-sizing: content;
-  }
-  :global(.chat-composer):disabled {
-    opacity: 0.6;
-  }
   .chat.mobile .messages {
     padding: 0 0 8px;
   }
@@ -779,30 +646,6 @@
   }
   .chat.mobile .text {
     font-size: 13px;
-  }
-  .thinking-shimmer {
-    position: absolute;
-    top: 14px;
-    left: 14px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 16px;
-    line-height: 24px;
-    color: var(--text-muted);
-    pointer-events: none;
-    z-index: 1;
-  }
-  .thinking-shimmer :global(.material-symbols-outlined) {
-    animation: spin 1s linear infinite;
-  }
-  .thinking-shimmer .thinking-text {
-    background: linear-gradient(110deg, var(--text-muted) 25%, var(--text) 45%, var(--text-muted) 65%);
-    background-size: 220% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: shimmer-text 1.5s linear infinite;
   }
   .skeleton-loader {
     display: flex;
@@ -823,37 +666,7 @@
   @keyframes shimmer-text { to { background-position: -220% 0; } }
   @keyframes stream-marquee { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(-100%); } }
   @keyframes skeleton-shimmer { to { background-position: -200% 0; } }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .mic-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 0;
-    background: transparent;
-    padding: 0;
-    color: var(--text);
-    cursor: pointer;
-    transition: color 160ms ease;
-  }
-  .mic-btn.recording {
-    color: var(--danger);
-  }
-  .waveform {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    height: 20px;
-  }
-  .wave-bar {
-    width: 2.5px;
-    min-height: 3px;
-    border-radius: 2px;
-    background: currentColor;
-    transition: height 80ms ease;
-    will-change: height;
-  }
   @media (prefers-reduced-motion: reduce) {
-    .stream-marquee span, .streaming .text, .thinking-shimmer .thinking-text, .thinking-shimmer :global(.material-symbols-outlined), .skeleton-line { animation: none; }
-    .wave-bar { transition: none; }
+    .stream-marquee span, .streaming .text, .skeleton-line { animation: none; }
   }
 </style>

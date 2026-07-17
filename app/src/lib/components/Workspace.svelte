@@ -6,6 +6,7 @@
     restoreSidebarCollapsed,
     seedHomeCardsFromMemory,
     showToast,
+    toggleSidebarVisible,
     type AppScreen,
     type SettingsSection,
     type TimelineView,
@@ -15,10 +16,11 @@
   } from "$lib/app.svelte";
   import { isPlaceholderThread } from "$lib/thread-placeholders";
   import { mobileNav, mobileMoreItems } from "$lib/mobile-nav";
-  import { moveSidebarItem, visibleSidebarItems } from "$lib/sidebar-navigation";
   import type { HomeCard } from "$lib/home-cards";
   import { fade, slide } from "svelte/transition";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import TopBar from "$lib/components/TopBar.svelte";
+  import Omnibar from "$lib/components/Omnibar.svelte";
   import Rewind from "$lib/components/Rewind.svelte";
   import Tasks from "$lib/components/Tasks.svelte";
   import ProactiveBriefing from "$lib/components/ProactiveBriefing.svelte";
@@ -78,7 +80,6 @@
   let projectName = $state("");
   let projectInstructions = $state("");
   let projectSaving = $state(false);
-  let draggedSidebarItem = $state<string | null>(null);
   let locationMemories = $state<LocationMemory[]>([]);
 
   function markHelpRead() {
@@ -257,7 +258,6 @@
   };
 
   const threads = $derived([...filterThreads(app.threadQuery).filter((thread) => thread.id !== app.companionThreadId)].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt));
-  const sidebarNav = $derived(visibleSidebarItems(app.settings.sidebarOrder, app.settings.hiddenSidebarItems));
   const activeProject = $derived(app.projects.find((project) => project.id === app.activeProjectId));
   const cards = $derived(app.homeCards);
 
@@ -349,29 +349,6 @@
 
   function handleThreadMenuKeydown(event: KeyboardEvent) {
     if (event.key === "Escape") closeThreadMenu();
-  }
-
-  function sidebarActive(id: string) {
-    return app.screen === sidebarNav.find((item) => item.id === id)?.screen;
-  }
-
-  function openSidebarItem(id: string) {
-    if (id === "home") { app.screen = "home"; return; }
-    if (id === "chat") { app.screen = "chat"; return; }
-    if (id === "timeline") { app.screen = "timeline"; return; }
-    if (id === "workspace") { app.screen = "workspace"; return; }
-    const item = sidebarNav.find((navItem) => navItem.id === id);
-    if (item) go(item.screen);
-  }
-
-  function reorderSidebar(beforeId: string) {
-    if (!draggedSidebarItem || draggedSidebarItem === beforeId) {
-      draggedSidebarItem = null;
-      return;
-    }
-    app.settings.sidebarOrder = moveSidebarItem(app.settings.sidebarOrder, draggedSidebarItem, beforeId);
-    draggedSidebarItem = null;
-    debouncedSave();
   }
 
   function removeThread(id: string) {
@@ -527,12 +504,13 @@
   function openHomeCard(card: HomeCard) {
     if (card.id === "currents-hint") {
       currentsHintOpen = true;
-    } else if (card.target === "tasks") {
+    } else if (card.target === "workspace") {
       app.screen = "workspace";
-      app.workspaceView = "tasks";
-    } else if (card.target === "context") {
-      app.screen = "chat";
-    } else if (card.target === "insights") {
+      if (card.kind === "task") app.workspaceView = "tasks";
+    } else if (card.target === "timeline") {
+      app.screen = "timeline";
+      app.timelineView = "memories";
+    } else if (card.target === "home") {
       app.screen = "home";
     }
   }
@@ -569,122 +547,73 @@
 
 <svelte:window onclick={closeThreadMenu} onkeydown={handleThreadMenuKeydown} />
 
-<div class="flex-1 min-h-0 flex bg-bg text-text font-sans" class:flex-col={app.mobile}>
+<div class="flex-1 min-h-0 flex flex-col bg-bg text-text font-sans">
   {#if !app.mobile}
-    <aside class="border-r border-border-subtle bg-bg-elevated flex flex-col min-h-0 transition-[width,flex-basis] duration-200 ease" class:w-[260px]={!app.sidebarCollapsed} class:flex-[0_0_260px]={!app.sidebarCollapsed} class:w-16={app.sidebarCollapsed} class:flex-[0_0_64px]={app.sidebarCollapsed}>
-      {#if !app.sidebarCollapsed}
-        {#each sidebarNav as item (item.id)}
-          <button
-            type="button"
-            class="flex items-center gap-2.5 text-text-soft py-2.5 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
-            draggable="true"
-            ondragstart={() => (draggedSidebarItem = item.id)}
-            ondragend={() => (draggedSidebarItem = null)}
-            ondragover={(event) => event.preventDefault()}
-            ondrop={() => reorderSidebar(item.id)}
-            onclick={() => openSidebarItem(item.id)}
-          >
-            <MaterialIcon name={item.icon} size={18} />
-            <span>{item.label}</span>
-          </button>
-        {/each}
-
-        <div class="h-px bg-border-subtle"></div>
-
-        <button
-          type="button"
-          class="flex items-center gap-2.5 text-text-soft py-2.5 px-2.5 text-[13px] font-medium cursor-pointer text-left transition-colors duration-150 ease {app.screen === 'settings' ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
-          onclick={() => openSettings("profile")}
-        >
-          <MaterialIcon name="settings" size={18} />
-          <span>Settings</span>
-        </button>
-
-        <div class="h-px bg-border-subtle"></div>
-
-        <div class="flex-1 flex flex-col">
-          <div class="flex-1 min-h-0 flex flex-col">
-            <button type="button" class="flex items-center gap-2 py-2.5 px-2.5 border-y border-border-subtle bg-bg text-text-muted transition-colors duration-100 hover:bg-white/[0.04] w-full text-left" onclick={() => (app.globalSearchOpen = true)}>
-              <MaterialIcon name="search" size={15} />
-              <span class="text-xs">Search…</span>
-              <span class="ml-auto text-[10px] text-text-muted/60 font-mono">⌘K</span>
-            </button>
-            <div class="flex-1 min-h-0 overflow-auto flex flex-col">
-              {#each threads as t (t.id)}
-                <div class="thread-row relative group">
-                  <button
-                    type="button"
-                    class="w-full text-left p-2.5 transition-colors duration-150 ease {t.id === app.activeThreadId && app.screen === 'chat' ? 'bg-bg-active' : 'hover:bg-bg-element'}"
-                    onclick={(event) => openThreadFromList(event, t.id)}
-                    oncontextmenu={(event) => openThreadMenu(event, t.id)}
-                    aria-haspopup="menu"
-                    aria-expanded={threadMenu === t.id}
-                  >
-                    <div class="flex items-center gap-0.5 text-xs font-semibold">{t.title}</div>
-                    <div class="text-[11px] text-text-muted mt-0.5 whitespace-nowrap overflow-hidden text-ellipsis">{t.preview}</div>
-                  </button>
-                  {#if t.pinned}
-                    <span class="absolute top-3 right-2.5 grid text-text-muted pointer-events-none transition-opacity duration-100 group-hover:opacity-0 {threadMenu === t.id ? 'opacity-0' : ''}" aria-label="Pinned"><MaterialIcon name="push_pin" size={14} /></span>
-                  {/if}
-                  <button
-                    type="button"
-                    class="absolute top-1/2 right-1.5 grid w-6 h-6 place-items-center -translate-y-1/2 border-0 rounded bg-bg-active text-text-muted cursor-pointer transition-opacity duration-100 hover:text-text hover:bg-bg-element hover:outline-none focus-visible:text-text focus-visible:bg-bg-element focus-visible:outline-none {threadMenu === t.id || false ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}"
-                    onclick={(event) => { event.stopPropagation(); void archiveThread(t.id); }}
-                    aria-label={`Archive ${t.title}`}
-                    title="Archive chat"
-                  >
-                    <MaterialIcon name="archive" size={15} />
-                  </button>
-                  {#if threadMenu === t.id}
-                    <div class="absolute z-[2] top-full right-1 min-w-[128px] p-1 border border-border-subtle rounded-[10px] bg-bg-elevated shadow-[0_10px_26px_rgba(0,0,0,0.32)]" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
-                      <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-inherit cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void togglePinned(t)}>{t.pinned ? "Unpin" : "Pin"}</button>
-                      <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-inherit cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void renameThread(t)}>Rename</button>
-                      <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-inherit cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void archiveThread(t.id)}>Archive</button>
-                      <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-danger cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void deleteThread(t.id)}>Delete</button>
-                    </div>
-                  {/if}
-                </div>
-              {/each}
-              {#if !threads.length}
-                <div class="p-3 text-text-muted text-xs">No chats yet</div>
-              {/if}
-            </div>
-          </div>
-        </div>
-      {:else}
-        <div class="flex flex-col items-center py-2 gap-1 flex-1 min-h-0 overflow-auto" aria-label="Collapsed sidebar">
-          <div class="group relative">
-            <button
-              type="button"
-              class="flex items-center justify-center w-12 h-11 p-0 rounded-lg text-text-soft text-[13px] font-medium cursor-pointer transition-colors duration-150 ease hover:bg-bg-element hover:text-text"
-              onclick={() => (app.globalSearchOpen = true)}
-              aria-label="Search"
-            >
-              <MaterialIcon name="search" size={22} />
-            </button>
-            <span class="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md bg-bg-elevated px-2 py-1 text-[11px] font-medium text-text opacity-0 shadow-lg border border-border-subtle transition-opacity duration-100 group-hover:opacity-100">Search</span>
-          </div>
-          {#each sidebarNav as item (item.id)}
-            <div class="group relative">
-              <button
-                type="button"
-                class="flex items-center justify-center w-12 h-11 p-0 rounded-lg text-text-soft text-[13px] font-medium cursor-pointer transition-colors duration-150 ease {sidebarActive(item.id) ? 'bg-bg-active text-text' : 'hover:bg-bg-element hover:text-text'}"
-                onclick={() => openSidebarItem(item.id)}
-              >
-                <MaterialIcon name={item.icon} size={22} />
-              </button>
-              <span class="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md bg-bg-elevated px-2 py-1 text-[11px] font-medium text-text opacity-0 shadow-lg border border-border-subtle transition-opacity duration-100 group-hover:opacity-100">{item.label}</span>
-            </div>
-          {/each}
-        </div>
-      {/if}
-    </aside>
+    <TopBar />
   {/if}
 
-  <main class={`flex-1 min-w-0 min-h-0 flex flex-col ${app.mobile ? 'pb-14' : ''}`}>
-    <div class="relative flex-1 min-h-0">
-      {#key app.screen}
-        <div class={`absolute inset-0 flex flex-col min-h-0 overflow-auto will-change-[opacity] ${app.screen === 'settings' ? 'p-0' : app.mobile ? 'p-2' : 'p-4'}`} in:fade={{ duration: 160 }}>
+  {#if app.mobile}
+    <div class="px-2 pt-2 pb-1 border-b border-border-subtle bg-bg-elevated z-30">
+      <Omnibar />
+    </div>
+  {/if}
+
+  <div class="flex-1 min-h-0 flex">
+    {#if !app.mobile && app.sidebarVisible}
+      <aside class="w-[240px] flex-[0_0_240px] border-r border-border-subtle bg-bg-elevated flex flex-col min-h-0">
+        <div class="flex items-center justify-between gap-2 p-2 border-b border-border-subtle">
+          <span class="text-xs font-semibold text-text-soft">Threads</span>
+          <button type="button" class="p-1 rounded hover:bg-bg-element text-text-muted" onclick={() => void newChat()} aria-label="New chat" title="New chat">
+            <MaterialIcon name="add" size={16} />
+          </button>
+        </div>
+        <div class="flex-1 min-h-0 overflow-auto flex flex-col">
+          {#each threads as t (t.id)}
+            <div class="thread-row relative group">
+              <button
+                type="button"
+                class="w-full text-left p-2.5 transition-colors duration-150 ease {t.id === app.activeThreadId && app.screen === 'chat' ? 'bg-bg-active' : 'hover:bg-bg-element'}"
+                onclick={(event) => openThreadFromList(event, t.id)}
+                oncontextmenu={(event) => openThreadMenu(event, t.id)}
+                aria-haspopup="menu"
+                aria-expanded={threadMenu === t.id}
+              >
+                <div class="flex items-center gap-0.5 text-xs font-semibold">{t.title}</div>
+                <div class="text-[11px] text-text-muted mt-0.5 whitespace-nowrap overflow-hidden text-ellipsis">{t.preview}</div>
+              </button>
+              {#if t.pinned}
+                <span class="absolute top-3 right-2.5 grid text-text-muted pointer-events-none transition-opacity duration-100 group-hover:opacity-0 {threadMenu === t.id ? 'opacity-0' : ''}" aria-label="Pinned"><MaterialIcon name="push_pin" size={14} /></span>
+              {/if}
+              <button
+                type="button"
+                class="absolute top-1/2 right-1.5 grid w-6 h-6 place-items-center -translate-y-1/2 border-0 rounded bg-bg-active text-text-muted cursor-pointer transition-opacity duration-100 hover:text-text hover:bg-bg-element hover:outline-none focus-visible:text-text focus-visible:bg-bg-element focus-visible:outline-none {threadMenu === t.id || false ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'}"
+                onclick={(event) => { event.stopPropagation(); void archiveThread(t.id); }}
+                aria-label={`Archive ${t.title}`}
+                title="Archive chat"
+              >
+                <MaterialIcon name="archive" size={15} />
+              </button>
+              {#if threadMenu === t.id}
+                <div class="absolute z-[2] top-full right-1 min-w-[128px] p-1 border border-border-subtle rounded-[10px] bg-bg-elevated shadow-[0_10px_26px_rgba(0,0,0,0.32)]" role="menu" tabindex="-1" aria-label={`Actions for ${t.title}`} onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+                  <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-inherit cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void togglePinned(t)}>{t.pinned ? "Unpin" : "Pin"}</button>
+                  <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-inherit cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void renameThread(t)}>Rename</button>
+                  <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-inherit cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void archiveThread(t.id)}>Archive</button>
+                  <button type="button" role="menuitem" class="w-full py-1.5 px-2 border-0 rounded bg-transparent text-danger cursor-pointer text-xs text-left hover:bg-bg-element hover:outline-none focus-visible:bg-bg-element focus-visible:outline-none" onclick={() => void deleteThread(t.id)}>Delete</button>
+                </div>
+              {/if}
+            </div>
+          {/each}
+          {#if !threads.length}
+            <div class="p-3 text-text-muted text-xs">No chats yet</div>
+          {/if}
+        </div>
+      </aside>
+    {/if}
+
+    <main class={`flex-1 min-w-0 min-h-0 flex flex-col ${app.mobile ? 'pb-14' : ''}`}>
+      <div class="relative flex-1 min-h-0">
+        {#key app.screen}
+          <div class={`absolute inset-0 flex flex-col min-h-0 overflow-auto will-change-[opacity] ${app.screen === 'settings' ? 'p-0' : app.mobile ? 'p-2' : 'p-4'}`} in:fade={{ duration: 160 }}>
             {#if app.screen === "settings"}
               <Settings />
             {:else if app.screen === "home"}
@@ -817,17 +746,16 @@
       {/key}
     </div>
   </main>
+</div>
+
+  {#if !app.mobile}
+    <footer class="px-4 py-3 border-t border-border-subtle bg-bg-elevated z-30">
+      <Omnibar />
+    </footer>
+  {/if}
 
   {#if app.mobile}
     <nav class="fixed bottom-0 left-0 right-0 h-14 flex items-stretch justify-around border-t border-border-subtle bg-bg-elevated z-50" style="padding-bottom: env(safe-area-inset-bottom, 0);" aria-label="Mobile navigation">
-      <button
-        type="button"
-        class="flex-1 flex items-center justify-center border-0 bg-transparent cursor-pointer min-h-11 text-text-muted transition-colors duration-150 ease hover:text-text"
-        onclick={() => (app.globalSearchOpen = true)}
-        aria-label="Search"
-      >
-        <MaterialIcon name="search" size={22} />
-      </button>
       {#each mobileNav as item (item.id)}
         <button
           type="button"
