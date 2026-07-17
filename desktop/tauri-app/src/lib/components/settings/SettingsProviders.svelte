@@ -204,7 +204,7 @@
                           </div>
                         {/each}
                         <h3 class="h3">API keys</h3>
-                        {#each [{id:"openai",label:"OpenAI",ph:"sk-…"},{id:"gemini",label:"Gemini",ph:"AIza…"},{id:"grok",label:"xAI / Grok",ph:"xai-…"},{id:"deepseek",label:"DeepSeek",ph:"sk-…"},{id:"mistral",label:"Mistral",ph:"…"},{id:"groq",label:"Groq",ph:"gsk_…"},{id:"openrouter",label:"OpenRouter",ph:"sk-or-v1-…"},{id:"together",label:"Together",ph:"…"},{id:"fireworks",label:"Fireworks",ph:"…"},{id:"perplexity",label:"Perplexity",ph:"pplx-…"},{id:"deepgram",label:"Deepgram (STT)",ph:"…"}] as prov (prov.id)}
+                        {#each [{id:"openai",label:"OpenAI",ph:"sk-…"},{id:"gemini",label:"Gemini",ph:"AIza…"},{id:"grok",label:"xAI / Grok",ph:"xai-…"},{id:"deepseek",label:"DeepSeek",ph:"sk-…"},{id:"mimo",label:"Xiaomi MiMo",ph:"…"},{id:"mistral",label:"Mistral",ph:"…"},{id:"groq",label:"Groq",ph:"gsk_…"},{id:"openrouter",label:"OpenRouter",ph:"sk-or-v1-…"},{id:"together",label:"Together",ph:"…"},{id:"fireworks",label:"Fireworks",ph:"…"},{id:"perplexity",label:"Perplexity",ph:"pplx-…"},{id:"deepgram",label:"Deepgram (STT)",ph:"…"}] as prov (prov.id)}
                           <div class="setting-row">
                             <span>{prov.label}</span>
                             <div style="display:flex;gap:6px;align-items:center">

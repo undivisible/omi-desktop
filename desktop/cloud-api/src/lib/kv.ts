@@ -12,7 +12,20 @@ export async function checkRateLimit(
   kv: KVNamespace,
   uid: string,
 ): Promise<{ allowed: boolean; remaining: number }> {
-  const key = `rl:${uid}`;
+  return checkRateLimitWithMax(kv, `rl:${uid}`, RATE_LIMIT_MAX_REQUESTS);
+}
+
+export async function checkMimoRateLimit(
+  kv: KVNamespace,
+): Promise<{ allowed: boolean; remaining: number }> {
+  return checkRateLimitWithMax(kv, "rl:mimo", 100);
+}
+
+async function checkRateLimitWithMax(
+  kv: KVNamespace,
+  key: string,
+  maxRequests: number,
+): Promise<{ allowed: boolean; remaining: number }> {
   const now = Date.now();
   const raw = await kv.get(key);
   let state: RateLimitState;
@@ -32,8 +45,8 @@ export async function checkRateLimit(
   }
 
   state.count += 1;
-  const allowed = state.count <= RATE_LIMIT_MAX_REQUESTS;
-  const remaining = Math.max(0, RATE_LIMIT_MAX_REQUESTS - state.count);
+  const allowed = state.count <= maxRequests;
+  const remaining = Math.max(0, maxRequests - state.count);
 
   // Store with TTL slightly longer than the window.
   await kv.put(key, JSON.stringify(state), {

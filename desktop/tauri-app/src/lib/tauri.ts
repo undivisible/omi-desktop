@@ -153,7 +153,7 @@ export type Settings = {
   excludedApps?: string[];
   transcriptionLanguage?: string;
   transcriptionAutoDetect?: boolean;
-  transcriptionProvider?: "deepgram" | "whisper-openai" | "whisper-coreml";
+  transcriptionProvider?: "deepgram" | "mimo" | "whisper-openai" | "whisper-coreml";
   localSttModel?: string;
   localSttModelPath?: string;
   localSttUseGpu?: boolean;
@@ -345,6 +345,7 @@ export type UserSubscription = {
   insights_gained_used: number;
   insights_gained_limit: number;
   show_subscription_ui: boolean;
+  managed_mimo?: boolean;
 };
 
 export type TrialMetadata = {
@@ -355,6 +356,18 @@ export type TrialMetadata = {
 
 export async function restoreAuthSession(): Promise<AuthSessionStatus> {
   return invoke<AuthSessionStatus>("restore_auth_session");
+}
+
+export async function firebaseSignInWithEmailPassword(email: string, password: string): Promise<AuthSessionStatus> {
+  return invoke<AuthSessionStatus>("firebase_sign_in_with_email_password", { email, password });
+}
+
+export async function firebaseSignUpWithEmailPassword(email: string, password: string): Promise<AuthSessionStatus> {
+  return invoke<AuthSessionStatus>("firebase_sign_up_with_email_password", { email, password });
+}
+
+export async function currentAuthToken(): Promise<string | null> {
+  return invoke<string | null>("current_auth_token");
 }
 
 export async function readChatAttachment(path: string): Promise<string> {

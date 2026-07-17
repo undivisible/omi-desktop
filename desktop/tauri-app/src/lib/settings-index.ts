@@ -28,7 +28,7 @@ export const SETTINGS_INDEX: SettingSearchItem[] = [
     sectionId: "providers",
     sectionLabel: "Providers",
     settingLabel: "Active provider",
-    keywords: ["provider", "active provider", "openai", "anthropic", "claude", "gemini", "google", "ollama", "groq", "deepseek", "mistral", "together", "fireworks", "openrouter", "byok", "api", "key", "endpoint"],
+    keywords: ["provider", "active provider", "openai", "anthropic", "claude", "gemini", "google", "ollama", "groq", "deepseek", "mistral", "together", "fireworks", "openrouter", "mimo", "xiaomi", "byok", "api", "key", "endpoint"],
   },
   {
     sectionId: "providers",

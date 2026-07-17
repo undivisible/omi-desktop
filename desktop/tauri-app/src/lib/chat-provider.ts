@@ -65,5 +65,6 @@ export function chatEndpoint(provider: string, custom?: string): string {
     cerebras: "https://api.cerebras.ai/v1",
     sambanova: "https://api.sambanova.ai/v1",
     lmstudio: "http://127.0.0.1:1234/v1",
+    mimo: "https://api.xiaomimimo.com/v1",
   }[provider] || "";
 }

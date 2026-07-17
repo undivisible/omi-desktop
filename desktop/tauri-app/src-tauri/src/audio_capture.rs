@@ -347,6 +347,7 @@ use crate::local_stt::{LocalSttConfig, TranscriptionProvider};
 pub struct TranscriptionConfig {
     pub provider: TranscriptionProvider,
     pub deepgram_api_key: String,
+    pub auth_token: String,
     pub openai_api_key: String,
     pub local_stt_config: LocalSttConfig,
 }
@@ -469,6 +470,15 @@ async fn transcribe_pcm(config: &TranscriptionConfig, samples: &[i16]) -> Result
             let encoded = base64::engine::general_purpose::STANDARD.encode(&wav);
             transcribe_audio_deepgram(&config.deepgram_api_key, &encoded).await
         }
+        TranscriptionProvider::Mimo => {
+            let bytes: Vec<u8> = samples
+                .iter()
+                .flat_map(|sample| sample.to_le_bytes())
+                .collect();
+            let wav = wav_from_pcm(&bytes, TARGET_SAMPLE_RATE);
+            let encoded = base64::engine::general_purpose::STANDARD.encode(&wav);
+            transcribe_audio_mimo(&config.auth_token, &encoded).await
+        }
         TranscriptionProvider::WhisperOpenAi => {
             let bytes: Vec<u8> = samples
                 .iter()
@@ -483,6 +493,40 @@ async fn transcribe_pcm(config: &TranscriptionConfig, samples: &[i16]) -> Result
             crate::local_stt::transcribe_samples(&config.local_stt_config, &f32_samples)
         }
     }
+}
+
+pub async fn transcribe_audio_mimo(auth_token: &str, audio_base64: &str) -> Result<String, String> {
+    if auth_token.trim().is_empty() {
+        return Err("Sign in with an active Pro plan to use MiMo transcription".into());
+    }
+    let base = std::env::var("OMI_DESKTOP_API_URL")
+        .unwrap_or_else(|_| "https://desktop-api.omi.me".to_string());
+    let response = reqwest::Client::new()
+        .post(format!("{}/v1/mimo/transcribe", base.trim_end_matches('/')))
+        .bearer_auth(auth_token)
+        .json(&serde_json::json!({ "audio_base64": audio_base64, "mime_type": "audio/wav", "language": "auto" }))
+        .timeout(Duration::from_secs(60))
+        .send()
+        .await
+        .map_err(|error| format!("MiMo request failed: {error}"))?;
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .map_err(|error| format!("MiMo response was not readable: {error}"))?;
+    if !status.is_success() {
+        return Err(format!("MiMo transcription failed ({status}): {body}"));
+    }
+    serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("transcript")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+        })
+        .filter(|transcript| !transcript.trim().is_empty())
+        .ok_or_else(|| "MiMo response did not contain a transcript".into())
 }
 
 /// Transcribe base64-encoded audio via the Deepgram REST API.
@@ -669,6 +713,7 @@ pub async fn run_transcription_loop(config: TranscriptionConfig, app: tauri::App
         TranscriptionProvider::Deepgram => {
             run_deepgram_transcription_loop(config, app.clone()).await
         }
+        TranscriptionProvider::Mimo => run_batch_transcription_loop(config, app.clone()).await,
         TranscriptionProvider::WhisperOpenAi | TranscriptionProvider::WhisperCoreML => {
             run_batch_transcription_loop(config, app.clone()).await
         }

@@ -12,9 +12,11 @@ import apps from "./routes/apps";
 import sync from "./routes/sync";
 import speechProfile from "./routes/speech-profile";
 import payments from "./routes/payments";
+import { stripeWebhook } from "./routes/payments";
 import desktopUpdates from "./routes/desktop-updates";
 import crisp from "./routes/crisp";
 import memories from "./routes/memories";
+import mimo from "./routes/mimo";
 
 type AppEnv = { Bindings: Bindings; Variables: { auth: AuthContext } };
 
@@ -55,6 +57,7 @@ const authMiddleware = async (c: Context<AppEnv>, next: () => Promise<void>): Pr
 // --- Route registration ---
 // Desktop download endpoint does NOT require auth.
 app.route("/v2/desktop/download", desktopUpdates);
+app.post("/v1/payments/stripe/webhook", stripeWebhook);
 
 // All other routes require auth.
 const authed = new Hono<AppEnv>();
@@ -69,6 +72,7 @@ authed.route("/v3/upload-audio", speechProfile);
 authed.route("/v1/payments", payments);
 authed.route("/v1/crisp", crisp);
 authed.route("/v1/memories", memories);
+authed.route("/v1/mimo", mimo);
 
 app.route("/", authed);
 

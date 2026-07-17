@@ -4,6 +4,7 @@
   import { fade, fly, slide } from "svelte/transition";
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import OnboardingStepAccount from "./onboarding/OnboardingStepAccount.svelte";
   import OnboardingStepPerms from "./onboarding/OnboardingStepPerms.svelte";
   import OnboardingStepName from "./onboarding/OnboardingStepName.svelte";
   import OnboardingStepLanguages from "./onboarding/OnboardingStepLanguages.svelte";
@@ -87,6 +88,7 @@
   let graphNodes = $state<MemoryNode[]>([]);
   let graphEdges = $state<MemoryEdge[]>([]);
   let unlistenFloatingDemo: (() => void) | undefined;
+  const flowStep = $derived(app.step - 1);
 
   async function refreshPerms() {
     if (refreshingPerms) return;
@@ -102,7 +104,7 @@
 
   onMount(() => {
     void listen("onboarding-floating-demo-complete", () => {
-      if (!app.mobile && app.step === 5) app.step = 6;
+      if (!app.mobile && flowStep === 5) app.step = 7;
     }).then((stop) => { unlistenFloatingDemo = stop; });
     void (async () => {
       await refreshPerms();
@@ -137,10 +139,10 @@
       if (prior && !nameSuggestions.some((s) => s.toLowerCase() === prior.toLowerCase())) {
         nameSuggestions = [...nameSuggestions, prior];
       }
-      if (app.mobile && app.settings.onboarded && !app.settings.aiConsentGiven) app.step = 1;
+      if (app.mobile && app.settings.onboarded && !app.settings.aiConsentGiven) app.step = 2;
     })();
     permPoll = window.setInterval(() => {
-      if (app.step === 0) void refreshPerms();
+      if (flowStep === 0) void refreshPerms();
     }, 5000);
   });
 
@@ -215,15 +217,15 @@
   );
 
   $effect(() => {
-    if (!app.mobile && app.step === 4 && !app.scan && !app.scanning) {
+    if (!app.mobile && flowStep === 4 && !app.scan && !app.scanning) {
       void runScan();
     }
   });
 
   $effect(() => {
-    if (app.step === 0 && allPermsGranted) {
+    if (flowStep === 0 && allPermsGranted) {
       const t = setTimeout(() => {
-        if (app.step === 0 && allPermsGranted) app.step = 1;
+        if (flowStep === 0 && allPermsGranted) app.step = 2;
       }, 450);
       return () => clearTimeout(t);
     }
@@ -248,7 +250,7 @@
 
   function skipAi() {
     app.settings.provider = app.settings.provider || "skipped";
-    app.step = app.mobile ? 6 : 4;
+    app.step = app.mobile ? 7 : 5;
     showToast("Skipped AI setup — add a provider anytime");
   }
 
@@ -261,7 +263,7 @@
         if (saved) app.settings.provider = saved[0];
       }
     }
-    app.step = app.mobile ? 6 : 4;
+    app.step = app.mobile ? 7 : 5;
   }
 
   async function confirmName() {
@@ -271,7 +273,7 @@
     app.settings.name = onboardingDisplayName(nameInput);
     try {
       await saveSettings(app.settings);
-      app.step = app.mobile ? 3 : 2;
+      app.step = app.mobile ? 4 : 3;
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Save failed");
     }
@@ -283,30 +285,30 @@
     }
     try {
       await saveSettings(app.settings);
-      app.step = app.mobile ? 4 : 3;
+      app.step = app.mobile ? 5 : 4;
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Save failed");
     }
   }
 
   async function next() {
-    if (app.step === 0) {
-      app.step = 1;
+    if (flowStep === 0) {
+      app.step = 2;
       return;
     }
-    if (app.step === (app.mobile ? 2 : 1)) {
+    if (flowStep === (app.mobile ? 2 : 1)) {
       await confirmName();
       return;
     }
-    if (app.step === (app.mobile ? 3 : 2)) {
+    if (flowStep === (app.mobile ? 3 : 2)) {
       await confirmLanguages();
       return;
     }
-    if (app.step === (app.mobile ? 5 : 3)) {
+    if (flowStep === (app.mobile ? 5 : 3)) {
       continueAi();
       return;
     }
-    if (app.step === (app.mobile ? 6 : 4)) {
+    if (flowStep === (app.mobile ? 6 : 4)) {
       if (app.mobile) {
         try {
           [graphNodes, graphEdges] = await getMemoryGraph(app.settings.authToken);
@@ -314,28 +316,28 @@
           graphNodes = [];
           graphEdges = [];
         }
-        app.step = 7;
+        app.step = 8;
       }
-      else app.step = 5;
+      else app.step = 6;
       return;
     }
-    if (!app.mobile && app.step === 5) { app.step = 6; return; }
-    if (!app.mobile && app.step === 6) { app.step = 7; return; }
-    if (!app.mobile && app.step === 7) { app.step = 8; return; }
-    if (app.step === 7) {
-      app.step = 8;
-      return;
-    }
-    if (app.step === 8) {
+    if (!app.mobile && flowStep === 5) { app.step = 7; return; }
+    if (!app.mobile && flowStep === 6) { app.step = 8; return; }
+    if (!app.mobile && flowStep === 7) { app.step = 9; return; }
+    if (flowStep === 7) {
       app.step = 9;
       return;
     }
-    if (app.step === 9) {
-      if (!app.mobile) await finish();
-      else app.step = 10;
+    if (flowStep === 8) {
+      app.step = 10;
       return;
     }
-    if (app.step === 10) await finish();
+    if (flowStep === 9) {
+      if (!app.mobile) await finish();
+      else app.step = 11;
+      return;
+    }
+    if (flowStep === 10) await finish();
   }
 
   function previous() {
@@ -346,17 +348,17 @@
     app.settings.aiConsentGiven = true;
     await saveSettings(app.settings);
     if (app.settings.onboarded) app.onboarded = true;
-    else app.step = 2;
+    else app.step = 3;
   }
 
   async function saveAcquisitionSource(source: string) {
     app.settings.acquisitionSource = source;
     await saveSettings(app.settings);
-    app.step = 5;
+    app.step = 6;
   }
 
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Enter" && !e.shiftKey && !(e.target instanceof HTMLTextAreaElement) && !(app.mobile && app.step === 8) && !(!app.mobile && app.step === 5)) {
+    if (e.key === "Enter" && !e.shiftKey && !(e.target instanceof HTMLTextAreaElement) && !(app.mobile && flowStep === 8) && !(!app.mobile && flowStep === 5)) {
       e.preventDefault();
       void next();
     }
@@ -417,42 +419,44 @@
   <div class="step-pane" in:fade={{ duration: 200 }}>
     {#key app.step}
       {#if app.step === 0}
+        <OnboardingStepAccount next={() => { app.step = 1; }} />
+      {:else if flowStep === 0}
         <OnboardingStepPerms {next} />
-      {:else if app.mobile && app.step === 1}
+      {:else if app.mobile && flowStep === 1}
         <OnboardingStepConsent agree={acceptConsent} />
-      {:else if app.step === (app.mobile ? 2 : 1)}
+      {:else if flowStep === (app.mobile ? 2 : 1)}
         <OnboardingStepName
           next={() => void confirmName()}
           {nameInput}
           setNameInput={(v) => { nameInput = v; }}
           {nameSuggestions}
         />
-      {:else if app.step === (app.mobile ? 3 : 2)}
+      {:else if flowStep === (app.mobile ? 3 : 2)}
         <OnboardingStepLanguages
           next={() => void confirmLanguages()}
           {nameInput}
         />
-      {:else if app.mobile && app.step === 4}
+      {:else if app.mobile && flowStep === 4}
         <OnboardingStepAcquisition submit={saveAcquisitionSource} />
-      {:else if app.step === (app.mobile ? 5 : 3)}
+      {:else if flowStep === (app.mobile ? 5 : 3)}
         <OnboardingStepAi next={continueAi} skip={skipAi} />
-      {:else if app.mobile && app.step === 7}
-        <OnboardingStepKnowledgeGraph nodes={graphNodes} edges={graphEdges} next={() => { app.step = 8; }} />
-      {:else if app.mobile && app.step === 8}
-        <OnboardingStepGoal next={() => { app.step = 9; }} />
-      {:else if app.mobile && app.step === 9}
-        <OnboardingStepNotifications next={() => { app.step = 10; }} />
-      {:else if app.mobile && app.step === 10}
+      {:else if app.mobile && flowStep === 7}
+        <OnboardingStepKnowledgeGraph nodes={graphNodes} edges={graphEdges} next={() => { app.step = 9; }} />
+      {:else if app.mobile && flowStep === 8}
+        <OnboardingStepGoal next={() => { app.step = 10; }} />
+      {:else if app.mobile && flowStep === 9}
+        <OnboardingStepNotifications next={() => { app.step = 11; }} />
+      {:else if app.mobile && flowStep === 10}
         <OnboardingStepReview {finish} />
-      {:else if !app.mobile && app.step === 5}
+      {:else if !app.mobile && flowStep === 5}
         <OnboardingStepFloatingBar start={startFloatingBarDemo} skip={next} />
-      {:else if !app.mobile && app.step === 6}
+      {:else if !app.mobile && flowStep === 6}
         <OnboardingStepVoiceShortcut next={next} />
-      {:else if !app.mobile && app.step === 7}
+      {:else if !app.mobile && flowStep === 7}
         <OnboardingStepVoiceResponse next={next} />
-      {:else if !app.mobile && app.step === 8}
+      {:else if !app.mobile && flowStep === 8}
         <OnboardingStepVoiceProfile next={next} />
-      {:else if !app.mobile && app.step === 9}
+      {:else if !app.mobile && flowStep === 9}
         <OnboardingStepDevice next={next} />
       {:else}
         <OnboardingStepScan next={next} finish={next} {displayNames} {runScan} mobile={app.mobile} />

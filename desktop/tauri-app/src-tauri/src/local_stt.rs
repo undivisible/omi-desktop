@@ -109,6 +109,7 @@ impl LocalSttConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TranscriptionProvider {
     Deepgram,
+    Mimo,
     WhisperOpenAi,
     WhisperCoreML,
 }
@@ -120,6 +121,7 @@ impl TranscriptionProvider {
             .and_then(|v| v.as_str())
             .unwrap_or("deepgram")
         {
+            "mimo" => Self::Mimo,
             "whisper-openai" => Self::WhisperOpenAi,
             "whisper-coreml" => Self::WhisperCoreML,
             _ => Self::Deepgram,

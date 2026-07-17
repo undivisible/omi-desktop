@@ -51,6 +51,7 @@ export type UserSubscriptionResponse = {
   insights_gained_used: number;
   insights_gained_limit: number;
   show_subscription_ui: boolean;
+  managed_mimo: boolean;
 };
 
 export type TrialMetadataResponse = {
@@ -205,4 +206,7 @@ export type Bindings = {
   OPENAI_API_KEY?: string;
   OPENAI_BASE_URL?: string;
   STRIPE_SECRET_KEY?: string;
+  STRIPE_PRO_PRICE_ID?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  MIMO_API_KEY?: string;
 };

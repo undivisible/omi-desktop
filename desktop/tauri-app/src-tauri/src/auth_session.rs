@@ -36,6 +36,18 @@ struct StoredAuthSession {
     uid: String,
 }
 
+#[derive(Deserialize)]
+struct EmailPasswordResponse {
+    #[serde(rename = "idToken")]
+    id_token: String,
+    #[serde(rename = "refreshToken")]
+    refresh_token: String,
+    #[serde(rename = "localId")]
+    uid: String,
+    #[serde(rename = "expiresIn")]
+    expires_in: String,
+}
+
 fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -284,6 +296,101 @@ pub fn store_id_token(token: &str) -> Result<(), String> {
     })
 }
 
+fn session_from_email_password(
+    response: EmailPasswordResponse,
+    now: i64,
+) -> Result<StoredAuthSession, String> {
+    if response.uid.trim().is_empty()
+        || response.refresh_token.trim().is_empty()
+        || response
+            .expires_in
+            .parse::<i64>()
+            .ok()
+            .filter(|value| *value > 0)
+            .is_none()
+    {
+        return Err("Firebase sign-in returned an invalid session".into());
+    }
+    let expires_at = decode_jwt_claims(&response.id_token)
+        .get("exp")
+        .and_then(|value| value.parse().ok())
+        .ok_or("Firebase sign-in returned an invalid ID token")?;
+    let session = StoredAuthSession {
+        id_token: response.id_token,
+        refresh_token: Some(response.refresh_token),
+        expires_at,
+        uid: response.uid,
+    };
+    if status(&session, now).phase == AuthSessionPhase::Authenticated {
+        Ok(session)
+    } else {
+        Err("Firebase sign-in returned an invalid ID token".into())
+    }
+}
+
+async fn email_password_auth(
+    app: AppHandle,
+    email: String,
+    password: String,
+    create_account: bool,
+) -> Result<AuthSessionStatus, String> {
+    if email.trim().is_empty() || password.is_empty() {
+        return Err("Email and password are required".into());
+    }
+    let resource_dir = app
+        .path()
+        .resource_dir()
+        .map_err(|_| "Firebase configuration is unavailable")?;
+    let config = firebase_config::load(&resource_dir)?;
+    let endpoint = if create_account {
+        "accounts:signUp"
+    } else {
+        "accounts:signInWithPassword"
+    };
+    let response = reqwest::Client::new()
+        .post(format!("https://identitytoolkit.googleapis.com/v1/{endpoint}?key={}", config.api_key))
+        .json(&serde_json::json!({ "email": email.trim(), "password": password, "returnSecureToken": true }))
+        .send()
+        .await
+        .map_err(|error| format!("Firebase sign-in failed: {error}"))?;
+    let response_status = response.status();
+    let body = response.text().await.map_err(|error| error.to_string())?;
+    if !response_status.is_success() {
+        let message = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|value| {
+                value
+                    .pointer("/error/message")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or(body);
+        return Err(format!("Firebase sign-in failed: {message}"));
+    }
+    let session = serde_json::from_str::<EmailPasswordResponse>(&body)
+        .map_err(|_| "Firebase sign-in returned an invalid session")?;
+    let session = session_from_email_password(session, now_secs())?;
+    let session_status = status(&session, now_secs());
+    persist(&session)?;
+    Ok(session_status)
+}
+
+pub async fn sign_in_with_email_password(
+    app: AppHandle,
+    email: String,
+    password: String,
+) -> Result<AuthSessionStatus, String> {
+    email_password_auth(app, email, password, false).await
+}
+
+pub async fn sign_up_with_email_password(
+    app: AppHandle,
+    email: String,
+    password: String,
+) -> Result<AuthSessionStatus, String> {
+    email_password_auth(app, email, password, true).await
+}
+
 async fn auth_app(config: &firebase_config::FirebaseConfig) -> Result<FirebaseApp, String> {
     let name = "omi-tauri-auth";
     match get_app(Some(name)).await {
@@ -354,8 +461,8 @@ pub async fn sign_in_with_custom_token(
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_token, definitive_refresh_failure, refreshed_session, AuthSessionPhase,
-        StoredAuthSession,
+        classify_token, definitive_refresh_failure, refreshed_session, session_from_email_password,
+        AuthSessionPhase, EmailPasswordResponse, StoredAuthSession,
     };
     use firebase_rs_sdk::auth::RefreshTokenResponse;
 
@@ -414,5 +521,20 @@ mod tests {
     fn only_terminal_refresh_errors_clear_a_session() {
         assert!(definitive_refresh_failure("INVALID_REFRESH_TOKEN"));
         assert!(!definitive_refresh_failure("network timeout"));
+    }
+
+    #[test]
+    fn email_password_response_requires_a_valid_id_token() {
+        let response = EmailPasswordResponse {
+            id_token: "header.eyJzdWIiOiJ1c2VyLTEiLCJleHAiOiIxMDAwIn0.signature".into(),
+            refresh_token: "refresh".into(),
+            uid: "user-1".into(),
+            expires_in: "3600".into(),
+        };
+
+        assert_eq!(
+            session_from_email_password(response, 100).unwrap().uid,
+            "user-1"
+        );
     }
 }

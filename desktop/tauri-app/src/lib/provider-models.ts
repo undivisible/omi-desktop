@@ -4,7 +4,7 @@ export type ProviderCredential = { key: string; endpoint?: string; model?: strin
 
 const CHAT_PROVIDERS = new Set([
   "openai", "gemini", "grok", "deepseek", "mistral", "groq", "openrouter", "together", "fireworks",
-  "perplexity", "cerebras", "sambanova", "lmstudio", "custom", "custom-openai", "langgraph",
+  "perplexity", "cerebras", "sambanova", "lmstudio", "mimo", "custom", "custom-openai", "langgraph",
 ]);
 
 export function connectedProviders(settings: Settings, keys: Record<string, ProviderCredential>): string[] {

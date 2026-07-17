@@ -106,6 +106,7 @@ const PROVIDER_IDS: &[&str] = &[
     "cerebras",
     "sambanova",
     "cohere",
+    "mimo",
     "azure-openai",
     "custom",
 ];
@@ -667,6 +668,7 @@ fn provider_endpoint(provider: &str) -> Option<&'static str> {
         "cerebras" => "https://api.cerebras.ai/v1",
         "sambanova" => "https://api.sambanova.ai/v1",
         "lmstudio" => "http://127.0.0.1:1234/v1",
+        "mimo" => "https://api.xiaomimimo.com/v1",
         _ => return None,
     })
 }
@@ -700,6 +702,10 @@ mod provider_model_tests {
             Some("https://openrouter.ai/api/v1")
         );
         assert_eq!(provider_endpoint("grok"), Some("https://api.x.ai/v1"));
+        assert_eq!(
+            provider_endpoint("mimo"),
+            Some("https://api.xiaomimimo.com/v1")
+        );
         assert_eq!(provider_endpoint("custom"), None);
         assert_eq!(provider_endpoint("custom-openai"), None);
     }
@@ -935,7 +941,9 @@ fn verify_api_key(provider: String, key: String) -> bool {
         "gemini" => key.starts_with("AIza") || key.len() > 20,
         "groq" => key.starts_with("gsk_") || key.len() > 20,
         "perplexity" => key.starts_with("pplx-") || key.len() > 20,
-        "mistral" | "together" | "fireworks" | "cohere" | "custom" | "ollama" => key.len() > 8,
+        "mistral" | "together" | "fireworks" | "cohere" | "mimo" | "custom" | "ollama" => {
+            key.len() > 8
+        }
         _ => key.len() > 8,
     }
 }
@@ -1244,6 +1252,29 @@ async fn firebase_sign_in_with_custom_token(
     token: String,
 ) -> Result<auth_session::AuthSessionStatus, String> {
     auth_session::sign_in_with_custom_token(app, token).await
+}
+
+#[tauri::command]
+async fn firebase_sign_in_with_email_password(
+    app: tauri::AppHandle,
+    email: String,
+    password: String,
+) -> Result<auth_session::AuthSessionStatus, String> {
+    auth_session::sign_in_with_email_password(app, email, password).await
+}
+
+#[tauri::command]
+async fn firebase_sign_up_with_email_password(
+    app: tauri::AppHandle,
+    email: String,
+    password: String,
+) -> Result<auth_session::AuthSessionStatus, String> {
+    auth_session::sign_up_with_email_password(app, email, password).await
+}
+
+#[tauri::command]
+fn current_auth_token() -> Option<String> {
+    auth_session::current_token()
 }
 
 #[tauri::command]
@@ -2032,7 +2063,12 @@ fn transcription_config(
     let raw = fs::read_to_string(settings_path).unwrap_or_default();
     let settings: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
     let provider = local_stt::TranscriptionProvider::from_settings(&settings);
-    let deepgram_api_key = deepgram_api_key(app)?;
+    let deepgram_api_key = if provider == local_stt::TranscriptionProvider::Deepgram {
+        deepgram_api_key(app)?
+    } else {
+        String::new()
+    };
+    let auth_token = auth_session::current_token().unwrap_or_default();
     let openai_api_key = crate::keychain::get(crate::TAURI_PROVIDER_SERVICE, "openai")?
         .filter(|key| !key.trim().is_empty())
         .unwrap_or_default();
@@ -2040,6 +2076,7 @@ fn transcription_config(
     Ok(audio_capture::TranscriptionConfig {
         provider,
         deepgram_api_key,
+        auth_token,
         openai_api_key,
         local_stt_config,
     })
@@ -2073,6 +2110,9 @@ async fn transcribe_meeting_audio(
         local_stt::TranscriptionProvider::Deepgram => {
             audio_capture::transcribe_audio_deepgram(&config.deepgram_api_key, &audio_base64)
                 .await?
+        }
+        local_stt::TranscriptionProvider::Mimo => {
+            audio_capture::transcribe_audio_mimo(&config.auth_token, &audio_base64).await?
         }
         local_stt::TranscriptionProvider::WhisperOpenAi => {
             audio_capture::transcribe_audio_openai(&config.openai_api_key, &audio_base64).await?
@@ -4708,6 +4748,9 @@ pub fn run() {
             ble_start_wifi_status_stream,
             ble_stop_wifi_status_stream,
             firebase_sign_in_with_custom_token,
+            firebase_sign_in_with_email_password,
+            firebase_sign_up_with_email_password,
+            current_auth_token,
             wipe_tauri_data,
             desktop_automation_action,
             computer_use_screenshot,

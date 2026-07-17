@@ -24,6 +24,7 @@ app.get("/subscription", async (c) => {
   const renewsAt = row?.renews_at ? Number(row.renews_at) : null;
   const canceledAt = row?.canceled_at ? Number(row.canceled_at) : null;
   const cancelAtPeriodEnd = canceledAt !== null;
+  const managedMimo = plan === "pro" && status === "active";
 
   const response: UserSubscriptionResponse = {
     subscription: {
@@ -39,6 +40,7 @@ app.get("/subscription", async (c) => {
     insights_gained_used: 0,
     insights_gained_limit: INSIGHTS_GAINED_LIMIT,
     show_subscription_ui: plan === "free",
+    managed_mimo: managedMimo,
   };
 
   return c.json(response);

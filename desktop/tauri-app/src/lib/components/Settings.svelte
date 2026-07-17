@@ -26,25 +26,25 @@
   import Help from "./Help.svelte";
 
   const sections: [SettingsSection, string, string][] = [
+    ["general", "General", "tune"],
     ["profile", "Profile", "person"],
-    ["help", "Help", "support_agent"],
     ["providers", "Providers", "key"],
+    ["aiChat", "AI Chat", "smart_toy"],
+    ["transcription", "Transcription", "mic"],
     ["memory", "Memory", "psychology"],
     ["connect", "Connect data", "hub"],
     ["apps", "Apps", "extension"],
     ["devices", "Devices", "bluetooth"],
-    ["rewind", "Rewind", "history"],
-    ["transcription", "Transcription", "mic"],
     ["overlay", "Overlay", "picture_in_picture"],
+    ["floatingBar", "Floating Bar", "picture_in_picture_alt"],
+    ["rewind", "Rewind", "history"],
     ["notifications", "Notifications", "notifications"],
     ["privacy", "Privacy", "shield"],
-    ["floatingBar", "Floating Bar", "picture_in_picture_alt"],
-    ["aiChat", "AI Chat", "smart_toy"],
+    ["shortcuts", "Shortcuts", "keyboard"],
     ["advanced", "Advanced", "tune"],
     ["account", "Account", "person"],
-    ["shortcuts", "Shortcuts", "keyboard"],
     ["diagnostics", "Diagnostics", "monitor_heart"],
-    ["general", "General", "tune"],
+    ["help", "Help", "support_agent"],
     ["about", "About", "info"],
   ];
 

@@ -33,6 +33,7 @@ export const onboardingAcquisitionSources = [
 ] as const;
 
 export const mobileOnboardingSteps = [
+  { label: "Account", icon: "account_circle" },
   { label: "Permissions", icon: "back_hand" },
   { label: "Consent", icon: "shield" },
   { label: "Name", icon: "person" },
@@ -47,6 +48,7 @@ export const mobileOnboardingSteps = [
 ] as const;
 
 export const desktopOnboardingSteps = [
+  { label: "Account", icon: "account_circle" },
   { label: "Permissions", icon: "back_hand" },
   { label: "Name", icon: "person" },
   { label: "Languages", icon: "language" },

@@ -23,6 +23,7 @@ const curated: Record<string, Partial<Record<ModelTier, string[]>>> = {
   perplexity: { fastest: ["sonar"], balanced: ["sonar-pro"], smartest: ["sonar-reasoning-pro", "sonar-deep-research"], cheapest: ["sonar"] },
   cohere: { fastest: ["command-r7b-12-2024"], balanced: ["command-a-03-2025"], smartest: ["command-a-plus-05-2026", "command-a-reasoning-08-2025"], cheapest: ["command-r7b-12-2024"] },
   cerebras: { fastest: ["gemma-4-31b"], balanced: ["zai-glm-4.7"], smartest: ["gpt-oss-120b"], cheapest: ["gemma-4-31b"] },
+  mimo: { fastest: ["mimo-v2.5-pro-ultraspeed"], balanced: ["mimo-v2.5"], smartest: ["mimo-v2.5-pro"], cheapest: ["mimo-v2.5-pro-ultraspeed"] },
 };
 
 function selected(models: string[], choices: string[] = []): string | null {

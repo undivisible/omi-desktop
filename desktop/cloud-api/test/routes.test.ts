@@ -13,6 +13,7 @@ import payments from "../src/routes/payments";
 import desktopUpdates from "../src/routes/desktop-updates";
 import crisp from "../src/routes/crisp";
 import memories from "../src/routes/memories";
+import mimo from "../src/routes/mimo";
 
 type TestEnv = { Bindings: Bindings; Variables: { auth: AuthContext } };
 
@@ -36,6 +37,7 @@ function createTestApp(): Hono<TestEnv> {
   app.route("/v1/payments", payments);
   app.route("/v1/crisp", crisp);
   app.route("/v1/memories", memories);
+  app.route("/v1/mimo", mimo);
   app.route("/v2/desktop/download", desktopUpdates);
 
   return app;
@@ -313,12 +315,59 @@ describe("Payments route", () => {
     app = createTestApp();
   });
 
-  it("POST /v1/payments/customer-portal returns a URL", async () => {
+  it("POST /v1/payments/customer-portal requires Stripe configuration", async () => {
     const res = await app.request("/v1/payments/customer-portal", { method: "POST" }, bindings);
-    expect(res.status).toBe(200);
-    const body = await jsonBody(res);
-    expect(body.url).toBeDefined();
-    expect(body.url).toMatch(/^https:\/\//);
+    expect(res.status).toBe(503);
+  });
+});
+
+describe("Managed MiMo route", () => {
+  let app: Hono<TestEnv>;
+  let bindings: Bindings;
+
+  beforeEach(() => {
+    bindings = createBindings();
+    app = createTestApp();
+  });
+
+  it("POST /v1/mimo/transcribe requires an active Pro subscription", async () => {
+    const res = await app.request("/v1/mimo/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ audio_base64: "AQI=", mime_type: "audio/wav" }),
+    }, bindings);
+    expect(res.status).toBe(403);
+  });
+
+  it("POST /v1/mimo/transcribe proxies active Pro audio without exposing the provider key", async () => {
+    const db = getDb(bindings);
+    db.execute(
+      "INSERT INTO user_subscriptions (uid, plan, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+      ["test-uid", "pro", "active", 0, 0],
+    );
+    bindings.MIMO_API_KEY = "test-mimo-key";
+    const originalFetch = globalThis.fetch;
+    let providerApiKey: string | null = null;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      providerApiKey = req.headers.get("api-key");
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: "hello" } }],
+        usage: { seconds: 1 },
+      }), { headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const res = await app.request("/v1/mimo/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio_base64: "AQI=", mime_type: "audio/wav", language: "en" }),
+      }, bindings);
+      expect(res.status).toBe(200);
+      expect(await jsonBody(res)).toEqual({ transcript: "hello", model: "mimo-v2.5-asr", seconds: 1 });
+      expect(providerApiKey).toBe("test-mimo-key");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
 

@@ -53,15 +53,16 @@ test("mobile onboarding previews the graph before the goal, notification, and re
 
 test("desktop onboarding demonstrates the floating bar before device pairing", () => {
   const labels = desktopOnboardingSteps.map((step) => step.label);
-  expect(labels.slice(5).join(",")).toBe("Floating Bar,Voice,Voice response,Voice Profile,Device");
+  expect(labels.slice(6).join(",")).toBe("Floating Bar,Voice,Voice response,Voice Profile,Device");
 });
 
 test("desktop onboarding reaches Device step before completion", () => {
   const labels = desktopOnboardingSteps.map((s) => s.label);
-  expect(labels.length).toBe(10);
-  expect(labels[7]).toBe("Voice response");
-  expect(labels[8]).toBe("Voice Profile");
-  expect(labels[9]).toBe("Device");
+  expect(labels.length).toBe(11);
+  expect(labels[0]).toBe("Account");
+  expect(labels[8]).toBe("Voice response");
+  expect(labels[9]).toBe("Voice Profile");
+  expect(labels[10]).toBe("Device");
   expect(labels[labels.length - 1]).toBe("Device");
 });
 
@@ -72,7 +73,7 @@ test("onboarding reports a usable persistence error", () => {
 
 test("mobile onboarding follows the expected Permissions through Review order", () => {
   expect(mobileOnboardingFlow().join(",")).toBe(
-    "Permissions,Consent,Name,Languages,Source,AI,Notes,Graph,Goal,Notifications,Review",
+    "Account,Permissions,Consent,Name,Languages,Source,AI,Notes,Graph,Goal,Notifications,Review",
   );
 });
 

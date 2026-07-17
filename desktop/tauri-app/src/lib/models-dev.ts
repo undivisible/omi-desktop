@@ -1,6 +1,6 @@
 import type { ModelsDevCatalog, ModelsDevModel } from "./provider-model-tiers";
 
-const aliases: Record<string, string[]> = { grok: ["xai"], gemini: ["google"] };
+const aliases: Record<string, string[]> = { grok: ["xai"], gemini: ["google"], mimo: ["xiaomi"] };
 type ModelsDevApi = Record<string, { models?: Record<string, ModelsDevModel> }>;
 let catalogRequest: Promise<ModelsDevApi> | undefined;
 

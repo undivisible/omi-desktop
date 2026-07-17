@@ -25,3 +25,6 @@ FIREBASE_PROJECT_ID = "based-hardware"
 # OPENAI_API_KEY — set via `wrangler secret put OPENAI_API_KEY`
 # OPENAI_BASE_URL — optional, defaults to https://api.openai.com/v1
 # STRIPE_SECRET_KEY — optional, set via `wrangler secret put STRIPE_SECRET_KEY`
+# STRIPE_PRO_PRICE_ID — set via `wrangler secret put STRIPE_PRO_PRICE_ID`
+# STRIPE_WEBHOOK_SECRET — set via `wrangler secret put STRIPE_WEBHOOK_SECRET`
+# MIMO_API_KEY — set via `wrangler secret put MIMO_API_KEY`

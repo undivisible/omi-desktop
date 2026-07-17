@@ -183,6 +183,7 @@
     app.settings.providerKeys = { ...(app.settings.providerKeys ?? {}), ...providerKeys };
     void saveSettings(app.settings); showToast(`${id} key saved`);
   }
+
 </script>
 <div class="flex flex-1 items-center justify-center gap-7 p-7 pb-[88px] min-h-0">
   <div class="mx-auto flex w-[min(560px,90vw)] flex-none flex-col items-center gap-3.5">

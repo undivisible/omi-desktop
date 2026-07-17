@@ -10,6 +10,8 @@
     deleteLocalSttModel,
     prepareLocalDiarization,
     type LocalSttModel,
+    getUserSubscription,
+    restoreAuthSession,
   } from "$lib/tauri";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
 
@@ -18,6 +20,7 @@
     { value: "whisper-openai", label: "Whisper via OpenAI (cloud)" },
     { value: "whisper-coreml", label: "Whisper via CoreML/ANE (local, opt-in)" },
   ];
+  let managedMimo = $state(false);
 
   function debouncedSave() {
     if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
@@ -104,6 +107,13 @@
   }
 
   onMount(() => {
+    void (async () => {
+      if (!app.settings.authToken) return;
+      try {
+        const session = await restoreAuthSession();
+        if (session.phase === "authenticated") managedMimo = Boolean((await getUserSubscription(app.settings.authToken)).managed_mimo);
+      } catch {}
+    })();
     void refreshModels();
     void listen<{ name: string; downloaded: number; total: number }>("local-stt-download-progress", (event) => {
       progress = event.payload;
@@ -122,7 +132,7 @@
     <Select size="sm" value={app.settings.transcriptionLanguage} options={LANG_NAMES.map((value) => ({ value, label: value }))} onValueChange={(transcriptionLanguage) => { app.settings.transcriptionLanguage = String(transcriptionLanguage); debouncedSave(); }} aria-label="Primary language" />
   </div>
   <div class="setting-row"><span>Transcription provider</span>
-    <Select size="sm" value={app.settings.transcriptionProvider || "deepgram"} options={PROVIDERS} onValueChange={(value) => { app.settings.transcriptionProvider = String(value) as "deepgram" | "whisper-openai" | "whisper-coreml"; debouncedSave(); }} aria-label="Transcription provider" />
+    <Select size="sm" value={app.settings.transcriptionProvider || "deepgram"} options={[...PROVIDERS, ...(managedMimo ? [{ value: "mimo", label: "MiMo ASR (Pro)" }] : [])]} onValueChange={(value) => { app.settings.transcriptionProvider = String(value) as "deepgram" | "mimo" | "whisper-openai" | "whisper-coreml"; debouncedSave(); }} aria-label="Transcription provider" />
   </div>
 
   {#if app.settings.transcriptionProvider === "whisper-coreml"}
