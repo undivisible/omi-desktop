@@ -18,4 +18,4 @@ flowchart LR
 - [Feature guide](features.md) — implemented product surfaces and their boundaries.
 - [Rotary integration](rotary-integration.md) — the direct and agentic chat paths, with the current consolidation plan.
 - [Gap analysis](gap-analysis.md) — verified product and production-readiness gaps.
-- [Desktop development](../desktop/tauri-app/README.md) — setup, verification, and generated mobile targets.
+- [Desktop development](../app/README.md) — setup, verification, and generated mobile targets.

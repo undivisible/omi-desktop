@@ -1,6 +1,6 @@
 // Shared TypeScript types for the Omi Cloud API.
 // These mirror the response shapes the desktop frontend expects
-// (see desktop/tauri-app/src/lib/tauri.ts and knowledge-graph.ts).
+// (see app/src/lib/tauri.ts and knowledge-graph.ts).
 
 // --- Knowledge graph ---
 

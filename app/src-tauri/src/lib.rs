@@ -3738,7 +3738,7 @@ async fn reverse_geocode_location(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-async fn store_location_memory_cmd(
+async fn store_location_memory(
     auth_token: String,
     memory_id: Option<String>,
     lat: f64,
@@ -3764,7 +3764,7 @@ async fn store_location_memory_cmd(
 }
 
 #[tauri::command]
-async fn list_location_memories_cmd(
+async fn list_location_memories(
     auth_token: String,
     since: Option<i64>,
     limit: Option<u32>,
@@ -3779,7 +3779,7 @@ async fn list_location_memories_cmd(
 }
 
 #[tauri::command]
-async fn delete_location_memory_cmd(auth_token: String, id: String) -> Result<(), String> {
+async fn delete_location_memory(auth_token: String, id: String) -> Result<(), String> {
     location::delete_location_memory(&auth_token, &id).await
 }
 
@@ -4833,9 +4833,9 @@ pub fn run() {
             get_location_config,
             set_location_config,
             reverse_geocode_location,
-            store_location_memory_cmd,
-            list_location_memories_cmd,
-            delete_location_memory_cmd,
+            store_location_memory,
+            list_location_memories,
+            delete_location_memory,
             set_app_enabled,
             create_customer_portal_session,
             get_crisp_unread,

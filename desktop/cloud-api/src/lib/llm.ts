@@ -1,5 +1,5 @@
 // LLM helper — OpenAI-compatible chat completion + knowledge graph extraction.
-// The extraction prompt mirrors desktop/tauri-app/src-tauri/src/memory/extract.rs.
+// The extraction prompt mirrors app/src-tauri/src/memory/extract.rs.
 
 import type { ExtractionResult } from "./types";
 

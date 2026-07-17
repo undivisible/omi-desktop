@@ -1,6 +1,6 @@
 # Omi Desktop architecture
 
-Omi Desktop is a Tauri application: Svelte 5 renders the product UI and Rust owns local data, native capabilities, and provider requests. This fork is local-first; upstream Omi is cloud- and multi-surface-first. See `desktop/tauri-app/COMPARISON.md` for the full matrix.
+Omi Desktop is a Tauri application: Svelte 5 renders the product UI and Rust owns local data, native capabilities, and provider requests. This fork is local-first; upstream Omi is cloud- and multi-surface-first. See `app/COMPARISON.md` for the full matrix.
 
 ## Product pipeline
 
@@ -20,7 +20,7 @@ flowchart LR
   Providers --> Memory
 ```
 
-`src/lib/tauri.ts` is the frontend-to-native boundary. Rust command registration lives in `desktop/tauri-app/src-tauri/src/lib.rs`; local memory is split under `src-tauri/src/memory/` and stored with the `gbrain` crate.
+`src/lib/tauri.ts` is the frontend-to-native boundary. Rust command registration lives in `app/src-tauri/src/lib.rs`; local memory is split under `src-tauri/src/memory/` and stored with the `gbrain` crate.
 
 ## AI route
 
@@ -285,4 +285,4 @@ BLE uses `btleplug` on all desktop targets. Local inference and capture degrade 
 
 Implemented surfaces include onboarding, chat, local memory and context graph, workspace scanning, a Research workspace with unified memory/file/email search, AI ask with cited sources, and an interactive graph, project workspaces with source context modes, tasks, goals, insights, focus sessions with active-session foreground-app tracking, Rewind, capture controls, settings, provider configuration, native BLE workflows, cross-platform local inference hooks, the macOS notch, rotary (rx4) agent engine with skill engine and background review, meeting AI with profiles, a stealth overlay (invisible/minimal/full modes, opacity, position presets, live Q&A), screen capture vision, system audio transcription with configurable providers (Deepgram, OpenAI Whisper, local `whispercpp` with CoreML/ANE and a managed model cache), and proactive assistants (focus, morning briefing, dream, scan, skill_review, skill_curator). Permission probes and workspace scans run off the UI command path; provider selectors refresh their authenticated catalog on activation.
 
-Run `bun run check`, `bun run check:contracts`, `bun test`, and `bun run build` in `desktop/tauri-app`, then `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` in `desktop/tauri-app/src-tauri`. Those checks prove the local build and contracts; they do not prove hardware, production permissions, release signing, or provider credentials.
+Run `bun run check`, `bun run check:contracts`, `bun test`, and `bun run build` in `app`, then `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test` in `app/src-tauri`. Those checks prove the local build and contracts; they do not prove hardware, production permissions, release signing, or provider credentials.

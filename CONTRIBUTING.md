@@ -1,6 +1,6 @@
 # Contributing to Omi Desktop
 
-Keep product changes in `desktop/tauri-app`. Use Bun for Svelte work and Cargo for Rust work.
+Keep product changes in `app`. Use Bun for Svelte work and Cargo for Rust work.
 
 Run `make preflight` before submitting a change. For user-visible behavior, run `make dev` and exercise the changed path when the host environment permits it.
 

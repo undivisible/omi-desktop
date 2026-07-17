@@ -4,22 +4,22 @@
 
 # Omi Tauri Agent Guide
 
-This fork ships Omi Desktop through `desktop/tauri-app`: Svelte 5 renders the UI and Rust owns local data, native capabilities, and AI routing. `docs/architecture.md` and `desktop/tauri-app/ARCHITECTURE.md` are the architecture source.
+This fork ships Omi Desktop through `app`: Svelte 5 renders the UI and Rust owns local data, native capabilities, and AI routing. `docs/architecture.md` and `app/ARCHITECTURE.md` are the architecture source.
 
 ## Workflow
 
 - Use Bun for every JavaScript or TypeScript command.
 - Run `make setup` before the first build in a fresh checkout.
 - Run `make preflight` before committing. It runs the frontend check, command contract, frontend tests, production build, Rust format check, and Rust tests.
-- Run `make dev` or `cd desktop/tauri-app && bun run tauri:dev` for local development.
-- Run `cd desktop/tauri-app && bun run tauri:bundle:debug` to validate a packaged desktop build.
+- Run `make dev` or `cd app && bun run tauri:dev` for local development.
+- Run `cd app && bun run tauri:bundle:debug` to validate a packaged desktop build.
 
 ## Scope
 
-- Implement product behavior in `desktop/tauri-app/src` and `desktop/tauri-app/src-tauri/src`.
+- Implement product behavior in `app/src` and `app/src-tauri/src`.
 - Keep all provider keys local. Do not add telemetry or embed credentials.
 - Keep platform-specific capabilities behind their existing platform gates.
-- Retain the generated mobile targets in `desktop/tauri-app/src-tauri/gen/apple` and `desktop/tauri-app/src-tauri/gen/android`; they share the Svelte and Rust application layers.
+- Retain the generated mobile targets in `app/src-tauri/gen/apple` and `app/src-tauri/gen/android`; they share the Svelte and Rust application layers.
 - Do not revive the removed Flutter, Swift desktop, Python backend, Windows, or legacy mobile stacks.
 
 ## rx4 (rotary) integration

@@ -1,4 +1,4 @@
-TAURI_DIR := desktop/tauri-app
+TAURI_DIR := app
 
 .PHONY: setup check contracts test build rust-check preflight dev
 

@@ -28,13 +28,13 @@ test("does not manufacture onboarding or disconnected-calendar cards", () => {
   expect(JSON.stringify(homeCardsFromMemory([], [], null))).toBe("[]");
 });
 
-test("routes workspace index cards to the context graph", () => {
+test("routes workspace index cards to the timeline", () => {
   const cards = homeCardsFromMemory([], [], { file_count: 2, project_names: ["Omi"] } as any);
   expect(cards[0].title).toBe("Workspace index");
-  expect(cards[0].target).toBe("context");
+  expect(cards[0].target).toBe("timeline");
   expect(cards.length).toBe(2);
   expect(cards[1].title).toBe("These are Currents");
-  expect(cards[1].target).toBe("insights");
+  expect(cards[1].target).toBe("home");
 });
 
 test("replaces the Currents hint with real proactive work", () => {

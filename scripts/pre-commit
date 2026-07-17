@@ -8,10 +8,10 @@ if [ -n "$files" ] && git grep --cached -n -I -E '^(<<<<<<<|>>>>>>>)' -- $files;
   exit 1
 fi
 
-if printf '%s\n' "$files" | rg -q '^desktop/tauri-app/src/.*\.(svelte|ts)$'; then
-  (cd desktop/tauri-app && bun run check)
+if printf '%s\n' "$files" | rg -q '^app/src/.*\.(svelte|ts)$'; then
+  (cd app && bun run check)
 fi
 
-if printf '%s\n' "$files" | rg -q '^desktop/tauri-app/src-tauri/.*\.rs$'; then
-  cargo fmt --manifest-path desktop/tauri-app/src-tauri/Cargo.toml --check
+if printf '%s\n' "$files" | rg -q '^app/src-tauri/.*\.rs$'; then
+  cargo fmt --manifest-path app/src-tauri/Cargo.toml --check
 fi

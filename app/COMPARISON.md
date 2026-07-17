@@ -4,7 +4,7 @@ This fork ships Omi through a local-first Tauri product. Upstream Omi is a broad
 
 ## Architecture at a glance
 
-| Dimension | This fork (`desktop/tauri-app`) | Upstream Omi |
+| Dimension | This fork (`app`) | Upstream Omi |
 |---|---|---|
 | Product surface | Single Tauri app (Svelte 5 UI + Rust core) for desktop and generated mobile targets | Multi-stack: Flutter/legacy mobile, firmware, cloud backends, web, and desktop variants |
 | Source of truth | Local gbrain + SQLite on device; optional cloud memory sync (opt-out, on by default) | Cloud-backed account memory with local clients |
@@ -43,7 +43,7 @@ flowchart TB
 
 ## Measured macOS build snapshot
 
-Measured on this Apple-silicon development host on 2026-07-16. Both inputs were warm after dependency resolution: upstream `b92f6bf1` (`desktop/macos/Desktop`) and this fork `6b5eca9e` (`desktop/tauri-app`). These are executable/build-closure measurements, not signed distributable app sizes.
+Measured on this Apple-silicon development host on 2026-07-16. Both inputs were warm after dependency resolution: upstream `b92f6bf1` (`desktop/macos/Desktop`) and this fork `6b5eca9e` (`app`). These are executable/build-closure measurements, not signed distributable app sizes.
 
 | Measurement | Tauri fork | Upstream macOS desktop | Reading |
 |---|---:|---:|---|

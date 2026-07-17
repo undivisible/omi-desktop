@@ -4,12 +4,12 @@ on:
   push:
     branches: [main]
     paths:
-      - "desktop/tauri-app/**"
+      - "app/**"
       - ".github/workflows/mobile.yml"
   pull_request:
     branches: [main]
     paths:
-      - "desktop/tauri-app/**"
+      - "app/**"
       - ".github/workflows/mobile.yml"
 
 permissions:
@@ -32,11 +32,11 @@ jobs:
           java-version: "17"
       - uses: android-actions/setup-android@v3
       - run: bun install --frozen-lockfile
-        working-directory: desktop/tauri-app
+        working-directory: app
       - run: cargo check
-        working-directory: desktop/tauri-app/src-tauri
+        working-directory: app/src-tauri
       - run: bun run tauri android build --debug
-        working-directory: desktop/tauri-app
+        working-directory: app
 
   ios:
     runs-on: macos-latest
@@ -45,8 +45,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-        working-directory: desktop/tauri-app
+        working-directory: app
       - run: cargo check
-        working-directory: desktop/tauri-app/src-tauri
+        working-directory: app/src-tauri
       - run: bun run tauri ios build --debug
-        working-directory: desktop/tauri-app
+        working-directory: app

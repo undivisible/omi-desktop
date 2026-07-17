@@ -17,8 +17,8 @@ else
   printf 'Tauri Omi Desktop (%s; no upstream configured)\n' "$branch"
 fi
 
-if [[ ! -d desktop/tauri-app/node_modules ]]; then
-  (cd desktop/tauri-app && bun install --frozen-lockfile)
+if [[ ! -d app/node_modules ]]; then
+  (cd app && bun install --frozen-lockfile)
 fi
 
 if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:1420 -sTCP:LISTEN >/dev/null 2>&1; then
@@ -26,5 +26,5 @@ if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:1420 -sTCP:LISTEN >/dev/nul
   exit 1
 fi
 
-cd desktop/tauri-app
+cd app
 exec bun run tauri:dev

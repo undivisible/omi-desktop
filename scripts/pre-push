@@ -4,6 +4,6 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 base="$(git merge-base "${PRE_PUSH_BASE_REMOTE:-origin}/${PRE_PUSH_BASE_BRANCH:-main}" HEAD)"
-if git diff --name-only "$base" HEAD | rg -q '^(desktop/tauri-app/|\.github/workflows/tauri\.yml$|Makefile$|scripts/(pre-commit|pre-push|run-tauri\.sh)$)'; then
+if git diff --name-only "$base" HEAD | rg -q '^(app/|\.github/workflows/tauri\.yml$|Makefile$|scripts/(pre-commit|pre-push|run-tauri\.sh)$)'; then
   make preflight
 fi
