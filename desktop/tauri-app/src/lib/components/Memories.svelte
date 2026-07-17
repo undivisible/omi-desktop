@@ -1,21 +1,26 @@
 <script lang="ts">
-  import { app } from "$lib/app.svelte";
+  import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import MemoryGraph from "$lib/components/MemoryGraph.svelte";
   import { chatProviderConfig } from "$lib/chat-provider";
-  import { embeddingProviderConfig } from "$lib/embedding-provider";
-  import { askMemory, extractKnowledge, runDreamCycle, searchMemories, searchWorkspaceEmbeddings, type MemoryNode, type MemorySearchHit, type SemanticSearchHit } from "$lib/tauri";
-  import { showToast } from "$lib/app.svelte";
+  import {
+    askMemory,
+    extractKnowledge,
+    runDreamCycle,
+    searchMemories,
+    searchMemorySources,
+    type MemoryNode,
+    type MemorySearchHit,
+    type MemorySource,
+  } from "$lib/tauri";
 
   type GraphApi = { focusNode: (nodeId: string) => void; resetView: () => void };
 
-  type FileHit = { kind: "file"; id: string; path: string; snippet: string; score: number };
-  type MemoryHit = MemorySearchHit | MemoryNode;
-  type AnyHit = MemoryHit | FileHit;
+  type AnyHit = MemorySearchHit | MemoryNode | MemorySource;
 
   type MemoryMessage =
     | { id: string; role: "user"; text: string }
-    | { id: string; role: "assistant"; text: string; results: AnyHit[] };
+    | { id: string; role: "assistant"; text: string; results: AnyHit[]; sources?: MemorySource[] };
 
   let query = $state("");
   let searching = $state(false);
@@ -26,6 +31,7 @@
   let graphApi = $state<GraphApi | null>(null);
   let focusedNodeId = $state<string | null>(null);
   let aiResponse = $state("");
+  let aiSources = $state<MemorySource[]>([]);
   let aiLoading = $state(false);
   let liveMatches = $state<MemoryNode[]>([]);
 
@@ -100,27 +106,31 @@
     if (key.includes("tech") || key.includes("feature") || key.includes("concept")) return "bg-[#2a3440] text-[#b7dbff]";
     if (key.includes("email") || key.includes("conversation") || key.includes("meeting")) return "bg-[#3b3424] text-[#ffe0a3]";
     if (key.includes("memory")) return "bg-[#3a2f40] text-[#e6c8ff]";
-    if (key.includes("document")) return "bg-[#2f2a40] text-[#c8b8ff]";
+    if (key.includes("document") || key.includes("file") || key.includes("note")) return "bg-[#2f2a40] text-[#c8b8ff]";
     return "bg-[#2f3338] text-[#d7dde5]";
   }
 
   function labelFor(item: AnyHit) {
-    if (isFile(item)) return item.path.split("/").pop() ?? item.path;
+    if ("title" in item) return item.title;
     if ("label" in item) return item.label;
-    return item.title;
+    return "Unknown";
   }
 
   function typeFor(item: AnyHit) {
-    if ("kind" in item && item.kind === "file") return "file";
-    return "node_type" in item ? item.node_type : "memory";
+    if ("source_type" in item) return item.source_type;
+    if ("node_type" in item) return item.node_type;
+    return "memory";
+  }
+
+  function subtitleFor(item: AnyHit) {
+    if ("source" in item && item.source) return item.source;
+    if ("body" in item && item.body) return item.body.slice(0, 100);
+    if ("snippet" in item && item.snippet) return item.snippet;
+    return "";
   }
 
   function resultKey(item: AnyHit) {
     return item.id;
-  }
-
-  function isFile(item: AnyHit): item is FileHit {
-    return "kind" in item && item.kind === "file";
   }
 
   async function runSearch(force = false) {
@@ -144,40 +154,51 @@
     messages = [...messages, user];
     query = "";
     try {
-      const [hits, fileHits] = await Promise.all([
-        searchMemories(text, 24),
-        searchWorkspaceEmbeddingsSafe(text),
+      // Use searchMemorySources which searches across gbrain FTS + notes + conversations + files
+      const [sources, memoryHits] = await Promise.all([
+        searchMemorySources(text, 20).catch(() => [] as MemorySource[]),
+        searchMemories(text, 12).catch(() => [] as MemorySearchHit[]),
       ]);
+
       const fallback = liveMatches.length
         ? liveMatches
         : recent.filter((node) =>
           node.label.toLowerCase().includes(text.toLowerCase()) || node.node_type.toLowerCase().includes(text.toLowerCase()),
         );
-      const memoryResults: AnyHit[] = hits.length ? hits : fallback;
-      const fileResults: AnyHit[] = fileHits.map((hit) => ({
-        kind: "file" as const,
-        id: `file-${hit.path}`,
-        path: hit.path,
-        snippet: hit.snippet,
-        score: hit.score,
-      }));
-      const results = [...memoryResults, ...fileResults];
-      const fileNote = fileResults.length ? ` · ${fileResults.length} file${fileResults.length === 1 ? "" : "s"}` : "";
+
+      // Convert memory hits to displayable items
+      const memoryResults: AnyHit[] = memoryHits.length ? memoryHits : fallback;
+      const sourceResults: AnyHit[] = sources;
+      const allResults = [...memoryResults, ...sourceResults];
+
+      // Deduplicate by id
+      const seen = new Set<string>();
+      const deduped = allResults.filter((item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      });
+
+      const sourceCount = sources.length;
+      const memoryCount = memoryResults.length;
       messages = [
         ...messages,
         {
           id: `a-${Date.now()}`,
           role: "assistant",
-          text: results.length
-            ? `Found ${results.length} match${results.length === 1 ? "" : "es"} for "${text}"${fileNote}.`
+          text: deduped.length
+            ? `Found ${deduped.length} result${deduped.length === 1 ? "" : "s"} (${memoryCount} memories, ${sourceCount} sources).`
             : `No local matches for "${text}". Try a person, project, company, or note fragment.`,
-          results,
+          results: deduped,
+          sources,
         },
       ];
       const firstHit = memoryResults[0];
       if (firstHit && "id" in firstHit) {
         focusedNodeId = firstHit.id;
         graphApi?.focusNode(firstHit.id);
+        void fetchAiResponse(text);
+      } else if (sources.length > 0) {
         void fetchAiResponse(text);
       } else {
         focusedNodeId = null;
@@ -201,6 +222,7 @@
   async function fetchAiResponse(queryText: string) {
     aiLoading = true;
     aiResponse = "";
+    aiSources = [];
     try {
       const config = chatProviderConfig(app.settings, app.providerKeys, app.providerModels);
       if (!config.key) {
@@ -218,20 +240,11 @@
       }
       const result = await askMemory({ query: queryText, model: config.model, apiKey: config.key, endpoint: config.endpoint || undefined });
       aiResponse = result.answer;
+      aiSources = result.sources;
     } catch (e) {
       aiResponse = e instanceof Error ? e.message : "Could not get AI response.";
     } finally {
       aiLoading = false;
-    }
-  }
-
-  async function searchWorkspaceEmbeddingsSafe(query: string): Promise<SemanticSearchHit[]> {
-    try {
-      const config = embeddingProviderConfig(app.settings, app.providerKeys);
-      if (!config.provider) return [];
-      return await searchWorkspaceEmbeddings(query, config.provider, config.apiKey, config.endpoint, config.model);
-    } catch {
-      return [];
     }
   }
 
@@ -299,6 +312,11 @@
             {extracting ? "Extracting…" : "Extract"}
           </button>
         </div>
+        {#if app.nodes.length <= 2}
+          <p class="m-0 text-[12px] text-[var(--text-muted)] max-w-[360px]">
+            Your graph is empty. Chat with the assistant to auto-extract entities, or paste text and click Extract to populate it.
+          </p>
+        {/if}
       </div>
     {:else}
       <div class="pointer-events-auto mx-auto flex w-full max-w-[760px] flex-1 flex-col gap-3 overflow-auto px-4 pb-28 pt-4">
@@ -319,12 +337,12 @@
                       <div class="flex items-center gap-2">
                         <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize {toneFor(typeFor(item))}">{typeFor(item)}</span>
                         <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[13px] text-[var(--text)]">{labelFor(item)}</span>
-                        {#if "score" in item}
-                          <span class="text-[10px] text-[var(--text-muted)]">{Math.round(item.score * 100)}%</span>
+                        {#if "score" in item && item.score}
+                          <span class="text-[10px] text-[var(--text-muted)]">{Math.round((item as { score: number }).score * 100)}%</span>
                         {/if}
                       </div>
-                      {#if isFile(item) && item.snippet}
-                        <div class="mt-1 line-clamp-2 text-[11px] leading-snug text-[var(--text-muted)]">{item.snippet}</div>
+                      {#if subtitleFor(item)}
+                        <div class="mt-1 line-clamp-2 text-[11px] leading-snug text-[var(--text-muted)]">{subtitleFor(item)}</div>
                       {/if}
                     </div>
                   {/each}
@@ -348,7 +366,7 @@
           type="button"
           class="border-0 bg-transparent p-0 text-[var(--text-muted)] cursor-pointer hover:text-[var(--text)]"
           aria-label="Close AI insight"
-          onclick={() => { aiResponse = ""; aiLoading = false; focusedNodeId = null; graphApi?.resetView(); }}
+          onclick={() => { aiResponse = ""; aiLoading = false; aiSources = []; focusedNodeId = null; graphApi?.resetView(); }}
         >
           <MaterialIcon name="close" size={16} />
         </button>
@@ -356,10 +374,23 @@
       {#if aiLoading}
         <div class="flex items-center gap-2 text-[13px] text-[var(--text-muted)]">
           <MaterialIcon name="progress_activity" size={14} />
-          Thinking…
+          Searching memories and generating answer…
         </div>
       {:else}
         <div class="text-[13px] leading-relaxed text-[var(--text-soft)]">{aiResponse}</div>
+        {#if aiSources.length}
+          <div class="mt-2.5 border-t border-[var(--border-subtle)] pt-2">
+            <div class="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Sources ({aiSources.length})</div>
+            <div class="flex flex-col gap-1">
+              {#each aiSources.slice(0, 6) as source (source.id)}
+                <div class="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                  <span class="rounded px-1 py-0.5 text-[9px] font-semibold uppercase {toneFor(source.source_type)}">{source.source_type}</span>
+                  <span class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{source.title}</span>
+                </div>
+              {/each}
+            </div>
+          </div>
+        {/if}
       {/if}
     </div>
   {/if}
@@ -390,8 +421,8 @@
       <input
         class="w-full border-0 bg-transparent text-[15px] leading-6 text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]"
         bind:value={query}
-        placeholder="Search memories, people, companies…"
-        aria-label="Search memories, people, companies"
+        placeholder="Search memories, people, companies, notes, files, conversations…"
+        aria-label="Search memories"
         disabled={searching}
       />
     </div>
@@ -409,9 +440,3 @@
     </div>
   </form>
 </div>
-
-<style>
-  .mobile {
-    max-width: 100%;
-  }
-</style>
