@@ -187,7 +187,7 @@ impl RotaryEngine {
         )));
         let _ = agent.enable_os_sandbox();
 
-        // Skills from data_dir/skills when present.
+        // Skills from data_dir/skills when present (registry + post-prompt review).
         let mut skill_engine = SkillEngine::new(config.data_dir.join("skills"));
         if skill_engine.load().is_ok() {
             let mut reg = rx4::SkillRegistry::new();
@@ -195,10 +195,12 @@ impl RotaryEngine {
                 reg.register(skill.clone());
             }
             agent.set_skill_registry(reg);
+            agent.set_skill_engine(skill_engine);
         }
 
         if config.enable_graph_memory {
             agent.set_graph_memory(GraphMemory::new());
+            agent.enable_auto_dream(true);
         }
 
         let session = Rx4Session::new("omi-rotary", "omi rotary session");
