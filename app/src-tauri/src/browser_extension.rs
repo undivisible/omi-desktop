@@ -1,5 +1,5 @@
 //! Playwright MCP Bridge extension relay management.
-//! Spawns `npx @playwright/mcp@latest --extension` as a subprocess so the
+//! Spawns `npx @playwright/mcp@0.0.78 --extension` as a subprocess so the
 //! installed Chrome extension can connect to it via WebSocket CDP relay.
 
 use std::process::{Child, Command, Stdio};
@@ -34,7 +34,7 @@ pub fn start_relay() -> Result<(), String> {
     }
 
     let child = Command::new("npx")
-        .arg("@playwright/mcp@latest")
+        .arg("@playwright/mcp@0.0.78")
         .arg("--extension")
         .stdin(Stdio::null())
         .stdout(Stdio::null())

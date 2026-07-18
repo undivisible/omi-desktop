@@ -569,6 +569,9 @@ fn save_settings(app: tauri::AppHandle, settings: String) -> Result<(), String> 
             auth_session::store_id_token(token)?;
         }
     }
+    if let Some(obj) = json.as_object_mut() {
+        obj.remove("authToken");
+    }
     if let Some(keys) = json
         .get_mut("providerKeys")
         .and_then(|value| value.as_object_mut())

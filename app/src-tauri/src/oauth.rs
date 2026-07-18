@@ -15,6 +15,8 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::keychain;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum OAuthState {
@@ -52,13 +54,16 @@ fn omi_dir() -> PathBuf {
         .join(".omi-tauri")
 }
 
-fn token_path() -> PathBuf {
+fn legacy_tauri_token_path() -> PathBuf {
     omi_dir().join("oauth_tokens.json")
 }
 
 fn disconnected_path() -> PathBuf {
     omi_dir().join("oauth_disconnected.json")
 }
+
+const OAUTH_KEYCHAIN_SERVICE: &str = "omi-oauth";
+const OAUTH_KEYCHAIN_ACCOUNT: &str = "tokens";
 
 fn legacy_token_path() -> PathBuf {
     std::env::var_os("HOME")
@@ -86,7 +91,7 @@ impl Default for OAuthHub {
             last_error: Mutex::new(HashMap::new()),
             disconnected: Mutex::new(load_disconnected_providers()),
         };
-        hub.load_tokens_from_disk();
+        let _ = hub.load_tokens_from_disk();
         if !hub.is_disconnected("grok") && get_tokens(&hub, "grok").is_none() {
             if let Some(tokens) =
                 load_usable_grok_token(&legacy_token_path(), now_ms() as u64 / 1000)
@@ -104,13 +109,25 @@ impl Default for OAuthHub {
 }
 
 impl OAuthHub {
-    fn load_tokens_from_disk(&self) {
-        let path = token_path();
-        let Ok(raw) = fs::read_to_string(path) else {
-            return;
+    fn load_tokens_from_disk(&self) -> Result<(), String> {
+        // Prefer the OS keychain; fall back to the legacy plaintext file once and migrate.
+        let raw = match keychain::get(OAUTH_KEYCHAIN_SERVICE, OAUTH_KEYCHAIN_ACCOUNT) {
+            Ok(Some(raw)) => raw,
+            Ok(None) => {
+                let path = legacy_tauri_token_path();
+                let Some(raw) = fs::read_to_string(&path).ok() else {
+                    return Ok(());
+                };
+                // Migrate into the keychain and remove the legacy plaintext copy.
+                if keychain::set(OAUTH_KEYCHAIN_SERVICE, OAUTH_KEYCHAIN_ACCOUNT, &raw).is_ok() {
+                    let _ = fs::remove_file(&path);
+                }
+                raw
+            }
+            Err(_) => return Ok(()),
         };
         let Ok(tokens) = serde_json::from_str::<HashMap<String, OAuthTokens>>(&raw) else {
-            return;
+            return Ok(());
         };
         let now = now_ms() as u64 / 1000;
         let disconnected = self.disconnected.lock().unwrap_or_else(|e| e.into_inner());
@@ -124,14 +141,18 @@ impl OAuthHub {
                 token_map.insert(provider, token);
             }
         }
+        Ok(())
     }
 
     fn save_tokens_to_disk(&self) -> Result<(), String> {
-        fs::create_dir_all(omi_dir()).map_err(|e| format!("create ~/.omi: {e}"))?;
         let raw =
             serde_json::to_string_pretty(&*self.tokens.lock().unwrap_or_else(|e| e.into_inner()))
                 .map_err(|e| format!("serialize oauth tokens: {e}"))?;
-        fs::write(token_path(), raw).map_err(|e| format!("write oauth tokens: {e}"))
+        keychain::set(OAUTH_KEYCHAIN_SERVICE, OAUTH_KEYCHAIN_ACCOUNT, &raw)
+            .map_err(|e| format!("store oauth tokens in keychain: {e}"))?;
+        // Remove any legacy plaintext copy once the keychain write succeeds.
+        let _ = fs::remove_file(legacy_tauri_token_path());
+        Ok(())
     }
 
     fn save_disconnected_providers(&self) -> Result<(), String> {

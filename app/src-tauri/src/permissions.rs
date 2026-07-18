@@ -31,12 +31,17 @@ fn bundle_id() -> String {
         .unwrap_or_else(|_| "com.testingapp.tauri".into())
 }
 
+fn sql_string_literal(value: &str) -> String {
+    value.replace('\'', "''")
+}
+
 fn tcc_service_allowed(service: &str) -> Option<bool> {
     let db = home().join("Library/Application Support/com.apple.TCC/TCC.db");
     if !db.exists() {
         return None;
     }
-    let bundle = bundle_id();
+    let bundle = sql_string_literal(&bundle_id());
+    let service = sql_string_literal(service);
     let sql = format!(
         "SELECT auth_value FROM access WHERE service='{service}' AND (client LIKE '%{bundle}%' OR client LIKE '%Omi%' OR client LIKE '%tauri-app%') ORDER BY last_modified DESC LIMIT 1;"
     );
