@@ -8,6 +8,9 @@ pub enum ProactiveKind {
     Task,
     Memory,
     Appointment,
+    Note,
+    Email,
+    Reminder,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -46,6 +49,128 @@ fn rank(mut events: Vec<ProactiveEvent>) -> Vec<ProactiveEvent> {
             .then_with(|| left.id.cmp(&right.id))
     });
     events.truncate(6);
+    events
+}
+
+fn recent_notes(memory: &MemoryDb) -> Vec<ProactiveEvent> {
+    let conn = match memory.conn() {
+        Ok(conn) => conn,
+        Err(_) => return Vec::new(),
+    };
+    let mut stmt = match conn
+        .prepare("SELECT path, title, summary, body FROM notes ORDER BY updated_at DESC LIMIT 5")
+    {
+        Ok(stmt) => stmt,
+        Err(_) => return Vec::new(),
+    };
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    });
+    let mut events = Vec::new();
+    let Ok(rows) = rows else { return Vec::new() };
+    for row in rows.flatten() {
+        let (path, title, summary, body) = row;
+        let title = title.trim();
+        let title = if title.is_empty() {
+            path.split('/').next_back().unwrap_or(&path).to_string()
+        } else {
+            title.to_string()
+        };
+        let detail = if summary.trim().is_empty() {
+            body.trim().chars().take(80).collect::<String>()
+        } else {
+            summary.trim().chars().take(80).collect::<String>()
+        };
+        events.push(ProactiveEvent {
+            id: format!("note:{path}"),
+            kind: ProactiveKind::Note,
+            title,
+            detail: if detail.is_empty() {
+                "Recent note".into()
+            } else {
+                detail
+            },
+            score: 60,
+        });
+    }
+    events
+}
+
+fn recent_emails(memory: &MemoryDb) -> Vec<ProactiveEvent> {
+    let conn = match memory.conn() {
+        Ok(conn) => conn,
+        Err(_) => return Vec::new(),
+    };
+    let mut stmt = match conn.prepare(
+        "SELECT slug, title, source FROM pages
+         WHERE tenant_id = 'default' AND deleted = 0
+           AND (source = 'gmail' OR page_type = 'email')
+         ORDER BY updated_at DESC LIMIT 5",
+    ) {
+        Ok(stmt) => stmt,
+        Err(_) => return Vec::new(),
+    };
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    });
+    let mut events = Vec::new();
+    let Ok(rows) = rows else { return Vec::new() };
+    for row in rows.flatten() {
+        let (slug, title, source) = row;
+        let title = title.trim();
+        let title = if title.is_empty() {
+            "Email".into()
+        } else {
+            title.to_string()
+        };
+        events.push(ProactiveEvent {
+            id: format!("email:{slug}"),
+            kind: ProactiveKind::Email,
+            title,
+            detail: format!("Recent email from {source}"),
+            score: 60,
+        });
+    }
+    events
+}
+
+fn upcoming_reminders(memory: &MemoryDb, now: DateTime<Utc>) -> Vec<ProactiveEvent> {
+    let tasks = memory.list_tasks(Some("incomplete")).unwrap_or_default();
+    let mut events = Vec::new();
+    for task in tasks {
+        let Some(due_str) = task.due_date.as_deref() else {
+            continue;
+        };
+        let Some(due) = parse_rfc3339(due_str) else {
+            continue;
+        };
+        let seconds = due.signed_duration_since(now).num_seconds();
+        if !(86_400..=604_800).contains(&seconds) {
+            continue;
+        }
+        let days = (seconds as f64 / 86_400.0).ceil() as i64;
+        let detail = if days == 1 {
+            "Due tomorrow".to_string()
+        } else {
+            format!("Due in {days} days")
+        };
+        events.push(ProactiveEvent {
+            id: format!("reminder:{}", task.id),
+            kind: ProactiveKind::Reminder,
+            title: task.title,
+            detail,
+            score: 55,
+        });
+    }
     events
 }
 
@@ -113,6 +238,10 @@ pub fn list(memory: &MemoryDb, now: DateTime<Utc>) -> Vec<ProactiveEvent> {
             });
         }
     }
+
+    events.extend(recent_notes(memory));
+    events.extend(recent_emails(memory));
+    events.extend(upcoming_reminders(memory, now));
 
     rank(events)
 }

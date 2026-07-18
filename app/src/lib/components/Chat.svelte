@@ -141,8 +141,35 @@
   });
 
   const currents = $derived(
-    app.homeCards.filter((card) => ["task", "appointment", "current", "memory"].includes(card.kind)),
+    app.homeCards.filter((card) => ["task", "appointment", "current", "memory", "note", "email", "reminder"].includes(card.kind)),
   );
+
+  function currentIcon(kind: string) {
+    if (kind === "task" || kind === "reminder") return "task_alt";
+    if (kind === "appointment") return "event";
+    if (kind === "memory") return "psychology";
+    if (kind === "note") return "description";
+    if (kind === "email") return "mail";
+    return "notifications";
+  }
+
+  function openCurrent(card: (typeof app.homeCards)[number]) {
+    if (card.id === "currents-hint") {
+      currentsModalOpen = true;
+      return;
+    }
+    if (card.target === "workspace") {
+      app.screen = "workspace";
+      app.workspaceView = card.kind === "note" ? "notes" : "tasks";
+      return;
+    }
+    if (card.target === "timeline") {
+      app.screen = "timeline";
+      app.timelineView = "memories";
+      return;
+    }
+    app.screen = "chat";
+  }
 
   const currentsCols = $derived(
     currents.length === 1 ? 1 : currents.length === 2 ? 2 : currents.length === 3 ? 3 : currents.length === 4 ? 2 : 3,
@@ -991,9 +1018,9 @@
             <div class="currents-shell">
               <div class="currents-grid" style="--cols: {currentsCols}">
                 {#each currents.slice(0, 6) as card (card.id)}
-                  <button type="button" class="current-card" onclick={() => { if (card.id === "currents-hint") { currentsModalOpen = true; } else if (card.target === "workspace") { app.screen = "workspace"; if (card.kind === "task") app.workspaceView = "tasks"; } else if (card.target === "timeline") { app.screen = "timeline"; app.timelineView = "memories"; } else { app.screen = "chat"; } }}>
+                  <button type="button" class="current-card" onclick={() => openCurrent(card)}>
                     <div class="current-icon">
-                      <MaterialIcon name={card.kind === "task" ? "task_alt" : card.kind === "appointment" ? "event" : card.kind === "memory" ? "psychology" : "notifications"} size={16} />
+                      <MaterialIcon name={currentIcon(card.kind)} size={16} />
                     </div>
                     <div class="current-text">
                       <div class="current-title">{card.title}</div>

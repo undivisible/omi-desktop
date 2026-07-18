@@ -2,7 +2,7 @@ import type { MemoryNode, ProactiveEvent, ScanSnapshot } from "./tauri";
 
 export type HomeCard = {
   id: string;
-  kind: "task" | "memory" | "screenshot" | "appointment" | "current";
+  kind: "task" | "memory" | "screenshot" | "appointment" | "current" | "note" | "email" | "reminder";
   title: string;
   body: string;
   when?: string;
@@ -14,13 +14,14 @@ export function homeCardsFromMemory(
   nodes: MemoryNode[],
   scan: ScanSnapshot | null,
 ): HomeCard[] {
+  const workspaceKinds = new Set(["task", "note", "reminder"]);
   const cards: HomeCard[] = proactiveEvents.map((event) => ({
     id: `proactive-${event.id}`,
     kind: event.kind,
     title: event.title,
     body: event.detail,
-    when: "Now",
-    target: event.kind === "task" ? "workspace" : "timeline",
+    when: event.kind === "note" || event.kind === "email" ? "Recent" : "Now",
+    target: workspaceKinds.has(event.kind) ? "workspace" : "timeline",
   }));
   for (const node of nodes.filter((node) => node.node_type === "project").slice(0, 8)) {
     cards.push({

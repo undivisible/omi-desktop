@@ -71,6 +71,8 @@
 
   const context = $derived(contexts[contextKey]);
 
+  const hasLeftButton = $derived(contextKey === "chat" || contextKey === "conversations");
+
   const activeProvider = $derived(app.settings.provider);
   const activeModel = $derived(selectedChatModel(activeProvider, app.settings.chatModel, app.providerKeys[activeProvider], app.providerModels));
   const chatProviders = $derived(connectedProviders(app.settings, app.providerKeys));
@@ -704,21 +706,26 @@
     {#if contextKey === "chat"}
       <button
         type="button"
-        class="flex items-center justify-center w-10 h-10 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text"
+        class="group flex items-center justify-center w-10 h-10 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text"
+        class:opacity-50={attaching}
         aria-label={context.plus}
         onclick={plusAction}
         disabled={attaching}
       >
-        <MaterialIcon name="add" size={20} class={query ? "text-[var(--omni-accent)]" : ""} />
+        <MaterialIcon
+          name="add"
+          size={20}
+          class="transition-opacity duration-200 {query ? 'text-[var(--omni-accent)] opacity-100' : 'text-text-muted opacity-60 group-hover:opacity-100'}"
+        />
       </button>
     {:else if contextKey === "conversations"}
       <button
         type="button"
-        class="flex items-center justify-center w-10 h-10 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-colors hover:bg-bg-element hover:text-text"
+        class="group flex items-center justify-center w-10 h-10 rounded-full border-0 bg-transparent text-text-muted cursor-pointer transition-all duration-200 hover:bg-bg-element hover:text-text"
         aria-label="Start meeting"
         onclick={startMeetingAction}
       >
-        <MaterialIcon name="mic" size={20} />
+        <MaterialIcon name="mic" size={20} class="opacity-70 group-hover:opacity-100 transition-opacity duration-200" />
       </button>
     {/if}
 
@@ -731,11 +738,11 @@
       onblur={onBlur}
       placeholder={contextKey === "chat" ? (app.predictedNextQuestion || context.placeholder) : ""}
       aria-label="{context.label} — type to search or chat"
-      class="flex-1 min-w-0 bg-transparent border-0 text-text text-sm outline-none placeholder:text-text-muted"
+      class="flex-1 min-w-0 bg-transparent border-0 text-text text-sm outline-none placeholder:text-text-muted {hasLeftButton ? '' : 'pl-3'}"
     />
 
     {#if !query && !app.omnibarFocused && contextKey !== "chat"}
-      <div class="omnibar-hint-track pointer-events-none text-sm text-text-muted" aria-hidden="true" transition:fade={{ duration: 200 }} style:left={contextKey === "conversations" ? "3rem" : "0.5rem"}>
+      <div class="omnibar-hint-track pointer-events-none text-sm text-text-muted" aria-hidden="true" transition:fade={{ duration: 200 }} style:left={contextKey === "conversations" ? "3rem" : hasLeftButton ? "0.5rem" : "0.75rem"}>
         <div class="omnibar-hints">
           {#each hintList as hint, index (index)}
             <span>{hint}</span>

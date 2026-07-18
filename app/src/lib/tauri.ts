@@ -1085,7 +1085,7 @@ export type Insight = {
 
 export type ProactiveEvent = {
   id: string;
-  kind: "task" | "memory" | "appointment";
+  kind: "task" | "memory" | "appointment" | "note" | "email" | "reminder";
   title: string;
   detail: string;
 };

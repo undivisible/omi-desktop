@@ -108,75 +108,61 @@
   <div class="flex-1 flex justify-center min-w-0 px-3" role="tablist">
     <div class="flex items-center justify-center p-1 rounded-[20px] bg-[#191919] overflow-x-auto scrollbar-none transition-all duration-200 min-w-0">
       {#each mainTabs as tab (tab.id)}
-        {#if app.screen === tab.id}
-          {#if tab.id === "chat"}
-            <button
-              type="button"
-              role="tab"
-              aria-selected={true}
-              class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 gap-1 text-white transition-all duration-200"
-             
-              onclick={() => go("chat")}
-            >
-              <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
-            </button>
-          {:else}
-            <div
-              role="tab"
-              aria-selected={true}
-              tabindex="0"
-              class="flex items-center h-9 rounded-full bg-[#2a2a2a] px-1 gap-1 text-white transition-all duration-200"
-              data-tauri-drag-region="deep"
-            >
-              <span class="px-2 text-[13px] font-medium whitespace-nowrap">{tab.label}</span>
-              {#if tab.id === "timeline"}
-                <div class="sub-tabs-wrap" class:open={app.screen === "timeline"} data-tauri-drag-region="false">
-                  <div class="sub-tabs-inner">
-                    {#each timelineSubTabs as st (st.id)}
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={app.timelineView === st.id}
-                        class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.timelineView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
-                       
-                        onclick={() => setTimelineView(st.id)}
-                      >
-                        {st.label}
-                      </button>
-                    {/each}
-                  </div>
-                </div>
-              {:else if tab.id === "workspace"}
-                <div class="sub-tabs-wrap" class:open={app.screen === "workspace"} data-tauri-drag-region="false">
-                  <div class="sub-tabs-inner">
-                    {#each workspaceSubTabs as st (st.id)}
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={app.workspaceView === st.id}
-                        class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.workspaceView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
-                       
-                        onclick={() => setWorkspaceView(st.id)}
-                      >
-                        {st.label}
-                      </button>
-                    {/each}
-                  </div>
-                </div>
-              {/if}
-            </div>
-          {/if}
-        {:else}
+        {#if tab.id === "chat"}
           <button
             type="button"
             role="tab"
-            aria-selected={false}
-            class="h-9 px-3 rounded-full text-[13px] font-medium text-text-muted hover:text-text hover:bg-bg-element transition-all duration-200"
-           
-            onclick={() => go(tab.id)}
+            aria-selected={app.screen === tab.id}
+            class="h-9 rounded-full text-[13px] font-medium whitespace-nowrap transition-all duration-200 {app.screen === tab.id ? 'bg-[#2a2a2a] text-white px-3' : 'text-text-muted hover:text-text hover:bg-bg-element px-3'}"
+            onclick={() => go("chat")}
           >
             {tab.label}
           </button>
+        {:else}
+          <div
+            role="tab"
+            aria-selected={app.screen === tab.id}
+            tabindex="0"
+            class="group flex items-center h-9 rounded-full text-[13px] font-medium whitespace-nowrap transition-all duration-200 {app.screen === tab.id ? 'bg-[#2a2a2a] text-white px-1 gap-1 cursor-default' : 'text-text-muted hover:text-text hover:bg-bg-element px-3 gap-0 cursor-pointer'}"
+            data-tauri-drag-region="deep"
+            onclick={() => { if (app.screen !== tab.id) go(tab.id); }}
+            onkeydown={(event) => { if (app.screen !== tab.id && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); go(tab.id); } }}
+          >
+            <span class="px-2">{tab.label}</span>
+            {#if tab.id === "timeline"}
+              <div class="sub-tabs-wrap" class:open={app.screen === "timeline"} data-tauri-drag-region="false">
+                <div class="sub-tabs-inner">
+                  {#each timelineSubTabs as st (st.id)}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={app.timelineView === st.id}
+                      class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.timelineView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
+                      onclick={(event) => { event.stopPropagation(); setTimelineView(st.id); }}
+                    >
+                      {st.label}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {:else if tab.id === "workspace"}
+              <div class="sub-tabs-wrap" class:open={app.screen === "workspace"} data-tauri-drag-region="false">
+                <div class="sub-tabs-inner">
+                  {#each workspaceSubTabs as st (st.id)}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={app.workspaceView === st.id}
+                      class="h-7 px-2.5 rounded-full text-xs font-medium transition-all duration-200 {app.workspaceView === st.id ? 'bg-white text-black' : 'text-white/70 hover:text-white'}"
+                      onclick={(event) => { event.stopPropagation(); setWorkspaceView(st.id); }}
+                    >
+                      {st.label}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+          </div>
         {/if}
       {/each}
     </div>
