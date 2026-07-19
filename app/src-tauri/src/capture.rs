@@ -624,10 +624,10 @@ mod platform {
     }
 
     pub fn check_screen_permission() -> bool {
-        true
+        false
     }
     pub fn request_screen_permission() -> bool {
-        true
+        false
     }
     pub fn start_capture() -> Result<(), String> {
         start_microphone_capture()
