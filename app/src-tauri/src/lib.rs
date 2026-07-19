@@ -2886,36 +2886,20 @@ async fn chat_completion(
 
     let resp = backend_bridge::chat_completion(req).await?;
 
-    if let Some(text) = latest_user_message.as_ref() {
-        let _ = state.memory.append_chat(
-            &thread_id,
-            &crate::memory::ChatMessage {
-                sender: "user".into(),
-                text: text.clone(),
-                timestamp: String::new(),
-            },
-        );
-    }
-
-    // Persist assistant response to SQLite
-    let _ = state.memory.append_chat(
+    persist_chat_message(
+        &state.memory,
         &thread_id,
-        &crate::memory::ChatMessage {
-            sender: "assistant".into(),
-            text: resp.content.clone(),
-            timestamp: String::new(),
-        },
+        "user",
+        latest_user_message.as_deref(),
     );
-
-    // Background knowledge graph extraction from the exchange
-    if let Some(user_text) = latest_user_message.as_ref() {
-        spawn_background_extraction(
-            state.inner().memory.clone(),
-            app.clone(),
-            user_text.clone(),
-            resp.content.clone(),
-        );
-    }
+    finalize_chat_completion(
+        &state.memory,
+        &app,
+        &thread_id,
+        latest_user_message.as_deref(),
+        &resp.content,
+        true,
+    );
 
     Ok(serde_json::json!({
         "content": resp.content,
@@ -2965,37 +2949,24 @@ async fn langgraph_chat(
     };
 
     let latest_user_message = latest_user_message(&messages);
-    if let Some(text) = latest_user_message.as_ref() {
-        let _ = state.memory.append_chat(
-            &thread_id,
-            &crate::memory::ChatMessage {
-                sender: "user".into(),
-                text: text.clone(),
-                timestamp: String::new(),
-            },
-        );
-    }
+    persist_chat_message(
+        &state.memory,
+        &thread_id,
+        "user",
+        latest_user_message.as_deref(),
+    );
 
     let app_handle = app.clone();
     let content = langgraph::stream_chat(&config, &request, &thread_id, app_handle).await?;
 
-    let _ = state.memory.append_chat(
+    finalize_chat_completion(
+        &state.memory,
+        &app,
         &thread_id,
-        &crate::memory::ChatMessage {
-            sender: "assistant".into(),
-            text: content.clone(),
-            timestamp: String::new(),
-        },
+        latest_user_message.as_deref(),
+        &content,
+        true,
     );
-
-    if let Some(user_text) = latest_user_message.as_ref() {
-        spawn_background_extraction(
-            state.inner().memory.clone(),
-            app.clone(),
-            user_text.clone(),
-            content.clone(),
-        );
-    }
 
     Ok(serde_json::json!({ "status": "ok", "content": content }))
 }
@@ -3046,16 +3017,12 @@ async fn chat_completion_rotary(
 
     let mut engine = rotary_engine::RotaryEngine::with_config(config).map_err(|e| e.to_string())?;
 
-    if let Some(text) = latest_user_message.as_ref() {
-        let _ = state.memory.append_chat(
-            &thread_id,
-            &crate::memory::ChatMessage {
-                sender: "user".into(),
-                text: text.clone(),
-                timestamp: String::new(),
-            },
-        );
-    }
+    persist_chat_message(
+        &state.memory,
+        &thread_id,
+        "user",
+        latest_user_message.as_deref(),
+    );
 
     let content = if stream {
         let full = engine
@@ -3079,23 +3046,14 @@ async fn chat_completion_rotary(
             .map_err(|e| e.to_string())?
     };
 
-    let _ = state.memory.append_chat(
+    finalize_chat_completion(
+        &state.memory,
+        &app,
         &thread_id,
-        &crate::memory::ChatMessage {
-            sender: "assistant".into(),
-            text: content.clone(),
-            timestamp: String::new(),
-        },
+        latest_user_message.as_deref(),
+        &content,
+        true,
     );
-
-    if let Some(user_text) = latest_user_message.as_ref() {
-        spawn_background_extraction(
-            state.inner().memory.clone(),
-            app.clone(),
-            user_text.clone(),
-            content.clone(),
-        );
-    }
 
     Ok(serde_json::json!({
         "content": content,
@@ -3115,6 +3073,40 @@ fn latest_user_message(messages: &[serde_json::Value]) -> Option<String> {
             .flatten()
             .map(str::to_string)
     })
+}
+
+fn persist_chat_message(memory: &Arc<MemoryDb>, thread_id: &str, sender: &str, text: Option<&str>) {
+    if let Some(text) = text {
+        let _ = memory.append_chat(
+            thread_id,
+            &crate::memory::ChatMessage {
+                sender: sender.to_string(),
+                text: text.to_string(),
+                timestamp: String::new(),
+            },
+        );
+    }
+}
+
+fn finalize_chat_completion(
+    memory: &Arc<MemoryDb>,
+    app: &tauri::AppHandle,
+    thread_id: &str,
+    user_message: Option<&str>,
+    assistant_response: &str,
+    persist_assistant: bool,
+) {
+    if persist_assistant {
+        persist_chat_message(memory, thread_id, "assistant", Some(assistant_response));
+    }
+    if let Some(user_message) = user_message {
+        spawn_background_extraction(
+            memory.clone(),
+            app.clone(),
+            user_message.to_string(),
+            assistant_response.to_string(),
+        );
+    }
 }
 
 /// Spawn a background task to extract knowledge graph entities from a chat exchange.
@@ -3242,16 +3234,12 @@ async fn chat_completion_stream(
         ));
     }
 
-    if let Some(text) = latest_user_message.as_ref() {
-        let _ = state.memory.append_chat(
-            &thread_id,
-            &crate::memory::ChatMessage {
-                sender: "user".into(),
-                text: text.clone(),
-                timestamp: String::new(),
-            },
-        );
-    }
+    persist_chat_message(
+        &state.memory,
+        &thread_id,
+        "user",
+        latest_user_message.as_deref(),
+    );
 
     let mut full_content = String::new();
     let mut stream = resp.bytes_stream();
@@ -3298,26 +3286,14 @@ async fn chat_completion_stream(
 
     let complete = gemini || done;
     let final_content = full_content;
-    if !final_content.is_empty() {
-        let _ = state.memory.append_chat(
-            &thread_id,
-            &crate::memory::ChatMessage {
-                sender: "assistant".into(),
-                text: final_content.clone(),
-                timestamp: String::new(),
-            },
-        );
-    }
-
-    // Background knowledge graph extraction from the exchange
-    if let Some(user_text) = latest_user_message.as_ref() {
-        spawn_background_extraction(
-            state.inner().memory.clone(),
-            app.clone(),
-            user_text.clone(),
-            final_content.clone(),
-        );
-    }
+    finalize_chat_completion(
+        &state.memory,
+        &app,
+        &thread_id,
+        latest_user_message.as_deref(),
+        &final_content,
+        !final_content.is_empty(),
+    );
 
     let _ = app.emit(
         "chat-stream",
@@ -3363,16 +3339,12 @@ async fn chat_completion_stream_rs_ai(
         xai_session: thread_id.clone(),
     };
     let mut stream = backend_bridge::chat_completion_stream(&req).await?;
-    if let Some(text) = latest_user_message.as_ref() {
-        let _ = state.memory.append_chat(
-            &thread_id,
-            &crate::memory::ChatMessage {
-                sender: "user".into(),
-                text: text.clone(),
-                timestamp: String::new(),
-            },
-        );
-    }
+    persist_chat_message(
+        &state.memory,
+        &thread_id,
+        "user",
+        latest_user_message.as_deref(),
+    );
     let mut full_content = String::new();
     let mut stalled = false;
 
@@ -3400,26 +3372,14 @@ async fn chat_completion_stream_rs_ai(
         }
     }
 
-    if !full_content.is_empty() {
-        let _ = state.memory.append_chat(
-            &thread_id,
-            &crate::memory::ChatMessage {
-                sender: "assistant".into(),
-                text: full_content.clone(),
-                timestamp: String::new(),
-            },
-        );
-    }
-
-    // Background knowledge graph extraction from the exchange
-    if let Some(user_text) = latest_user_message.as_ref() {
-        spawn_background_extraction(
-            state.inner().memory.clone(),
-            app.clone(),
-            user_text.clone(),
-            full_content.clone(),
-        );
-    }
+    finalize_chat_completion(
+        &state.memory,
+        &app,
+        &thread_id,
+        latest_user_message.as_deref(),
+        &full_content,
+        !full_content.is_empty(),
+    );
 
     let _ = app.emit(
         "chat-stream",
