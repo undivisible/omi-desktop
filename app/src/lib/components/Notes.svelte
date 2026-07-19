@@ -25,7 +25,6 @@
 
   type TreeEntry = { name: string; path: string; isDir: boolean; children?: TreeEntry[] };
   type NoteChatMessage = { role: "user" | "assistant"; text: string };
-  type NoteHeading = { text: string; level: number };
   type NoteMenu = { path: string; x: number; y: number };
 
   let notes = $state<NoteTreeItem[]>([]);
@@ -48,21 +47,18 @@
   let error = $state("");
   let draftStatus = $state("");
   let sidebarCollapsed = $state(false);
-  let contextCollapsed = $state(false);
   let draftTimer: number | undefined;
-  let notePrompt = $state("");
   let noteChat = $state<NoteChatMessage[]>([]);
   let asking = $state(false);
   let summarizing = $state(false);
   let extractingTasks = $state(false);
-  let chatScroller = $state<HTMLDivElement>();
   let noteEditor = $state<HTMLDivElement>();
   let renameInput = $state<HTMLInputElement>();
   let editRecording = $state(false);
   let voiceSelection = $state<Range | null>(null);
   let wordCount = $derived(content.trim() ? content.trim().split(/\s+/).length : 0);
   let lineCount = $derived(content ? content.split("\n").length : 0);
-  let headings = $derived(headingRows(content));
+  let latestNoteResponse = $derived(noteChat.filter((message) => message.role === "assistant").at(-1));
 
   async function refresh() {
     loading = true;
@@ -85,7 +81,6 @@
       content = localStorage.getItem(draftKey(path)) ?? selected.body;
       app.globalSearchQuery = "";
       results = [];
-      notePrompt = "";
       noteChat = [];
       draftStatus = content === selected.body ? "Saved locally" : "Local draft restored";
       queueMicrotask(loadEditor);
@@ -411,11 +406,9 @@
     }
   }
 
-  async function askNote() {
-    const question = notePrompt.trim();
+  async function askNote(question: string) {
     if (!selected || !question || asking) return;
     const user = { role: "user" as const, text: question };
-    notePrompt = "";
     noteChat = [...noteChat, user];
     asking = true;
     try {
@@ -436,10 +429,8 @@
         systemPrompt: chatSystemPrompt(app.settings.systemPrompt),
       });
       noteChat = [...noteChat, { role: "assistant", text: result.content }];
-      queueMicrotask(() => chatScroller?.scrollTo({ top: chatScroller.scrollHeight, behavior: "smooth" }));
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : "Note chat failed");
-      notePrompt = question;
       noteChat = noteChat.slice(0, -1);
     } finally {
       asking = false;
@@ -455,7 +446,6 @@
       content = content.trimEnd() + marker + summary;
       queueMicrotask(loadEditor);
       noteChat = [...noteChat, { role: "assistant", text: "Summary inserted at the end of the note." }];
-      queueMicrotask(() => chatScroller?.scrollTo({ top: chatScroller.scrollHeight, behavior: "smooth" }));
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : "Could not summarize note");
     } finally {
@@ -493,7 +483,6 @@
     }
     showToast(`${tasks.length} task${tasks.length === 1 ? "" : "s"} added`);
     noteChat = [...noteChat, { role: "assistant", text: `**Added ${tasks.length} task${tasks.length === 1 ? "" : "s"}**\n\n${tasks.map((t) => `- ${t}`).join("\n")}` }];
-    queueMicrotask(() => chatScroller?.scrollTo({ top: chatScroller.scrollHeight, behavior: "smooth" }));
     pendingTasks = [];
     selectedTasks = [];
   }
@@ -504,24 +493,6 @@
   }
 
   function titleFor(path: string) { return path.split("/").at(-1)?.replace(/\.md$/i, "") || "Untitled"; }
-  function headingRows(body: string): NoteHeading[] {
-    const headings: NoteHeading[] = [];
-    for (const line of body.split("\n")) {
-      const match = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
-      if (match) headings.push({ level: match[1].length, text: match[2] });
-    }
-    return headings;
-  }
-  function focusHeading(heading: NoteHeading) {
-    const target = Array.from(noteEditor?.querySelectorAll(`h${heading.level}`) ?? []).find((element) => element.textContent === heading.text);
-    if (!target) return;
-    const selection = window.getSelection();
-    const range = document.createRange();
-    range.selectNodeContents(target);
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-    noteEditor?.focus();
-  }
   function buildTree(items: NoteTreeItem[]): TreeEntry[] {
     const roots: TreeEntry[] = [];
     const folders = new Map<string, TreeEntry>();
@@ -563,12 +534,23 @@
     void refresh().then(() => select(path)).catch((cause) => { showToast(cause instanceof Error ? cause.message : "Could not open note"); });
   });
 
+  $effect(() => {
+    const question = app.noteAssistantPrompt.trim();
+    if (!question) return;
+    app.noteAssistantPrompt = "";
+    if (!selected) {
+      showToast("Open a note before asking Omi");
+      return;
+    }
+    void askNote(question);
+  });
+
   onMount(() => { void refresh(); return () => { if (draftTimer) clearTimeout(draftTimer); }; });
 </script>
 
 <svelte:window onclick={() => { noteMenu = null; noteMenuFolder = null; }} onkeydown={(event) => { if (event.key === "Escape") { noteMenu = null; noteMenuFolder = null; cancelRename(); cancelMove(); clearPendingTasks(); } }} />
 
-<div class:tree-collapsed={sidebarCollapsed} class:context-collapsed={contextCollapsed} class="notes-shell">
+<div class:tree-collapsed={sidebarCollapsed} class="notes-shell">
   <aside class="notes-tree" aria-label="Note files">
     <div class="notes-heading">
       {#if !sidebarCollapsed}<span>Notes</span>{/if}
@@ -592,24 +574,15 @@
     {#if selected}
       <header class="editor-header">
         <div class="breadcrumb"><MaterialIcon name="description" size={15} /><span>{selected.path}</span></div>
-        <div class="editor-controls"><span class="draft-status">{draftStatus}</span><button type="button" aria-label={contextCollapsed ? "Show note chat" : "Hide note chat"} onclick={() => { contextCollapsed = !contextCollapsed; }}><MaterialIcon name={contextCollapsed ? "left_panel_open" : "right_panel_close"} size={17} /></button></div>
+        <div class="editor-controls"><span class="draft-status">{draftStatus}</span></div>
       </header>
       <div class="document-canvas">
         {#if renamePath === selected.path}<input class="document-title" bind:this={renameInput} bind:value={renameTitle} aria-label="Note title" onkeydown={(event) => { if (event.key === "Enter") void commitRename(); if (event.key === "Escape") cancelRename(); }} onblur={() => void commitRename()} />
         {:else}<h1 class="document-title" ondblclick={() => void beginRename(selected!.path)}>{selected.title || titleFor(selected.path)}</h1>{/if}
-        <div class="markdown-tools" aria-label="Formatting tools"><button type="button" onclick={() => blockFormat("h1")}>H1</button><button type="button" onclick={() => blockFormat("h2")}>H2</button><button type="button" onclick={() => formatSelection("bold")}>Bold</button><button type="button" onclick={() => formatSelection("italic")}>Italic</button><button type="button" onclick={() => formatSelection("insertUnorderedList")}>List</button><button type="button" onclick={() => blockFormat("blockquote")}>Quote</button><button type="button" onclick={() => blockFormat("pre")}>Code</button><button type="button" disabled={!selected} onclick={() => void (editRecording ? stopVoiceEdit() : startVoiceEdit())} aria-label={editRecording ? "Stop voice edit" : "Edit selection with voice"}>{editRecording ? "Stop" : "Voice edit"}</button></div>
+        <div class="markdown-tools" aria-label="Formatting tools"><button type="button" onclick={() => blockFormat("h1")}>H1</button><button type="button" onclick={() => blockFormat("h2")}>H2</button><button type="button" onclick={() => formatSelection("bold")}>Bold</button><button type="button" onclick={() => formatSelection("italic")}>Italic</button><button type="button" onclick={() => formatSelection("insertUnorderedList")}>List</button><button type="button" onclick={() => blockFormat("blockquote")}>Quote</button><button type="button" onclick={() => blockFormat("pre")}>Code</button><button type="button" disabled={!selected} onclick={() => void (editRecording ? stopVoiceEdit() : startVoiceEdit())} aria-label={editRecording ? "Stop voice edit" : "Edit selection with voice"}>{editRecording ? "Stop" : "Voice edit"}</button><button type="button" onclick={() => void summarize()} disabled={summarizing} aria-label="Summarize note">Summary</button><button type="button" onclick={() => void extractTasks()} disabled={extractingTasks} aria-label="Extract tasks">Tasks</button></div>
         <div bind:this={noteEditor} contenteditable="true" role="textbox" aria-multiline="true" tabindex="0" aria-label={`Edit ${selected.title || titleFor(selected.path)}`} data-placeholder="Start typing…" spellcheck="true" class="editor-pane" oninput={syncEditor} onkeydown={handleEditorKeydown} onselect={updateSelection} onmouseup={updateSelection} onkeyup={updateSelection}></div>
       </div>
-      <footer class="editor-stats"><span>{wordCount} words</span><span>{lineCount} lines</span><span>Markdown</span><span>{draftStatus}</span></footer>
-    {:else}<div class="empty-editor"><MaterialIcon name="sticky_note_2" size={30} /><h1>Your local vault</h1><p>Open a note or create one to start writing.</p></div>{/if}
-    {#if error}<p class="notes-error" role="alert">{error}</p>{/if}
-  </main>
-
-  <aside class="note-context" aria-label="Chat with note">
-    <div class="context-heading"><div><MaterialIcon name="forum" size={18} />{#if !contextCollapsed}<h2>Chat with note</h2>{/if}</div><button type="button" aria-label={contextCollapsed ? "Show note chat" : "Hide note chat"} onclick={() => { contextCollapsed = !contextCollapsed; }}><MaterialIcon name={contextCollapsed ? "left_panel_open" : "right_panel_close"} size={17} /></button></div>
-    {#if !contextCollapsed}
-      {#if selected}
-        <div class="note-actions" aria-label="Note AI actions"><button type="button" onclick={() => void summarize()} disabled={summarizing} aria-label="Summarize note"><MaterialIcon name="summarize" size={15} />Summarize</button><button type="button" onclick={() => void extractTasks()} disabled={extractingTasks} aria-label="Extract tasks"><MaterialIcon name="task_alt" size={15} />Extract tasks</button></div>
+      <div class="note-assistant" aria-label="Chat with note">
         {#if pendingTasks.length}
           <section class="task-suggestions" aria-label="Suggested tasks">
             <div class="suggestions-header"><span>Suggested tasks</span><button type="button" onclick={() => selectAllTasks(true)} aria-label="Select all">All</button><button type="button" onclick={() => selectAllTasks(false)} aria-label="Select none">None</button></div>
@@ -617,12 +590,15 @@
             <div class="suggestions-footer"><button type="button" class="apply" onclick={() => void addSelectedTasks()} disabled={!selectedTasks.some(Boolean)}>Add selected</button><button type="button" onclick={clearPendingTasks}>Ignore</button></div>
           </section>
         {/if}
-        {#if headings.length}<section class="note-outline" aria-label="Note outline"><span>Outline</span>{#each headings as heading (`${heading.level}-${heading.text}`)}<button type="button" style={`padding-left:${8 + (heading.level - 1) * 11}px`} onclick={() => focusHeading(heading)}>{heading.text}</button>{/each}</section>{/if}
-        <div class="note-chat" bind:this={chatScroller}>{#if !noteChat.length}<div class="chat-empty"><span class="chat-orb"><MaterialIcon name="auto_awesome" size={15} /></span><p>Ask Omi to understand this note, develop an idea, or draft a change.</p></div>{/if}{#each noteChat as message, index (`${message.role}-${index}`)}<article class="note-message" class:user={message.role === "user"}><span>{message.role === "user" ? "You" : "Omi"}</span>{#if message.role === "assistant"}<div>{@html renderMarkdown(message.text)}</div>{:else}<p>{message.text}</p>{/if}</article>{/each}</div>
-        <form class="note-composer" onsubmit={(event) => { event.preventDefault(); void askNote(); }}><textarea bind:value={notePrompt} onkeydown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void askNote(); } }} placeholder="Message Omi about this note" aria-label="Ask Omi about this note" disabled={asking}></textarea><button type="submit" disabled={asking || !notePrompt.trim()} aria-label="Send note chat"><MaterialIcon name={asking ? "progress_activity" : "arrow_upward"} size={16} /></button></form>
-      {:else}<p class="chat-empty">Open a note to use it as private local chat context.</p>{/if}
-    {/if}
-  </aside>
+        {#if latestNoteResponse || asking}
+          <article class="note-response" aria-live="polite"><header><span><MaterialIcon name="auto_awesome" size={14} />Omi</span>{#if asking}<MaterialIcon name="progress_activity" size={15} />{/if}</header>{#if latestNoteResponse}<div>{@html renderMarkdown(latestNoteResponse.text)}</div>{:else}<p>Thinking about this note…</p>{/if}</article>
+        {/if}
+      </div>
+      <footer class="editor-stats"><span>{wordCount} words</span><span>{lineCount} lines</span><span>Markdown</span><span>{draftStatus}</span></footer>
+    {:else}<div class="empty-editor"><MaterialIcon name="sticky_note_2" size={30} /><h1>Your local vault</h1><p>Open a note or create one to start writing.</p></div>{/if}
+    {#if error}<p class="notes-error" role="alert">{error}</p>{/if}
+  </main>
+
 </div>
 
 {#if noteMenu}
@@ -639,23 +615,21 @@
 {/snippet}
 
 <style>
-  .notes-shell { display:grid; grid-template-columns:250px minmax(0,1fr) 330px; height:100%; min-height:0; background:var(--bg); color:var(--text); transition:grid-template-columns .18s ease; }.notes-shell.tree-collapsed { grid-template-columns:46px minmax(0,1fr) 330px; }.notes-shell.context-collapsed { grid-template-columns:250px minmax(0,1fr) 46px; }.notes-shell.tree-collapsed.context-collapsed { grid-template-columns:46px minmax(0,1fr) 46px; }
-  .notes-tree,.note-context { min-width:0; background:var(--bg-sidebar); padding:12px 10px; overflow:auto; }.notes-tree { border-right:1px solid var(--border-subtle); }.note-context { border-left:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:13px; }
-  .notes-heading,.notes-heading div,.notes-heading button,.editor-header,.editor-controls,.context-heading,.context-heading > div,.review-modal header,.review-modal footer { display:flex; align-items:center; }.notes-heading { justify-content:space-between; min-height:28px; padding:0 3px 10px; font-size:13px; font-weight:700; }.notes-heading div,.editor-controls { gap:4px; }.notes-heading button,.context-heading button,.review-modal button { display:grid; place-items:center; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.notes-heading button,.context-heading button { width:27px; height:27px; }.notes-heading button:hover,.context-heading button:hover { background:var(--bg-hover); color:var(--text); }
+  .notes-shell { display:grid; grid-template-columns:250px minmax(0,1fr); height:100%; min-height:0; background:var(--bg); color:var(--text); transition:grid-template-columns .18s ease; }.notes-shell.tree-collapsed { grid-template-columns:46px minmax(0,1fr); }
+  .notes-tree { min-width:0; padding:12px 10px; overflow:auto; border-right:1px solid var(--border-subtle); background:var(--bg-sidebar); }
+  .notes-heading,.notes-heading div,.notes-heading button,.editor-header,.editor-controls,.review-modal header,.review-modal footer { display:flex; align-items:center; }.notes-heading { justify-content:space-between; min-height:28px; padding:0 3px 10px; font-size:13px; font-weight:700; }.notes-heading div,.editor-controls { gap:4px; }.notes-heading button,.review-modal button { display:grid; place-items:center; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.notes-heading button { width:27px; height:27px; }.notes-heading button:hover { background:var(--bg-hover); color:var(--text); }
   .new-note input { width:100%; border:0; outline:0; background:transparent; color:var(--text); font-size:12px; }.new-note { display:flex; gap:4px; margin:8px 0; padding:5px 7px; background:var(--bg-element); }.new-note button,.note-menu button { border:0; background:transparent; color:var(--text); font-size:12px; cursor:pointer; }.new-note button { padding:3px 5px; }.tree-list { margin-top:10px; font-size:12px; }.tree-list button,summary { display:flex; align-items:center; gap:7px; width:100%; border:0; padding:6px; background:transparent; color:var(--text-muted); text-align:left; cursor:pointer; }summary { list-style:none; }summary::-webkit-details-marker { display:none; }.tree-list button:hover,.tree-list button.active { background:var(--bg-hover); color:var(--text); }.tree-children { margin-left:10px; }.collapsed-new { display:grid; place-items:center; width:26px; height:26px; margin:4px 0 0; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.collapsed-new:hover { color:var(--text); }
-  .note-editor { min-width:0; display:flex; flex-direction:column; padding:19px clamp(26px,7vw,112px) 14px; overflow:hidden; }.editor-header { justify-content:space-between; max-width:768px; width:100%; margin:0 auto; color:var(--text-muted); font-size:11px; }.breadcrumb { display:flex; align-items:center; gap:6px; min-width:0; }.breadcrumb span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.editor-controls button { display:grid; place-items:center; width:27px; height:27px; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.editor-controls button:hover { background:var(--bg-hover); color:var(--text); }.draft-status { font-size:11px; }
-  .document-canvas { display:flex; flex:1; flex-direction:column; width:100%; max-width:768px; min-height:0; margin:28px auto 0; }.document-title { width:100%; margin:0 0 18px; border:0; outline:0; background:transparent; color:var(--text); font:700 clamp(30px,4vw,42px)/1.15 system-ui,sans-serif; letter-spacing:-.04em; }.markdown-tools { display:flex; align-items:center; gap:2px; width:max-content; max-width:100%; margin:0 0 14px; padding:3px; overflow:auto; background:var(--bg-element); }.markdown-tools button { flex:0 0 auto; border:0; background:transparent; color:var(--text-muted); padding:5px 8px; font-size:11px; cursor:pointer; }.markdown-tools button:hover { background:var(--bg-hover); color:var(--text); }.editor-pane { flex:1; min-height:0; width:100%; overflow:auto; outline:0; color:var(--text); font:16px/1.82 system-ui,sans-serif; tab-size:2; }.editor-pane:empty::before { color:var(--text-muted); content:attr(data-placeholder); pointer-events:none; }.editor-pane :global(h1),.editor-pane :global(h2),.editor-pane :global(h3),.editor-pane :global(p),.editor-pane :global(pre),.editor-pane :global(ul),.editor-pane :global(ol) { margin:0 0 .75em; }.editor-pane :global(pre) { padding:10px; background:var(--bg-element); overflow:auto; }.editor-stats { display:flex; gap:12px; max-width:768px; width:100%; margin:10px auto 0; color:var(--text-muted); font-size:11px; }
-  .context-heading { justify-content:space-between; gap:8px; min-height:28px; }.context-heading > div { gap:7px; }.context-heading h2 { margin:0; font-size:13px; }.note-outline { display:grid; gap:1px; max-height:158px; overflow:auto; padding:8px 0; border-top:1px solid var(--border-subtle); border-bottom:1px solid var(--border-subtle); }.note-outline > span { padding:0 7px 4px; color:var(--text-muted); font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }.note-outline button { display:block; overflow:hidden; padding:5px 7px; border:0; background:transparent; color:var(--text-muted); font-size:11px; line-height:1.35; text-align:left; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }.note-outline button:hover { background:var(--bg-hover); color:var(--text); }
-  .note-chat { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:14px; padding:3px 1px; }.chat-empty { display:grid; place-items:center; gap:10px; min-height:100%; margin:0; color:var(--text-muted); text-align:center; font-size:12px; line-height:1.6; }.chat-empty p { margin:0; }.chat-orb { display:grid; place-items:center; width:30px; height:30px; background:var(--bg-element); color:var(--text); }.note-message { align-self:flex-start; max-width:94%; color:var(--text); font-size:13px; line-height:1.6; overflow-wrap:anywhere; }.note-message.user { align-self:flex-end; padding:9px 11px; background:var(--bg-element); }.note-message > span { display:block; margin-bottom:5px; color:var(--text-muted); font-size:10px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; }.note-message p,.note-message :global(p) { margin:0 0 8px; }.note-message :global(p:last-child) { margin-bottom:0; }.note-message :global(pre) { overflow:auto; padding:9px; background:var(--bg-element); }.note-message :global(code) { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }.note-composer { display:flex; gap:7px; padding:9px; background:var(--bg-element); }.note-composer textarea { min-height:42px; flex:1; resize:none; border:0; outline:0; background:transparent; color:var(--text); font:12px/1.45 system-ui,sans-serif; }.note-composer button { display:grid; place-items:center; align-self:flex-end; width:28px; height:28px; border:0; background:var(--text); color:var(--bg); cursor:pointer; }.note-composer button:disabled { opacity:.35; cursor:default; }
+  .note-editor { position:relative; min-width:0; display:flex; flex-direction:column; padding:19px clamp(26px,7vw,112px) 14px; overflow:hidden; }.editor-header { justify-content:space-between; max-width:768px; width:100%; margin:0 auto; color:var(--text-muted); font-size:11px; }.breadcrumb { display:flex; align-items:center; gap:6px; min-width:0; }.breadcrumb span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.draft-status { font-size:11px; }
+  .document-canvas { display:flex; flex:1; flex-direction:column; width:100%; max-width:768px; min-height:0; margin:28px auto 0; padding-bottom:70px; box-sizing:border-box; }.document-title { width:100%; margin:0 0 18px; border:0; outline:0; background:transparent; color:var(--text); font:700 clamp(30px,4vw,42px)/1.15 system-ui,sans-serif; letter-spacing:-.04em; }.markdown-tools { display:flex; align-items:center; gap:2px; width:max-content; max-width:100%; margin:0 0 14px; padding:3px; overflow:auto; background:var(--bg-element); border-radius:8px; }.markdown-tools button { flex:0 0 auto; border:0; border-radius:5px; background:transparent; color:var(--text-muted); padding:5px 8px; font-size:11px; cursor:pointer; }.markdown-tools button:hover { background:var(--bg-hover); color:var(--text); }.editor-pane { flex:1; min-height:0; width:100%; overflow:auto; outline:0; color:var(--text); font:16px/1.82 system-ui,sans-serif; tab-size:2; }.editor-pane:empty::before { color:var(--text-muted); content:attr(data-placeholder); pointer-events:none; }.editor-pane :global(h1),.editor-pane :global(h2),.editor-pane :global(h3),.editor-pane :global(p),.editor-pane :global(pre),.editor-pane :global(ul),.editor-pane :global(ol) { margin:0 0 .75em; }.editor-pane :global(pre) { padding:10px; background:var(--bg-element); overflow:auto; }.editor-stats { display:flex; gap:12px; max-width:768px; width:100%; margin:10px auto 0; color:var(--text-muted); font-size:11px; }
+  .note-assistant { position:fixed; z-index:40; bottom:78px; left:50%; display:grid; gap:8px; width:min(560px,calc(100% - 32px)); transform:translateX(-50%); }.note-response,.task-suggestions { border:1px solid var(--border-subtle); border-radius:16px; background:var(--bg-element); box-shadow:0 8px 24px rgba(0,0,0,.12); }.note-response { max-height:220px; overflow:auto; padding:12px 14px; color:var(--text); font-size:13px; line-height:1.6; }.note-response header { display:flex; align-items:center; justify-content:space-between; margin-bottom:7px; color:var(--text-muted); font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }.note-response header span { display:flex; align-items:center; gap:5px; }.note-response p,.note-response :global(p) { margin:0 0 8px; }.note-response :global(p:last-child) { margin-bottom:0; }.note-response :global(pre) { overflow:auto; padding:9px; border-radius:7px; background:var(--bg); }.note-response :global(code) { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
   .empty { padding:12px 6px; color:var(--text-muted); font-size:12px; }.empty-editor { display:grid; place-content:center; justify-items:center; flex:1; text-align:center; }.empty-editor h1 { margin:10px 0 4px; }.empty-editor p,.notes-error { color:var(--text-muted); font-size:12px; }.empty-editor p { margin:0; }.notes-error { margin:8px 0 0; color:var(--danger); }
   .note-menu { position:fixed; z-index:90; min-width:152px; padding:4px; border:1px solid var(--border-strong); background:var(--bg-sidebar); box-shadow:0 12px 32px rgba(0,0,0,.28); }.note-menu button { display:flex; align-items:center; gap:7px; width:100%; padding:7px 8px; text-align:left; }.note-menu button:hover { background:var(--bg-hover); }
   .modal-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:24px; background:rgba(0,0,0,.48); }.review-modal { width:min(920px,100%); max-height:min(700px,calc(100vh - 48px)); display:flex; flex-direction:column; border:1px solid var(--border-strong); background:var(--bg); box-shadow:0 16px 48px rgba(0,0,0,.3); }.review-modal header,.review-modal footer { justify-content:space-between; padding:15px 18px; border-bottom:1px solid var(--border-subtle); }.review-modal h2,.review-modal p { margin:0; }.review-modal h2 { font-size:16px; }.review-modal header p { margin-top:3px; color:var(--text-muted); font-size:11px; }.review-modal footer { border-bottom:0; border-top:1px solid var(--border-subtle); }.review-modal footer button { padding:7px 10px; }.review-modal .apply { background:var(--accent); color:#fff; }
-  .note-actions { display:flex; gap:6px; padding:8px 0; border-bottom:1px solid var(--border-subtle); }.note-actions button { display:flex; align-items:center; gap:5px; flex:1; padding:6px 8px; border:0; background:var(--bg-element); color:var(--text); font-size:11px; cursor:pointer; }.note-actions button:disabled { opacity:.45; cursor:default; }.note-actions button:hover:not(:disabled) { background:var(--bg-hover); }
-  .task-suggestions { display:flex; flex-direction:column; gap:6px; padding:10px; background:var(--bg-element); border-radius:8px; margin:8px 0; }.suggestions-header { display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--text-muted); }.suggestions-header span { font-weight:600; text-transform:uppercase; letter-spacing:.05em; }.suggestions-header button { border:0; background:transparent; color:var(--text-muted); font-size:11px; cursor:pointer; }.suggestions-header button:hover { color:var(--text); }.task-row { display:flex; align-items:flex-start; gap:8px; font-size:12px; color:var(--text); cursor:pointer; }.task-row input { margin-top:3px; }.task-row span { flex:1; }.suggestions-footer { display:flex; justify-content:flex-end; gap:8px; margin-top:4px; }.suggestions-footer button { border:0; padding:6px 10px; border-radius:6px; background:var(--bg-hover); color:var(--text); font-size:11px; cursor:pointer; }.suggestions-footer button.apply { background:var(--accent); color:#fff; }.suggestions-footer button:disabled { opacity:.45; cursor:default; }
+  .task-suggestions { display:flex; flex-direction:column; gap:6px; padding:12px; }.suggestions-header { display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--text-muted); }.suggestions-header span { font-weight:600; text-transform:uppercase; letter-spacing:.05em; }.suggestions-header button { border:0; background:transparent; color:var(--text-muted); font-size:11px; cursor:pointer; }.suggestions-header button:hover { color:var(--text); }.task-row { display:flex; align-items:flex-start; gap:8px; font-size:12px; color:var(--text); cursor:pointer; }.task-row input { margin-top:3px; }.task-row span { flex:1; }.suggestions-footer { display:flex; justify-content:flex-end; gap:8px; margin-top:4px; }.suggestions-footer button { border:0; padding:6px 10px; border-radius:7px; background:var(--bg-hover); color:var(--text); font-size:11px; cursor:pointer; }.suggestions-footer button.apply { background:var(--accent); color:#fff; }.suggestions-footer button:disabled { opacity:.45; cursor:default; }
   .move-body { padding:18px; }.move-body label { display:block; font-size:12px; color:var(--text-muted); }.move-body input { width:100%; margin-top:6px; padding:8px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-element); color:var(--text); font-size:13px; }
   .tree-list details { margin:0; }.tree-list summary { list-style:none; cursor:pointer; font-weight:600; color:var(--text); }.tree-list summary::-webkit-details-marker { display:none; }.tree-list .tree-children { margin-left:12px; border-left:1px solid var(--border-subtle); padding-left:6px; }
 
 
-  @media (max-width:1080px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:230px minmax(0,1fr); }.notes-shell.context-collapsed,.notes-shell.tree-collapsed.context-collapsed { grid-template-columns:230px minmax(0,1fr); }.note-context { display:none; } }
+  @media (max-width:1080px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:230px minmax(0,1fr); } }
   @media (max-width:620px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:1fr; }.notes-tree { display:none; }.note-editor { padding:16px; }.document-canvas { margin-top:20px; }.editor-stats span:nth-last-child(-n+2) { display:none; } }
 </style>

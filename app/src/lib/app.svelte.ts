@@ -100,6 +100,7 @@ export const app = $state({
   globalSearchHints: {} as Record<string, string[]>,
   omnibarSearchResults: [] as unknown[],
   omnibarDraft: "" as string,
+  noteAssistantPrompt: "" as string,
   omnibarPendingMessage: "" as string,
   omnibarAttachments: [] as OmnibarAttachment[],
   omnibarModelPickerOpen: false,

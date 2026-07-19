@@ -42,7 +42,7 @@
     memories: { label: "Memories", placeholder: "Search memories…", accent: "#10b981", plus: "New memory", send: "Search", showModel: false, hints: ["People", "Projects", "Companies", "Tasks", "Search graph", "Recent memories"] },
     location: { label: "Location", placeholder: "Search location…", accent: "#84cc16", plus: "Add location", send: "Search", showModel: false, hints: ["Home", "Work", "Trips", "Places", "Recent locations"] },
     projects: { label: "Projects", placeholder: "Search projects…", accent: "#f97316", plus: "New project", send: "Search", showModel: false, hints: ["README", "Codebase", "Project files", "Search workspace", "Documents"] },
-    notes: { label: "Notes", placeholder: "Search notes…", accent: "#f59e0b", plus: "New note", send: "Search", showModel: false, hints: ["Daily notes", "Ideas", "Meeting notes", "Search notes", "New note"] },
+    notes: { label: "Notes", placeholder: "Ask Omi about this note…", accent: "#f59e0b", plus: "New note", send: "Send", showModel: false, hints: ["Summarize this note", "Find action items", "Develop this idea"] },
     tasks: { label: "Tasks", placeholder: "Search tasks…", accent: "#f43f5e", plus: "New task", send: "Search", showModel: false, hints: ["Today", "This week", "High priority", "Completed", "Create task"] },
     calendar: { label: "Calendar", placeholder: "Search calendar…", accent: "#0ea5e9", plus: "New event", send: "Search", showModel: false, hints: ["Today", "Next meeting", "Events", "Schedule", "This week"] },
     companions: { label: "Companions", placeholder: "Search companions…", accent: "#ec4899", plus: "New companion", send: "Search", showModel: false, hints: ["Omi", "New companion", "Edit companion", "Companion mode", "Personality"] },
@@ -110,6 +110,7 @@
   function clearAll() {
     query = "";
     app.omnibarDraft = "";
+    app.noteAssistantPrompt = "";
     app.globalSearchQuery = "";
     clearResults();
   }
@@ -562,6 +563,13 @@
       return;
     }
     if (!content) return;
+    if (contextKey === "notes") {
+      app.noteAssistantPrompt = content;
+      query = "";
+      app.globalSearchQuery = "";
+      clearResults();
+      return;
+    }
     app.globalSearchQuery = content;
     void runSearch(content).then(() => {
       if (results.length > 0) {

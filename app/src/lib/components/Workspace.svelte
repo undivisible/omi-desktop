@@ -267,6 +267,11 @@
   }
 
   async function selectProject(id: string) {
+    if (app.activeProjectId === id) {
+      app.activeProjectId = "";
+      projectInstructions = "";
+      return;
+    }
     app.activeProjectId = id;
     const project = app.projects.find((item) => item.id === id);
     projectInstructions = project?.instructions || "";
@@ -443,32 +448,36 @@
               <div class="h-full overflow-auto py-9 px-[clamp(24px,5vw,72px)] max-[720px]:py-6 max-[720px]:px-4">
                 <div class="flex items-end justify-between gap-6 max-w-[1120px] mx-auto mb-7 max-[720px]:flex-col max-[720px]:items-start">
                   <div><h1 class="m-0 text-[22px] tracking-tight">Projects</h1><p class="mt-1.5 text-text-muted text-[13px]">Shared local context for focused work.</p></div>
-                  <div class="flex gap-2 items-center"><input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} class="min-w-0 w-full border border-border-subtle bg-bg-elevated text-text text-[13px] py-2 px-2.5 rounded-lg" /><button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving} class="py-2 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default">Create</button></div>
+                  <div class="flex gap-2 items-center rounded-xl border border-border-subtle bg-bg-elevated p-1 shadow-[0_1px_2px_rgba(0,0,0,0.16)]"><input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} class="min-w-0 w-full border-0 bg-transparent text-text text-[13px] py-1.5 px-2 outline-none placeholder:text-text-muted" /><button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving} class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default">Create</button></div>
                 </div>
-                <div class="grid grid-cols-[minmax(200px,260px)_minmax(0,720px)] gap-10 max-w-[1120px] mx-auto max-[720px]:grid-cols-1 max-[720px]:gap-7">
-                  <div class="flex flex-col min-h-[180px] m-0 border-t border-b border-border-subtle" aria-label="Projects">
-                    {#each visibleProjects as project (project.id)}<button type="button" class="flex items-center justify-between gap-3 p-3 text-left rounded-lg mb-1 border-0 cursor-pointer text-xs transition-colors duration-100 {project.id === app.activeProjectId ? 'bg-bg-active' : 'bg-transparent hover:bg-bg-active'}" onclick={() => void selectProject(project.id)}><div class="flex items-center gap-2.5 min-w-0"><MaterialIcon name="folder" size={18} class="text-text-muted" /><span class="overflow-hidden text-ellipsis whitespace-nowrap text-text">{project.name}</span></div><small class="flex-[0_0_auto] text-text-muted text-[11px]">{project.files.length + project.sources.length} sources</small></button>{/each}
-                    {#if !visibleProjects.length}<p class="m-0 p-3 text-text-muted text-xs leading-relaxed">{app.globalSearchQuery ? "No matching projects." : "Create a project to give Omi shared context."}</p>{/if}
-                  </div>
-                  {#if activeProject}
-                    <section class="min-w-0">
-                      <header class="flex items-start justify-between gap-5 pb-6 border-b border-border-subtle max-[720px]:flex-col max-[720px]:items-start">
-                        <div><h2 class="m-0 text-[22px] tracking-tight">{activeProject.name}</h2><p class="mt-1.5 text-text-muted text-[13px]">Omi's local context is included automatically.</p></div>
-                        <div class="flex items-center gap-2 flex-wrap">
-                          <button type="button" class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer rounded-lg bg-bg-active text-text hover:bg-bg-element disabled:opacity-50 disabled:cursor-default" onclick={() => void chatWithProject()} disabled={projectSaving}><MaterialIcon name="chat" size={16} /> Chat</button>
-                          <button type="button" class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer rounded-lg bg-text text-bg hover:opacity-90 disabled:opacity-50 disabled:cursor-default" onclick={() => void addFilesToProject()} disabled={projectSaving}><MaterialIcon name="add" size={16} /> Add source</button>
+                <div class="flex flex-col gap-2 max-w-[1120px] mx-auto" aria-label="Projects">
+                  {#each visibleProjects as project (project.id)}
+                    <section class="rounded-xl border border-border-subtle bg-bg-elevated shadow-[0_1px_2px_rgba(0,0,0,0.16)]">
+                      <button type="button" class="flex w-full items-center justify-between gap-3 p-4 text-left border-0 rounded-xl bg-transparent cursor-pointer hover:bg-bg-active transition-colors duration-150" aria-expanded={project.id === app.activeProjectId} onclick={() => void selectProject(project.id)}>
+                        <span class="flex items-center gap-2.5 min-w-0"><MaterialIcon name="folder" size={18} class="text-text-muted" /><span class="overflow-hidden text-ellipsis whitespace-nowrap text-sm text-text">{project.name}</span></span>
+                        <span class="flex items-center gap-3 flex-none"><small class="text-text-muted text-[11px]">{project.files.length + project.sources.length} sources</small><MaterialIcon name={project.id === app.activeProjectId ? "expand_less" : "expand_more"} size={18} class="text-text-muted" /></span>
+                      </button>
+                      {#if project.id === app.activeProjectId}
+                        <div class="px-4 pb-4 border-t border-border-subtle">
+                          <div class="flex items-start justify-between gap-5 py-5 max-[720px]:flex-col max-[720px]:items-start">
+                            <div><p class="m-0 text-text-muted text-[13px]">Omi's local context is included automatically.</p></div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                              <button type="button" class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer rounded-lg bg-bg-active text-text hover:bg-bg-element disabled:opacity-50 disabled:cursor-default" onclick={() => void chatWithProject()} disabled={projectSaving}><MaterialIcon name="chat" size={16} /> Chat</button>
+                              <button type="button" class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer rounded-lg bg-text text-bg hover:opacity-90 disabled:opacity-50 disabled:cursor-default" onclick={() => void addFilesToProject()} disabled={projectSaving}><MaterialIcon name="add" size={16} /> Add source</button>
+                            </div>
+                          </div>
+                          <div class="flex gap-7 py-4 border-y border-border-subtle">
+                            <div class="grid gap-0.5"><strong class="text-sm text-text">{project.files.length + project.sources.length}</strong><span class="text-text-muted text-xs">sources</span></div>
+                            <div class="grid gap-0.5"><strong class="text-sm text-text">Local</strong><span class="text-text-muted text-xs">files and embeddings stay on this device</span></div>
+                          </div>
+                          <label for="project-instructions" class="block mt-5 mb-2 text-text text-[13px] font-semibold">Project instructions</label>
+                          <textarea id="project-instructions" bind:value={projectInstructions} placeholder="How should Omi use this project's context?" class="min-w-0 w-full min-h-[112px] resize-y leading-relaxed border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg outline-none focus:ring-1 focus:ring-text-muted"></textarea>
+                          <div class="flex justify-between items-center gap-4 mt-2"><span class="text-text-muted text-xs">Applied before project context.</span><button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default" onclick={() => void saveProjectInstructions()} disabled={projectSaving}>Save</button></div>
+                          <section class="mt-6" aria-label="Project sources"><h3 class="m-0 mb-2.5 text-text text-[13px]">Context</h3><ProjectSourcesPanel projectId={project.id} onSourceClick={(source) => showToast(`Source: ${source.title}`)} /></section>
                         </div>
-                      </header>
-                      <div class="flex gap-7 py-5 border-b border-border-subtle">
-                        <div class="grid gap-0.5"><strong class="text-sm text-text">{activeProject.files.length + activeProject.sources.length}</strong><span class="text-text-muted text-xs">sources</span></div>
-                        <div class="grid gap-0.5"><strong class="text-sm text-text">Local</strong><span class="text-text-muted text-xs">files and embeddings stay on this device</span></div>
-                      </div>
-                      <label for="project-instructions" class="block mt-6 mb-2 text-text text-[13px] font-semibold">Project instructions</label>
-                      <textarea id="project-instructions" bind:value={projectInstructions} placeholder="How should Omi use this project's context?" class="min-w-0 w-full min-h-[112px] resize-y leading-relaxed border border-border-subtle bg-bg-elevated text-text text-[13px] py-2 px-2.5 rounded-lg"></textarea>
-                      <div class="flex justify-between items-center gap-4 mt-2"><span class="text-text-muted text-xs">Applied before project context.</span><button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default" onclick={() => void saveProjectInstructions()} disabled={projectSaving}>Save</button></div>
-                      <section class="mt-7" aria-label="Project sources"><h3 class="m-0 mb-2.5 text-text text-[13px]">Context</h3><ProjectSourcesPanel projectId={activeProject.id} onSourceClick={(source) => showToast(`Source: ${source.title}`)} /></section>
+                      {/if}
                     </section>
-                  {:else}<div class="text-text-muted py-4.5 border-t border-b border-border-subtle">Create or select a project to set its context.</div>{/if}
+                  {:else}<div class="rounded-xl border border-border-subtle bg-bg-elevated p-5 text-text-muted shadow-[0_1px_2px_rgba(0,0,0,0.16)]">{app.globalSearchQuery ? "No matching projects." : "Create a project to give Omi shared context."}</div>{/each}
                 </div>
               </div>
             {:else if app.workspaceView === "notes"}
@@ -488,7 +497,7 @@
                     {#if !companionFormOpen}
                       <button
                         type="button"
-                        class="inline-flex items-center gap-1.5 py-2 px-2.5 border-0 text-xs cursor-pointer rounded-lg bg-bg-element text-text hover:bg-bg-active transition-all duration-200"
+                        class="inline-flex items-center gap-1.5 py-2 px-2.5 border border-border-subtle text-xs cursor-pointer rounded-lg bg-bg-elevated text-text hover:bg-bg-active transition-colors duration-150 shadow-[0_1px_2px_rgba(0,0,0,0.16)]"
                         onclick={() => (companionFormOpen = true)}
                       >
                         <MaterialIcon name="add" size={16} /> Add companion
@@ -496,105 +505,78 @@
                     {/if}
                   </div>
 
-                  {#if companionFormOpen}
-                    <form
-                      in:fade={{ duration: 160 }}
-                      onsubmit={(event) => { event.preventDefault(); void createCompanion(); }}
-                      class="mb-6 p-4 rounded-xl bg-bg-elevated border border-border-subtle"
-                    >
-                      <div class="flex flex-col gap-3">
-                        <input
-                          type="text"
-                          placeholder="Name"
-                          bind:value={newCompanionName}
-                          class="min-w-0 w-full border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg"
-                        />
-                        <textarea
-                          placeholder="Personality"
-                          bind:value={newCompanionPersonality}
-                          class="min-w-0 w-full min-h-[80px] resize-y border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg"
-                        ></textarea>
-                        <div class="flex items-center gap-2">
-                          <button
-                            type="submit"
-                            class="py-2 px-2.5 bg-text text-bg text-xs border-0 rounded-lg cursor-pointer hover:opacity-90 transition-all duration-200"
-                          >
-                            Create
-                          </button>
-                          <button
-                            type="button"
-                            class="py-2 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active transition-all duration-200"
-                            onclick={() => cancelCompanionForm()}
-                          >
-                            Cancel
-                          </button>
+                  <div class="flex flex-col gap-2 min-h-[180px] m-0" aria-label="Companions">
+                    {#if companionFormOpen}
+                      <form
+                        in:fade={{ duration: 160 }}
+                        onsubmit={(event) => { event.preventDefault(); void createCompanion(); }}
+                        class="p-4 rounded-xl bg-bg-elevated border border-border-subtle shadow-[0_1px_2px_rgba(0,0,0,0.16)]"
+                      >
+                        <div class="flex flex-col gap-3">
+                          <input
+                            type="text"
+                            placeholder="Name"
+                            bind:value={newCompanionName}
+                            class="min-w-0 w-full border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg outline-none focus:ring-1 focus:ring-text-muted"
+                          />
+                          <textarea
+                            placeholder="Personality"
+                            bind:value={newCompanionPersonality}
+                            class="min-w-0 w-full min-h-[80px] resize-y border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg outline-none focus:ring-1 focus:ring-text-muted"
+                          ></textarea>
+                          <div class="flex items-center gap-2">
+                            <button
+                              type="submit"
+                              class="py-2 px-2.5 bg-text text-bg text-xs border-0 rounded-lg cursor-pointer hover:opacity-90 transition-all duration-200"
+                            >
+                              Create
+                            </button>
+                            <button
+                              type="button"
+                              class="py-2 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active transition-all duration-200"
+                              onclick={() => cancelCompanionForm()}
+                            >
+                              Cancel
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    </form>
-                  {/if}
-
-                  <div class="flex flex-col min-h-[180px] m-0 border-t border-b border-border-subtle" aria-label="Companions">
+                      </form>
+                    {/if}
                     {#each app.companionThreads as companion (companion.id)}
-                      <div class="flex items-center justify-between gap-3 p-3 rounded-lg mb-1 bg-transparent hover:bg-bg-active transition-all duration-100">
+                      <section class="rounded-xl border border-border-subtle bg-bg-elevated shadow-[0_1px_2px_rgba(0,0,0,0.16)]">
+                        <button
+                          type="button"
+                          class="flex w-full items-center justify-between gap-3 p-4 text-left border-0 rounded-xl bg-transparent cursor-pointer hover:bg-bg-active transition-colors duration-150"
+                          aria-expanded={editingCompanionId === companion.id}
+                          onclick={() => editingCompanionId === companion.id ? cancelEditCompanion() : startEditCompanion(companion)}
+                        >
+                          <span class="min-w-0"><span class="block text-sm text-text truncate">{companion.title}</span><span class="block text-xs text-text-muted truncate">{companion.personality || "No personality set."}</span></span>
+                          <MaterialIcon name={editingCompanionId === companion.id ? "expand_less" : "expand_more"} size={18} class="flex-none text-text-muted" />
+                        </button>
                         {#if editingCompanionId === companion.id}
                           <form
                             in:fade={{ duration: 120 }}
                             onsubmit={(event) => { event.preventDefault(); void saveEditCompanion(); }}
-                            class="flex-1 min-w-0 flex flex-col gap-2"
+                            class="flex flex-col gap-3 px-4 pb-4 pt-4 border-t border-border-subtle"
                           >
                             <input
                               type="text"
                               bind:value={editingCompanionTitle}
-                              class="min-w-0 w-full border border-border-subtle bg-bg-element text-text text-[13px] py-1.5 px-2 rounded-lg"
+                              class="min-w-0 w-full border border-border-subtle bg-bg-element text-text text-[13px] py-1.5 px-2 rounded-lg outline-none focus:ring-1 focus:ring-text-muted"
                             />
                             <textarea
                               bind:value={editingCompanionPersonality}
-                              class="min-w-0 w-full min-h-[64px] resize-y border border-border-subtle bg-bg-element text-text text-[13px] py-1.5 px-2 rounded-lg"
+                              class="min-w-0 w-full min-h-[64px] resize-y border border-border-subtle bg-bg-element text-text text-[13px] py-1.5 px-2 rounded-lg outline-none focus:ring-1 focus:ring-text-muted"
                             ></textarea>
+                            <div class="flex items-center gap-2 flex-wrap">
+                              <button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active" onclick={() => openThread(companion.id)}><MaterialIcon name="chat" size={15} /> Chat</button>
+                              <button type="submit" class="py-1.5 px-2.5 bg-text text-bg text-xs border-0 rounded-lg cursor-pointer hover:opacity-90">Save</button>
+                              <button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active" onclick={() => cancelEditCompanion()}>Cancel</button>
+                              <button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active" onclick={() => void deleteCompanion(companion.id)}>Delete</button>
+                            </div>
                           </form>
-                          <div class="flex items-center gap-1.5 flex-none">
-                            <button
-                              type="button"
-                              class="p-1.5 rounded-full bg-bg-element text-text hover:bg-bg-active transition-all duration-200"
-                              aria-label="Save"
-                              onclick={() => void saveEditCompanion()}
-                            >
-                              <MaterialIcon name="check" size={16} />
-                            </button>
-                            <button
-                              type="button"
-                              class="p-1.5 rounded-full bg-bg-element text-text hover:bg-bg-active transition-all duration-200"
-                              aria-label="Cancel"
-                              onclick={() => cancelEditCompanion()}
-                            >
-                              <MaterialIcon name="close" size={16} />
-                            </button>
-                          </div>
-                        {:else}
-                          <div class="flex-1 min-w-0">
-                            <div class="text-sm text-text truncate">{companion.title}</div>
-                            <div class="text-xs text-text-muted truncate">{companion.personality || "No personality set."}</div>
-                          </div>
-                          <div class="flex items-center gap-1.5 flex-none">
-                            <button
-                              type="button"
-                              class="p-1.5 rounded-full bg-bg-element text-text hover:bg-bg-active transition-all duration-200"
-                              aria-label="Edit"
-                              onclick={() => startEditCompanion(companion)}
-                            >
-                              <MaterialIcon name="edit" size={16} />
-                            </button>
-                            <button
-                              type="button"
-                              class="p-1.5 rounded-full bg-bg-element text-text hover:bg-bg-active transition-all duration-200"
-                              aria-label="Delete"
-                              onclick={() => void deleteCompanion(companion.id)}
-                            >
-                              <MaterialIcon name="delete" size={16} />
-                            </button>
-                          </div>
                         {/if}
-                      </div>
+                      </section>
                     {:else}
                       <p class="m-0 p-3 text-text-muted text-xs leading-relaxed">No companions yet. Add one to start a focused conversation.</p>
                     {/each}
