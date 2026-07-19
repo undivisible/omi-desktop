@@ -116,6 +116,8 @@ fn resize_notch_panel(
                 return;
             };
             // SAFETY: raw_panel is the live NSPanel pointer stored by install_notch_panel, and this closure runs on the main thread.
+            // The panel is kept alive for the lifetime of the notch window and is only released when the app exits,
+            // so there is no window where the pointer could be dangling between scheduling and execution.
             let panel = unsafe { &*(raw_panel as *mut NSPanel) };
             panel.setIgnoresMouseEvents(false);
             panel.setAcceptsMouseMovedEvents(true);
@@ -145,6 +147,7 @@ fn hide_notch_panel(notch_window: &tauri::WebviewWindow) -> Result<(), String> {
         notch_window
             .run_on_main_thread(move || {
                 // SAFETY: raw_panel is the live NSPanel pointer stored by install_notch_panel, and this closure runs on the main thread.
+                // The panel lifetime is tied to the app, not the window, so it remains valid when this closure executes.
                 let panel = unsafe { &*(raw_panel as *mut NSPanel) };
                 panel.orderOut(None);
             })
@@ -172,7 +175,8 @@ fn install_notch_panel(notch_window: &tauri::WebviewWindow) -> Result<(), String
                 return;
             };
             // SAFETY: raw_window is the live NSWindow pointer returned by Tauri for this WebviewWindow,
-            // and this closure runs on the main thread.
+            // and this closure runs on the main thread. The window is held by the WebviewWindow handle
+            // passed into install_notch_panel, which keeps it alive for the duration of this call.
             let window = unsafe { &*(raw_window as *mut NSWindow) };
             let Some(content_view) = window.contentView() else {
                 return;
@@ -239,6 +243,7 @@ fn raise_notch_above_menu_bar(notch_window: &tauri::WebviewWindow) -> Result<(),
                     return;
                 };
                 // SAFETY: raw_panel is the live NSPanel pointer stored by install_notch_panel, and this closure runs on the main thread.
+                // The panel is app-lifetime and cannot be freed before this closure executes.
                 let panel = unsafe { &*(raw_panel as *mut NSPanel) };
                 panel.setLevel(NOTCH_WINDOW_LEVEL);
                 panel.setMovable(false);

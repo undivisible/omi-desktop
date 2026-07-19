@@ -1,11 +1,17 @@
 use super::*;
-use crate::memory::structs::db_path;
+use crate::memory::structs::{db_path, verify_omi_dir_within_home};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 impl MemoryDb {
     pub fn open() -> Result<Self, String> {
-        Self::open_at(db_path())
+        let path = db_path();
+        let dir = path
+            .parent()
+            .ok_or_else(|| "memory database has no parent directory".to_string())?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("create ~/.omi: {e}"))?;
+        verify_omi_dir_within_home(dir)?;
+        Self::open_at(path)
     }
 
     pub(crate) fn open_at(path: PathBuf) -> Result<Self, String> {

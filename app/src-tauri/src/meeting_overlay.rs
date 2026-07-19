@@ -46,7 +46,8 @@ fn apply_stealth(window: &tauri::WebviewWindow) {
         // Content protection: make the window invisible to screen recording,
         // screen sharing, and other process captures.
         // SAFETY: raw_window is the live NSWindow pointer returned by Tauri for this WebviewWindow,
-        // and this closure runs on the main thread.
+        // and this closure runs on the main thread. The WebviewWindow handle passed into
+        // apply_stealth keeps the underlying NSWindow alive for the duration of this call.
         let ns_window = unsafe { &*(raw_window as *mut NSWindow) };
         ns_window.setSharingType(NSWindowSharingType::None);
         // Hide from Mission Control and Spaces switching while still joining the

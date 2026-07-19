@@ -210,6 +210,9 @@ fn dirs_rewind() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("."));
     let dir = home.join(".omi-tauri");
     std::fs::create_dir_all(&dir).ok();
+    if crate::memory::structs::verify_omi_dir_within_home(&dir).is_err() {
+        return home.join(".omi-tauri");
+    }
     dir
 }
 

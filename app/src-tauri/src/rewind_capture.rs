@@ -38,11 +38,10 @@ pub struct RewindCaptureResult {
 }
 
 fn capture_root() -> Result<PathBuf, String> {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .ok_or_else(|| "Unable to determine the local Rewind storage path".to_string())?;
-    Ok(home.join(".omi-tauri").join("rewind").join("screenshots"))
+    let dir = crate::memory::structs::omi_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create omi dir: {e}"))?;
+    crate::memory::structs::verify_omi_dir_within_home(&dir)?;
+    Ok(dir.join("rewind").join("screenshots"))
 }
 
 fn frame_path(root: &Path, captured_at: DateTime<Local>) -> PathBuf {

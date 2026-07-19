@@ -172,7 +172,9 @@ fn scan_roots(home: &Path, custom: Option<&[String]>) -> Vec<(String, PathBuf)> 
             .iter()
             .filter_map(|n| {
                 let p = resolve_scan_root(home, n);
-                if p.is_dir() {
+                if validate_scan_root(&p).is_err() {
+                    None
+                } else if p.is_dir() {
                     Some((n.clone(), p))
                 } else {
                     None
@@ -192,6 +194,20 @@ fn resolve_scan_root(home: &Path, root: &str) -> PathBuf {
     } else {
         home.join(root)
     }
+}
+
+/// Reject scan roots that contain `..` components or are not absolute after expansion.
+fn validate_scan_root(path: &Path) -> Result<(), String> {
+    if path
+        .components()
+        .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err("Scan root cannot contain '..' components".into());
+    }
+    if !path.is_absolute() {
+        return Err("Scan root must resolve to an absolute path".into());
+    }
+    Ok(())
 }
 
 struct Hit {
@@ -653,5 +669,17 @@ mod tests {
             resolve_scan_root(home, "/tmp/work"),
             PathBuf::from("/tmp/work")
         );
+    }
+
+    #[test]
+    fn validate_scan_root_rejects_parent_dir_components() {
+        assert!(validate_scan_root(Path::new("/Users/omi/../etc")).is_err());
+        assert!(validate_scan_root(Path::new("/Users/omi/Projects/../etc")).is_err());
+    }
+
+    #[test]
+    fn validate_scan_root_accepts_clean_absolute_paths() {
+        assert!(validate_scan_root(Path::new("/Users/omi/Projects")).is_ok());
+        assert!(validate_scan_root(Path::new("/Applications")).is_ok());
     }
 }

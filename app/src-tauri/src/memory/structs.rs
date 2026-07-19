@@ -2,7 +2,7 @@
 //! Graph nodes/edges → BrainEngine pages/links + FTS.
 //! Chat history → custom SQLite table (same DB).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use gbrain::BrainEngine;
@@ -165,6 +165,24 @@ pub(crate) fn omi_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
     home.join(".omi-tauri")
+}
+
+/// Verify that a directory resolved from `~/.omi-tauri` has not been replaced
+/// by a symlink pointing outside the home directory. Call after `create_dir_all`.
+pub(crate) fn verify_omi_dir_within_home(dir: &Path) -> Result<(), String> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let canonical_home = std::fs::canonicalize(&home).unwrap_or(home);
+    let canonical_dir =
+        std::fs::canonicalize(dir).map_err(|e| format!("omi dir canonicalize: {e}"))?;
+    if !canonical_dir.starts_with(&canonical_home) {
+        return Err(format!(
+            "omi data directory resolved outside home: {}",
+            canonical_dir.display()
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn db_path() -> PathBuf {
