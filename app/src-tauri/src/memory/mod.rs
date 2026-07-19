@@ -58,7 +58,7 @@ mod tests {
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].text, "hello");
 
-        db.create_chat_thread("t-work", "Work").unwrap();
+        db.create_chat_thread("t-work", "Work", false).unwrap();
         db.append_chat(
             "t-work",
             &ChatMessage {
@@ -85,7 +85,8 @@ mod tests {
     fn chat_thread_archive_and_delete_keep_or_remove_local_records() {
         let dir = TempDir::new().unwrap();
         let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
-        db.create_chat_thread("t-delete", "Delete me").unwrap();
+        db.create_chat_thread("t-delete", "Delete me", false)
+            .unwrap();
         db.append_chat(
             "t-delete",
             &ChatMessage {
@@ -141,10 +142,20 @@ mod tests {
             .find(|thread| thread.id == "t-companion")
             .unwrap();
         assert!(!companion.pinned);
+        assert!(companion.is_companion);
         assert!(db.archive_chat_thread("t-companion").is_err());
         assert!(db.delete_chat_thread("t-companion").is_err());
 
-        db.create_chat_thread("t-project", "Project chat").unwrap();
+        db.create_chat_thread("t-custom-companion", "Custom", true)
+            .unwrap();
+        assert!(db
+            .list_chat_threads()
+            .unwrap()
+            .iter()
+            .any(|thread| thread.id == "t-custom-companion" && thread.is_companion));
+
+        db.create_chat_thread("t-project", "Project chat", false)
+            .unwrap();
         db.create_project("p-test", "Test", "Use the project instructions")
             .unwrap();
         db.add_project_item(
@@ -169,7 +180,8 @@ mod tests {
             .unwrap();
         assert!(!context.contains("Thursday"));
 
-        db.create_chat_thread("t-general", "General").unwrap();
+        db.create_chat_thread("t-general", "General", false)
+            .unwrap();
         db.brain()
             .put_page(
                 "scan-meta",

@@ -26,9 +26,12 @@
   type TreeEntry = { name: string; path: string; isDir: boolean; children?: TreeEntry[] };
   type NoteChatMessage = { role: "user" | "assistant"; text: string };
   type NoteMenu = { path: string; x: number; y: number };
+  type SlashCommand = { id: string; label: string; hint: string; icon: string; block: "h1" | "h2" | "h3" | "blockquote" | "ul" | "ol" | "pre" | "hr" };
 
   let notes = $state<NoteTreeItem[]>([]);
-  let tree = $derived(buildTree(notes));
+  let notebook = $state("");
+  let notebooks = $derived([...new Set(notes.map((note) => note.path.split("/").slice(0, -1).join("/")).filter(Boolean))].sort());
+  let visibleTree = $derived(buildTree(notebook ? notes.filter((note) => note.path.startsWith(`${notebook}/`)) : notes));
   let selected = $state<VaultNote | null>(null);
   let content = $state("");
   let results = $state<VaultNote[]>([]);
@@ -56,9 +59,25 @@
   let renameInput = $state<HTMLInputElement>();
   let editRecording = $state(false);
   let voiceSelection = $state<Range | null>(null);
+  let showSlash = $state(false);
+  let slashQuery = $state("");
+  let slashIndex = $state(0);
+  let slashPosition = $state({ top: 0, left: 0 });
+  let slashBlock = $state<HTMLElement | null>(null);
   let wordCount = $derived(content.trim() ? content.trim().split(/\s+/).length : 0);
   let lineCount = $derived(content ? content.split("\n").length : 0);
   let latestNoteResponse = $derived(noteChat.filter((message) => message.role === "assistant").at(-1));
+  const slashCommands: SlashCommand[] = [
+    { id: "h1", label: "Heading 1", hint: "Large section heading", icon: "H1", block: "h1" },
+    { id: "h2", label: "Heading 2", hint: "Medium section heading", icon: "H2", block: "h2" },
+    { id: "h3", label: "Heading 3", hint: "Small section heading", icon: "H3", block: "h3" },
+    { id: "ul", label: "Bullet list", hint: "Unordered list", icon: "•", block: "ul" },
+    { id: "ol", label: "Numbered list", hint: "Ordered list", icon: "1.", block: "ol" },
+    { id: "quote", label: "Quote", hint: "Block quotation", icon: "\"", block: "blockquote" },
+    { id: "code", label: "Code block", hint: "Preformatted code", icon: "</>", block: "pre" },
+    { id: "divider", label: "Divider", hint: "Horizontal rule", icon: "—", block: "hr" },
+  ];
+  let filteredSlashCommands = $derived(slashQuery ? slashCommands.filter((command) => `${command.id} ${command.label}`.toLowerCase().includes(slashQuery.toLowerCase())) : slashCommands);
 
   async function refresh() {
     loading = true;
@@ -99,7 +118,7 @@
     const query = app.globalSearchQuery.trim();
     if (!query) { results = []; return; }
     try {
-      results = (await searchNotes(query, 100)).map((hit) => ({ ...hit.note, body: "" }));
+      results = (await searchNotes(query, 100)).map((hit) => ({ ...hit.note, body: "" })).filter((note) => !notebook || note.path.startsWith(`${notebook}/`));
     } catch (cause) {
       error = cause instanceof Error ? cause.message : "Could not search notes.";
     }
@@ -229,8 +248,106 @@
   }
 
   function syncEditor() {
+    if (showSlash) {
+      const query = currentSlashQuery();
+      if (query === null) showSlash = false;
+      else { slashQuery = query; slashIndex = 0; }
+    }
     transformInlineMarkdown();
     if (noteEditor) content = editableHtmlToMarkdown(noteEditor.innerHTML);
+  }
+
+  function editorBlock(node: Node | null): HTMLElement | null {
+    let element = node?.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement | null;
+    while (element && element.parentElement !== noteEditor && element !== noteEditor) element = element.parentElement;
+    return element && element !== noteEditor ? element : null;
+  }
+
+  function ensureEditorBlock(range: Range): HTMLElement | null {
+    const block = editorBlock(range.startContainer);
+    if (block || !noteEditor) return block;
+    if (range.startContainer.nodeType === Node.TEXT_NODE && range.startContainer.parentElement === noteEditor) {
+      const text = range.startContainer as Text;
+      const paragraph = document.createElement("p");
+      text.replaceWith(paragraph);
+      paragraph.append(text);
+      return paragraph;
+    }
+    if (range.startContainer === noteEditor) {
+      const paragraph = document.createElement("p");
+      paragraph.innerHTML = "<br>";
+      noteEditor.append(paragraph);
+      return paragraph;
+    }
+    return null;
+  }
+
+  function setCaret(element: HTMLElement) {
+    const range = document.createRange();
+    range.setStart(element.firstChild ?? element, 0);
+    range.collapse(true);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+
+  function currentSlashQuery(): string | null {
+    if (!slashBlock) return null;
+    const slash = slashBlock.textContent?.lastIndexOf("/") ?? -1;
+    return slash === -1 ? null : (slashBlock.textContent ?? "").slice(slash + 1);
+  }
+
+  function openSlashMenu() {
+    window.setTimeout(() => {
+      const selection = window.getSelection();
+      if (!selection?.rangeCount) return;
+      const range = selection.getRangeAt(0);
+      const block = ensureEditorBlock(range);
+      if (!block) return;
+      const rect = range.getBoundingClientRect();
+      slashBlock = block;
+      slashPosition = { top: rect.bottom + 6, left: rect.left };
+      slashQuery = "";
+      slashIndex = 0;
+      showSlash = true;
+    }, 0);
+  }
+
+  function applySlashCommand(command: SlashCommand) {
+    const block = slashBlock;
+    showSlash = false;
+    slashBlock = null;
+    slashQuery = "";
+    if (!block) return;
+    if (command.block === "ul" || command.block === "ol") {
+      const list = document.createElement(command.block);
+      const item = document.createElement("li");
+      item.innerHTML = "<br>";
+      list.append(item);
+      block.replaceWith(list);
+      setCaret(item);
+    } else if (command.block === "pre") {
+      const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      code.textContent = "";
+      pre.append(code);
+      block.replaceWith(pre);
+      setCaret(code);
+    } else if (command.block === "hr") {
+      const rule = document.createElement("hr");
+      const paragraph = document.createElement("p");
+      paragraph.innerHTML = "<br>";
+      block.replaceWith(rule);
+      rule.after(paragraph);
+      setCaret(paragraph);
+    } else {
+      const next = document.createElement(command.block);
+      next.innerHTML = "<br>";
+      block.replaceWith(next);
+      setCaret(next);
+    }
+    noteEditor?.focus();
+    syncEditor();
   }
 
   function transformInlineMarkdown() {
@@ -274,8 +391,8 @@
   function transformBlock(event: KeyboardEvent) {
     if (event.key !== " ") return;
     const selection = window.getSelection();
-    const node = selection?.anchorNode;
-    const block = node?.parentElement?.closest("p,div");
+    const selectionRange = selection?.rangeCount ? selection.getRangeAt(0) : null;
+    const block = selectionRange ? ensureEditorBlock(selectionRange) : null;
     const marker = block?.textContent?.trim();
     const tag = marker === "#" ? "h1" : marker === "##" ? "h2" : marker === ">" ? "blockquote" : marker === "-" || marker === "*" ? "ul" : /^1\.$/.test(marker ?? "") ? "ol" : null;
     if (!block || !tag) return;
@@ -289,15 +406,22 @@
     } else {
       block.replaceWith(replacement);
     }
-    const range = document.createRange();
-    range.setStart(replacement, 0);
-    range.collapse(true);
+    const nextRange = document.createRange();
+    nextRange.setStart(replacement, 0);
+    nextRange.collapse(true);
     selection?.removeAllRanges();
-    selection?.addRange(range);
+    selection?.addRange(nextRange);
     syncEditor();
   }
 
   function handleEditorKeydown(event: KeyboardEvent) {
+    if (showSlash && filteredSlashCommands.length) {
+      if (event.key === "ArrowDown") { event.preventDefault(); slashIndex = (slashIndex + 1) % filteredSlashCommands.length; return; }
+      if (event.key === "ArrowUp") { event.preventDefault(); slashIndex = (slashIndex - 1 + filteredSlashCommands.length) % filteredSlashCommands.length; return; }
+      if (event.key === "Enter") { event.preventDefault(); applySlashCommand(filteredSlashCommands[slashIndex]); return; }
+    }
+    if (showSlash && event.key === "Escape") { showSlash = false; return; }
+    if (event.key === "/" && !showSlash) openSlashMenu();
     transformBlock(event);
     if (!(event.metaKey || event.ctrlKey)) return;
     const key = event.key.toLowerCase();
@@ -548,12 +672,12 @@
   onMount(() => { void refresh(); return () => { if (draftTimer) clearTimeout(draftTimer); }; });
 </script>
 
-<svelte:window onclick={() => { noteMenu = null; noteMenuFolder = null; }} onkeydown={(event) => { if (event.key === "Escape") { noteMenu = null; noteMenuFolder = null; cancelRename(); cancelMove(); clearPendingTasks(); } }} />
+<svelte:window onclick={() => { noteMenu = null; noteMenuFolder = null; }} onkeydown={(event) => { if (event.key === "Escape") { noteMenu = null; noteMenuFolder = null; showSlash = false; cancelRename(); cancelMove(); } }} />
 
 <div class:tree-collapsed={sidebarCollapsed} class="notes-shell">
   <aside class="notes-tree" aria-label="Note files">
     <div class="notes-heading">
-      {#if !sidebarCollapsed}<span>Notes</span>{/if}
+      {#if !sidebarCollapsed}<select bind:value={notebook} class="notebook-picker" aria-label="Notebook"><option value="">All notes</option>{#each notebooks as path (path)}<option value={path}>{path}</option>{/each}</select>{/if}
       <div><button type="button" aria-label={sidebarCollapsed ? "Expand notes" : "Collapse notes"} onclick={() => { sidebarCollapsed = !sidebarCollapsed; }}><MaterialIcon name={sidebarCollapsed ? "right_panel_open" : "left_panel_close"} size={17} /></button>{#if !sidebarCollapsed}<button type="button" aria-label="New folder" onclick={() => { newFolder = "New folder"; }}><MaterialIcon name="create_new_folder" size={17} /></button><button type="button" aria-label="New note" onclick={() => { newPath = "Untitled.md"; }}><MaterialIcon name="note_add" size={17} /></button>{/if}</div>
     </div>
     {#if !sidebarCollapsed}
@@ -563,7 +687,7 @@
       <div class="tree-list">
         {#if app.globalSearchQuery.trim()}{#each results as note (note.path)}<button type="button" class:active={selected?.path === note.path} onclick={() => requestSelect(note.path)} oncontextmenu={(event) => openNoteMenu(event, note.path)}><MaterialIcon name="description" size={15} />{note.title || titleFor(note.path)}</button>{/each}
         {:else if loading}<div class="empty">Loading notes…</div>
-        {:else}{#each tree as item (item.path)}{@render TreeItem(item, selected?.path)}{/each}{#if !tree.length}<div class="empty">Create your first note.</div>{/if}{/if}
+        {:else}{#each visibleTree as item (item.path)}{@render TreeItem(item, selected?.path)}{/each}{#if !visibleTree.length}<div class="empty">{notebook ? "No notes in this notebook." : "Create your first note."}</div>{/if}{/if}
       </div>
     {:else}
       <button class="collapsed-new" type="button" aria-label="New note" onclick={() => { sidebarCollapsed = false; newPath = "Untitled.md"; }}><MaterialIcon name="note_add" size={18} /></button>
@@ -579,17 +703,9 @@
       <div class="document-canvas">
         {#if renamePath === selected.path}<input class="document-title" bind:this={renameInput} bind:value={renameTitle} aria-label="Note title" onkeydown={(event) => { if (event.key === "Enter") void commitRename(); if (event.key === "Escape") cancelRename(); }} onblur={() => void commitRename()} />
         {:else}<h1 class="document-title" ondblclick={() => void beginRename(selected!.path)}>{selected.title || titleFor(selected.path)}</h1>{/if}
-        <div class="markdown-tools" aria-label="Formatting tools"><button type="button" onclick={() => blockFormat("h1")}>H1</button><button type="button" onclick={() => blockFormat("h2")}>H2</button><button type="button" onclick={() => formatSelection("bold")}>Bold</button><button type="button" onclick={() => formatSelection("italic")}>Italic</button><button type="button" onclick={() => formatSelection("insertUnorderedList")}>List</button><button type="button" onclick={() => blockFormat("blockquote")}>Quote</button><button type="button" onclick={() => blockFormat("pre")}>Code</button><button type="button" disabled={!selected} onclick={() => void (editRecording ? stopVoiceEdit() : startVoiceEdit())} aria-label={editRecording ? "Stop voice edit" : "Edit selection with voice"}>{editRecording ? "Stop" : "Voice edit"}</button><button type="button" onclick={() => void summarize()} disabled={summarizing} aria-label="Summarize note">Summary</button><button type="button" onclick={() => void extractTasks()} disabled={extractingTasks} aria-label="Extract tasks">Tasks</button></div>
-        <div bind:this={noteEditor} contenteditable="true" role="textbox" aria-multiline="true" tabindex="0" aria-label={`Edit ${selected.title || titleFor(selected.path)}`} data-placeholder="Start typing…" spellcheck="true" class="editor-pane" oninput={syncEditor} onkeydown={handleEditorKeydown} onselect={updateSelection} onmouseup={updateSelection} onkeyup={updateSelection}></div>
+        <div bind:this={noteEditor} contenteditable="true" role="textbox" aria-multiline="true" tabindex="0" aria-label={`Edit ${selected.title || titleFor(selected.path)}`} data-placeholder="Start typing… or type / for commands" spellcheck="true" class="editor-pane" oninput={syncEditor} onkeydown={handleEditorKeydown}></div>
       </div>
       <div class="note-assistant" aria-label="Chat with note">
-        {#if pendingTasks.length}
-          <section class="task-suggestions" aria-label="Suggested tasks">
-            <div class="suggestions-header"><span>Suggested tasks</span><button type="button" onclick={() => selectAllTasks(true)} aria-label="Select all">All</button><button type="button" onclick={() => selectAllTasks(false)} aria-label="Select none">None</button></div>
-            {#each pendingTasks as task, index (`task-${index}`)}<label class="task-row"><input type="checkbox" bind:checked={selectedTasks[index]} aria-label="Select task" /><span>{task}</span></label>{/each}
-            <div class="suggestions-footer"><button type="button" class="apply" onclick={() => void addSelectedTasks()} disabled={!selectedTasks.some(Boolean)}>Add selected</button><button type="button" onclick={clearPendingTasks}>Ignore</button></div>
-          </section>
-        {/if}
         {#if latestNoteResponse || asking}
           <article class="note-response" aria-live="polite"><header><span><MaterialIcon name="auto_awesome" size={14} />Omi</span>{#if asking}<MaterialIcon name="progress_activity" size={15} />{/if}</header>{#if latestNoteResponse}<div>{@html renderMarkdown(latestNoteResponse.text)}</div>{:else}<p>Thinking about this note…</p>{/if}</article>
         {/if}
@@ -600,6 +716,14 @@
   </main>
 
 </div>
+
+{#if showSlash && filteredSlashCommands.length}
+  <div class="slash-menu" style={`top:${slashPosition.top}px;left:${slashPosition.left}px`} role="menu" aria-label="Insert block">
+    {#each filteredSlashCommands as command, index (command.id)}
+      <button type="button" class:active={slashIndex === index} onmousedown={(event) => { event.preventDefault(); applySlashCommand(command); }} onmouseenter={() => { slashIndex = index; }}><span>{command.icon}</span><span><strong>{command.label}</strong><small>{command.hint}</small></span></button>
+    {/each}
+  </div>
+{/if}
 
 {#if noteMenu}
   <div class="note-menu" role="presentation" style={`left:${noteMenu.x}px;top:${noteMenu.y}px`} onpointerdown={(event) => event.stopPropagation()}><button type="button" onclick={() => void beginRename(noteMenu!.path)}><MaterialIcon name="edit" size={15} />Rename note</button><button type="button" onclick={() => { moveSource = noteMenu!.path; moveTarget = noteMenu!.path.split("/").slice(0, -1).join("/"); noteMenu = null; }}><MaterialIcon name="drive_file_move" size={15} />Move to folder</button><button type="button" onclick={() => { newPath = "Untitled.md"; noteMenu = null; }}><MaterialIcon name="note_add" size={15} />New note</button></div>
@@ -615,19 +739,19 @@
 {/snippet}
 
 <style>
-  .notes-shell { display:grid; grid-template-columns:250px minmax(0,1fr); height:100%; min-height:0; background:var(--bg); color:var(--text); transition:grid-template-columns .18s ease; }.notes-shell.tree-collapsed { grid-template-columns:46px minmax(0,1fr); }
-  .notes-tree { min-width:0; padding:12px 10px; overflow:auto; border-right:1px solid var(--border-subtle); background:var(--bg-sidebar); }
-  .notes-heading,.notes-heading div,.notes-heading button,.editor-header,.editor-controls,.review-modal header,.review-modal footer { display:flex; align-items:center; }.notes-heading { justify-content:space-between; min-height:28px; padding:0 3px 10px; font-size:13px; font-weight:700; }.notes-heading div,.editor-controls { gap:4px; }.notes-heading button,.review-modal button { display:grid; place-items:center; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.notes-heading button { width:27px; height:27px; }.notes-heading button:hover { background:var(--bg-hover); color:var(--text); }
-  .new-note input { width:100%; border:0; outline:0; background:transparent; color:var(--text); font-size:12px; }.new-note { display:flex; gap:4px; margin:8px 0; padding:5px 7px; background:var(--bg-element); }.new-note button,.note-menu button { border:0; background:transparent; color:var(--text); font-size:12px; cursor:pointer; }.new-note button { padding:3px 5px; }.tree-list { margin-top:10px; font-size:12px; }.tree-list button,summary { display:flex; align-items:center; gap:7px; width:100%; border:0; padding:6px; background:transparent; color:var(--text-muted); text-align:left; cursor:pointer; }summary { list-style:none; }summary::-webkit-details-marker { display:none; }.tree-list button:hover,.tree-list button.active { background:var(--bg-hover); color:var(--text); }.tree-children { margin-left:10px; }.collapsed-new { display:grid; place-items:center; width:26px; height:26px; margin:4px 0 0; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.collapsed-new:hover { color:var(--text); }
-  .note-editor { position:relative; min-width:0; display:flex; flex-direction:column; padding:19px clamp(26px,7vw,112px) 14px; overflow:hidden; }.editor-header { justify-content:space-between; max-width:768px; width:100%; margin:0 auto; color:var(--text-muted); font-size:11px; }.breadcrumb { display:flex; align-items:center; gap:6px; min-width:0; }.breadcrumb span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.draft-status { font-size:11px; }
-  .document-canvas { display:flex; flex:1; flex-direction:column; width:100%; max-width:768px; min-height:0; margin:28px auto 0; padding-bottom:70px; box-sizing:border-box; }.document-title { width:100%; margin:0 0 18px; border:0; outline:0; background:transparent; color:var(--text); font:700 clamp(30px,4vw,42px)/1.15 system-ui,sans-serif; letter-spacing:-.04em; }.markdown-tools { display:flex; align-items:center; gap:2px; width:max-content; max-width:100%; margin:0 0 14px; padding:3px; overflow:auto; background:var(--bg-element); border-radius:8px; }.markdown-tools button { flex:0 0 auto; border:0; border-radius:5px; background:transparent; color:var(--text-muted); padding:5px 8px; font-size:11px; cursor:pointer; }.markdown-tools button:hover { background:var(--bg-hover); color:var(--text); }.editor-pane { flex:1; min-height:0; width:100%; overflow:auto; outline:0; color:var(--text); font:16px/1.82 system-ui,sans-serif; tab-size:2; }.editor-pane:empty::before { color:var(--text-muted); content:attr(data-placeholder); pointer-events:none; }.editor-pane :global(h1),.editor-pane :global(h2),.editor-pane :global(h3),.editor-pane :global(p),.editor-pane :global(pre),.editor-pane :global(ul),.editor-pane :global(ol) { margin:0 0 .75em; }.editor-pane :global(pre) { padding:10px; background:var(--bg-element); overflow:auto; }.editor-stats { display:flex; gap:12px; max-width:768px; width:100%; margin:10px auto 0; color:var(--text-muted); font-size:11px; }
-  .note-assistant { position:fixed; z-index:40; bottom:78px; left:50%; display:grid; gap:8px; width:min(560px,calc(100% - 32px)); transform:translateX(-50%); }.note-response,.task-suggestions { border:1px solid var(--border-subtle); border-radius:16px; background:var(--bg-element); box-shadow:0 8px 24px rgba(0,0,0,.12); }.note-response { max-height:220px; overflow:auto; padding:12px 14px; color:var(--text); font-size:13px; line-height:1.6; }.note-response header { display:flex; align-items:center; justify-content:space-between; margin-bottom:7px; color:var(--text-muted); font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }.note-response header span { display:flex; align-items:center; gap:5px; }.note-response p,.note-response :global(p) { margin:0 0 8px; }.note-response :global(p:last-child) { margin-bottom:0; }.note-response :global(pre) { overflow:auto; padding:9px; border-radius:7px; background:var(--bg); }.note-response :global(code) { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  .notes-shell { display:grid; grid-template-columns:250px minmax(0,1fr); height:100%; min-height:0; background:var(--bg); color:var(--text); transition:grid-template-columns .18s var(--ease-out); }.notes-shell.tree-collapsed { grid-template-columns:46px minmax(0,1fr); }
+  .notes-tree { min-width:0; margin:10px 0 10px 10px; padding:12px 10px; overflow:auto; border:1px solid var(--border-subtle); border-radius:var(--radius-lg); background:var(--bg-elevated); }
+  .notes-heading,.notes-heading div,.notes-heading button,.editor-header,.editor-controls,.review-modal header,.review-modal footer { display:flex; align-items:center; }.notes-heading { justify-content:space-between; min-height:28px; padding:0 3px 10px; font-size:13px; font-weight:700; }.notes-heading div,.editor-controls { gap:4px; }.notes-heading button,.review-modal button { display:grid; place-items:center; border:0; background:transparent; color:var(--text-muted); cursor:pointer; }.notes-heading button { width:27px; height:27px; }.notes-heading button:hover { background:var(--bg-hover); color:var(--text); }.notebook-picker { min-width:0; max-width:144px; border:0; border-radius:7px; padding:5px 22px 5px 7px; appearance:auto; background:transparent; color:var(--text); font:700 13px var(--font); cursor:pointer; }.notebook-picker:hover,.notebook-picker:focus { outline:0; background:var(--bg-element); }
+  .new-note input { width:100%; border:0; outline:0; background:transparent; color:var(--text); font-size:12px; }.new-note { display:flex; gap:4px; margin:8px 0; padding:6px 8px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); background:var(--bg-element); }.new-note button,.note-menu button { border:0; background:transparent; color:var(--text); font-size:12px; cursor:pointer; }.new-note button { padding:3px 5px; }.tree-list { margin-top:10px; font-size:12px; }.tree-list button,summary { display:flex; align-items:center; gap:7px; width:100%; border:0; border-radius:7px; padding:6px 7px; background:transparent; color:var(--text-muted); text-align:left; cursor:pointer; transition:background-color var(--dur-fast) var(--ease-soft),color var(--dur-fast) var(--ease-soft); }summary { list-style:none; }summary::-webkit-details-marker { display:none; }.tree-list button:hover,.tree-list button.active,summary:hover { background:var(--bg-element); color:var(--text); }.tree-children { margin-left:10px; }.collapsed-new { display:grid; place-items:center; width:26px; height:26px; margin:4px 0 0; border:0; border-radius:7px; background:transparent; color:var(--text-muted); cursor:pointer; }.collapsed-new:hover { background:var(--bg-element); color:var(--text); }
+  .note-editor { position:relative; min-width:0; display:flex; flex-direction:column; padding:36px clamp(24px,5vw,72px) 14px; overflow:hidden; }.editor-header { justify-content:space-between; max-width:820px; width:100%; margin:0 auto; color:var(--text-muted); font-size:11px; }.breadcrumb { display:flex; align-items:center; gap:6px; min-width:0; padding:4px 0; }.breadcrumb span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }.draft-status { font-size:11px; }
+  .document-canvas { display:flex; flex:1; flex-direction:column; width:100%; max-width:820px; min-height:0; margin:16px auto 0; padding:12px 0 92px; box-sizing:border-box; }.document-title { width:100%; margin:0 0 20px; border:0; outline:0; background:transparent; color:var(--text); font:700 clamp(28px,4vw,40px)/1.15 var(--font); letter-spacing:-.04em; }.editor-pane { flex:1; min-height:0; width:100%; overflow:auto; outline:0; color:var(--text); font:16px/1.82 var(--font); tab-size:2; }.editor-pane:empty::before { color:var(--text-muted); content:attr(data-placeholder); pointer-events:none; }.editor-pane :global(h1) { margin:1.5em 0 .5em; padding-bottom:.35em; border-bottom:1px solid var(--border-subtle); font-size:2em; line-height:1.25; }.editor-pane :global(h2) { margin:1.25em 0 .45em; font-size:1.5em; line-height:1.3; }.editor-pane :global(h3) { margin:1em 0 .4em; font-size:1.2em; line-height:1.3; }.editor-pane :global(h4),.editor-pane :global(h5),.editor-pane :global(h6) { margin:.85em 0 .35em; }.editor-pane :global(p) { min-height:1.5em; margin:0 0 .15em; }.editor-pane :global(ul),.editor-pane :global(ol) { margin:.35em 0 .35em 1.5em; padding-left:1.2em; }.editor-pane :global(li) { margin:.1em 0; }.editor-pane :global(blockquote) { margin:.6em 0; border-left:3px solid var(--text-muted); padding:.2em 0 .2em 1em; color:var(--text-soft); font-style:italic; }.editor-pane :global(hr) { height:1px; margin:1.25em 0; border:0; background:var(--border-subtle); }.editor-pane :global(a) { color:var(--text); text-decoration:underline; }.editor-pane :global(pre) { padding:12px; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); background:var(--bg-element); overflow:auto; }.editor-pane :global(:not(pre) > code) { border-radius:4px; padding:.1em .35em; background:var(--bg-element); font-family:var(--mono); }.editor-stats { display:flex; gap:12px; max-width:820px; width:100%; margin:10px auto 0; color:var(--text-muted); font-size:11px; }
+  .slash-menu { position:fixed; z-index:80; width:240px; padding:5px; border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--bg-elevated); box-shadow:var(--shadow); }.slash-menu button { display:grid; grid-template-columns:28px minmax(0,1fr); align-items:center; gap:7px; width:100%; border:0; border-radius:7px; padding:7px; background:transparent; color:var(--text); text-align:left; cursor:pointer; }.slash-menu button:hover,.slash-menu button.active { background:var(--bg-element); }.slash-menu button > span:first-child { color:var(--text-muted); font:600 11px var(--mono); text-align:center; }.slash-menu strong,.slash-menu small { display:block; }.slash-menu strong { font-size:12px; font-weight:500; }.slash-menu small { margin-top:1px; color:var(--text-muted); font-size:10px; }
+  .note-assistant { position:fixed; z-index:40; bottom:78px; left:50%; display:grid; gap:8px; width:min(560px,calc(100% - 32px)); transform:translateX(-50%); }.note-response { border:1px solid var(--border-subtle); border-radius:var(--radius-lg); background:var(--bg-elevated); box-shadow:var(--shadow); max-height:220px; overflow:auto; padding:14px 16px; color:var(--text); font-size:13px; line-height:1.6; }.note-response header { display:flex; align-items:center; justify-content:space-between; margin-bottom:7px; color:var(--text-muted); font-size:10px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }.note-response header span { display:flex; align-items:center; gap:5px; }.note-response p,.note-response :global(p) { margin:0 0 8px; }.note-response :global(p:last-child) { margin-bottom:0; }.note-response :global(pre) { overflow:auto; padding:9px; border-radius:var(--radius-sm); background:var(--bg); }.note-response :global(code) { font-family:var(--mono); }
   .empty { padding:12px 6px; color:var(--text-muted); font-size:12px; }.empty-editor { display:grid; place-content:center; justify-items:center; flex:1; text-align:center; }.empty-editor h1 { margin:10px 0 4px; }.empty-editor p,.notes-error { color:var(--text-muted); font-size:12px; }.empty-editor p { margin:0; }.notes-error { margin:8px 0 0; color:var(--danger); }
-  .note-menu { position:fixed; z-index:90; min-width:152px; padding:4px; border:1px solid var(--border-strong); background:var(--bg-sidebar); box-shadow:0 12px 32px rgba(0,0,0,.28); }.note-menu button { display:flex; align-items:center; gap:7px; width:100%; padding:7px 8px; text-align:left; }.note-menu button:hover { background:var(--bg-hover); }
-  .modal-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:24px; background:rgba(0,0,0,.48); }.review-modal { width:min(920px,100%); max-height:min(700px,calc(100vh - 48px)); display:flex; flex-direction:column; border:1px solid var(--border-strong); background:var(--bg); box-shadow:0 16px 48px rgba(0,0,0,.3); }.review-modal header,.review-modal footer { justify-content:space-between; padding:15px 18px; border-bottom:1px solid var(--border-subtle); }.review-modal h2,.review-modal p { margin:0; }.review-modal h2 { font-size:16px; }.review-modal header p { margin-top:3px; color:var(--text-muted); font-size:11px; }.review-modal footer { border-bottom:0; border-top:1px solid var(--border-subtle); }.review-modal footer button { padding:7px 10px; }.review-modal .apply { background:var(--accent); color:#fff; }
-  .task-suggestions { display:flex; flex-direction:column; gap:6px; padding:12px; }.suggestions-header { display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--text-muted); }.suggestions-header span { font-weight:600; text-transform:uppercase; letter-spacing:.05em; }.suggestions-header button { border:0; background:transparent; color:var(--text-muted); font-size:11px; cursor:pointer; }.suggestions-header button:hover { color:var(--text); }.task-row { display:flex; align-items:flex-start; gap:8px; font-size:12px; color:var(--text); cursor:pointer; }.task-row input { margin-top:3px; }.task-row span { flex:1; }.suggestions-footer { display:flex; justify-content:flex-end; gap:8px; margin-top:4px; }.suggestions-footer button { border:0; padding:6px 10px; border-radius:7px; background:var(--bg-hover); color:var(--text); font-size:11px; cursor:pointer; }.suggestions-footer button.apply { background:var(--accent); color:#fff; }.suggestions-footer button:disabled { opacity:.45; cursor:default; }
+  .note-menu { position:fixed; z-index:90; min-width:152px; padding:4px; border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--bg-elevated); box-shadow:var(--shadow); }.note-menu button { display:flex; align-items:center; gap:7px; width:100%; border-radius:6px; padding:7px 8px; text-align:left; }.note-menu button:hover { background:var(--bg-hover); }
+  .modal-backdrop { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:24px; background:rgba(0,0,0,.48); }.review-modal { width:min(920px,100%); max-height:min(700px,calc(100vh - 48px)); display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--border-subtle); border-radius:var(--radius-lg); background:var(--bg-elevated); box-shadow:var(--shadow); }.review-modal header,.review-modal footer { justify-content:space-between; padding:15px 18px; border-bottom:1px solid var(--border-subtle); }.review-modal h2,.review-modal p { margin:0; }.review-modal h2 { font-size:16px; }.review-modal header p { margin-top:3px; color:var(--text-muted); font-size:11px; }.review-modal footer { border-bottom:0; border-top:1px solid var(--border-subtle); }.review-modal footer button { padding:7px 10px; }.review-modal .apply { background:var(--accent); color:#111; }
   .move-body { padding:18px; }.move-body label { display:block; font-size:12px; color:var(--text-muted); }.move-body input { width:100%; margin-top:6px; padding:8px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-element); color:var(--text); font-size:13px; }
-  .tree-list details { margin:0; }.tree-list summary { list-style:none; cursor:pointer; font-weight:600; color:var(--text); }.tree-list summary::-webkit-details-marker { display:none; }.tree-list .tree-children { margin-left:12px; border-left:1px solid var(--border-subtle); padding-left:6px; }
+  .tree-list details { margin:0; }.tree-list summary { list-style:none; cursor:pointer; font-weight:600; color:var(--text); }.tree-list summary::-webkit-details-marker { display:none; }.tree-list .tree-children { margin-left:12px; padding-left:6px; }
 
 
   @media (max-width:1080px) { .notes-shell,.notes-shell.tree-collapsed { grid-template-columns:230px minmax(0,1fr); } }

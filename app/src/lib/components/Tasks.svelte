@@ -6,6 +6,8 @@
   import type { Task } from "$lib/tauri";
   import { Select } from "kumo-svelte";
 
+  let { view = "list" }: { view?: "list" | "calendar" } = $props();
+
   let tasks = $state<Task[]>([]);
   let total = $state(0);
   let incomplete = $state(0);
@@ -57,6 +59,21 @@
         return grouped?.length ? [{ label, tasks: grouped }] : [];
       });
   });
+
+  const taskCalendarDays = $derived.by(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return Array.from({ length: 14 }, (_, index) => {
+      const date = new Date(today);
+      date.setDate(date.getDate() + index);
+      return { date, tasks: filteredTasks.filter((task) => taskCalendarDate(task)?.toDateString() === date.toDateString()) };
+    });
+  });
+
+  const unscheduledTasks = $derived(filteredTasks.filter((task) => {
+    const date = taskCalendarDate(task);
+    return !date || date < new Date(new Date().setHours(0, 0, 0, 0)) || date >= new Date(new Date().setHours(0, 0, 0, 0) + 14 * 86400000);
+  }));
 
   async function load() {
     loaded = false;
@@ -179,6 +196,16 @@
     return "Upcoming";
   }
 
+  function taskCalendarDate(task: Task): Date | null {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const raw = task.due_date || task.category;
+    if (raw === "today") return today;
+    if (raw === "tomorrow") { const date = new Date(today); date.setDate(date.getDate() + 1); return date; }
+    const date = raw ? new Date(raw) : null;
+    return date && !Number.isNaN(date.getTime()) ? date : null;
+  }
+
   function dueOf(task: Task): { label: string; cls: string } | null {
     const base = "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none whitespace-nowrap";
     const raw =
@@ -273,6 +300,37 @@
         <div class="text-[14px] font-medium text-[var(--text-soft)]">No tasks</div>
         <div class="text-[12px] text-[var(--text-muted)]">Create one from the omnibar or add it in chat.</div>
       </div>
+    {:else if view === "calendar"}
+      <div class="grid grid-cols-7 gap-2 max-[720px]:grid-cols-2">
+        {#each taskCalendarDays as day (day.date.toISOString())}
+          <section class="min-h-32 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2">
+            <div class="mb-2 text-[11px] font-semibold text-[var(--text-muted)]">{day.date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</div>
+            <div class="flex flex-col gap-1">
+              {#each day.tasks as task (task.id)}
+                <div class="group flex items-start gap-1.5 rounded-[7px] bg-[var(--bg-element)] p-1.5 {task.status === "complete" ? "opacity-45" : ""} {selectedId === task.id ? "ring-1 ring-[var(--border-focus)]" : ""}" role="button" tabindex="0" aria-label={`Task: ${task.title}`} onclick={() => { selectedId = task.id; }} onkeydown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectedId = task.id; } }}>
+                  <button type="button" class="mt-px flex shrink-0 border-0 bg-transparent p-0 {task.status === "complete" ? "text-[var(--accent)]" : "text-[var(--text-muted)] hover:text-[var(--accent)]"}" onclick={(event) => { event.stopPropagation(); void toggle(task.id); }} aria-label={task.status === "complete" ? "Mark incomplete" : "Mark complete"}><MaterialIcon name={task.status === "complete" ? "check_circle" : "radio_button_unchecked"} size={15} /></button>
+                  {#if editingId === task.id}
+                    <input type="text" bind:this={editEl} bind:value={editDraft} class="min-w-0 flex-1 rounded border border-[var(--border-focus)] bg-[var(--bg)] px-1 text-[11px] text-[var(--text)] outline-none" onkeydown={(event) => { event.stopPropagation(); if (event.key === "Enter") { event.preventDefault(); void saveRename(task.id); } else if (event.key === "Escape") editingId = null; }} onblur={() => { if (editingId === task.id) void saveRename(task.id); }} aria-label="Edit task title" />
+                  {:else}
+                    <button type="button" class="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left text-[11px] leading-snug text-[var(--text)] {task.status === "complete" ? "line-through" : ""}" ondblclick={(event) => { event.stopPropagation(); startEdit(task); }} aria-label="Task title">{task.title}</button>
+                  {/if}
+                  <button type="button" class="flex shrink-0 border-0 bg-transparent p-0 text-[var(--text-muted)] hover:text-[var(--danger)]" onclick={(event) => { event.stopPropagation(); void remove(task.id); }} aria-label="Delete task"><MaterialIcon name="close" size={12} /></button>
+                </div>
+              {/each}
+            </div>
+          </section>
+        {/each}
+      </div>
+      {#if unscheduledTasks.length}
+        <section class="mt-3">
+          <div class="mb-1.5 flex items-center gap-2 px-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]"><span>Unscheduled</span><span class="text-[var(--text-muted)]/60">{unscheduledTasks.length}</span></div>
+          <div class="flex flex-wrap gap-1.5">
+            {#each unscheduledTasks as task (task.id)}
+              <button type="button" class="rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text)] {task.status === "complete" ? "line-through opacity-45" : ""}" onclick={() => { selectedId = task.id; }} ondblclick={() => startEdit(task)}>{task.title}</button>
+            {/each}
+          </div>
+        </section>
+      {/if}
     {:else}
       <div class="flex flex-col gap-4">
         {#each taskGroups as group (group.label)}

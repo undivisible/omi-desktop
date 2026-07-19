@@ -35,7 +35,7 @@ export type AppScreen =
 export type TimelineView = "conversations" | "rewind" | "memories" | "location";
 
 /** Sub-views within the Workspace space. */
-export type WorkspaceView = "projects" | "notes" | "tasks" | "calendar" | "companions";
+export type WorkspaceView = "projects" | "notes" | "calendar" | "companions";
 
 /** Chat modes within the Chat space. */
 export type ChatMode = "chat" | "research" | "companion" | "project";
@@ -93,6 +93,9 @@ export const app = $state({
   screen: "chat" as AppScreen,
   timelineView: "conversations" as TimelineView,
   workspaceView: "projects" as WorkspaceView,
+  calendarMode: "events" as "events" | "tasks",
+  calendarView: "list" as "list" | "calendar",
+  calendarRefreshRequested: 0,
   settingsSection: "profile" as SettingsSection,
   globalSearchOpen: false,
   globalSearchQuery: "" as string,

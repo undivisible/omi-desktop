@@ -17,6 +17,7 @@ export type StoredChatThread = {
   pinned?: boolean;
   project_id?: string | null;
   personality?: string;
+  is_companion?: boolean;
 };
 
 export type ProjectItem = {
@@ -635,8 +636,8 @@ export async function getChatThreads(): Promise<StoredChatThread[]> {
   return invoke<StoredChatThread[]>("get_chat_threads");
 }
 
-export async function createChatThread(id: string, title: string): Promise<void> {
-  await invoke("create_chat_thread", { id, title });
+export async function createChatThread(id: string, title: string, isCompanion = false): Promise<void> {
+  await invoke("create_chat_thread", { id, title, isCompanion });
 }
 
 export async function renameChatThread(id: string, title: string): Promise<void> {

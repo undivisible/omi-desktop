@@ -32,7 +32,11 @@ function serialize(node: Node): string {
     case "pre": return `\`\`\`\n${element.textContent?.replace(/\n$/, "") ?? ""}\n\`\`\`\n`;
     case "h1":
     case "h2":
-    case "h3": return `${"#".repeat(Number(element.tagName[1]))} ${text()}\n`;
+    case "h3":
+    case "h4":
+    case "h5":
+    case "h6": return `${"#".repeat(Number(element.tagName[1]))} ${text()}\n`;
+    case "hr": return "---\n";
     case "blockquote": return text().split("\n").map((line) => `> ${line}`).join("\n") + "\n";
     case "a": {
       const href = element.getAttribute("href") ?? "";

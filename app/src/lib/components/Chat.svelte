@@ -66,20 +66,6 @@
   const streamingThreads = new Set<string>();
 
   onMount(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem("omi_companions") || "[]");
-      if (Array.isArray(stored)) app.companionThreads = stored;
-      for (const companion of app.companionThreads) {
-        const t = app.threads.find((thread) => thread.id === companion.id);
-        if (t) {
-          t.isCompanion = true;
-          if (companion.personality) t.personality = companion.personality;
-        }
-      }
-      const defaultCompanion = app.threads.find((thread) => thread.id === app.companionThreadId);
-      if (defaultCompanion) defaultCompanion.isCompanion = true;
-    } catch {}
-
     let unlistenTranscript: (() => void) | undefined;
     let unlistenError: (() => void) | undefined;
     let unlistenChatStream: (() => void) | undefined;
@@ -160,7 +146,8 @@
     }
     if (card.target === "workspace") {
       app.screen = "workspace";
-      app.workspaceView = card.kind === "note" ? "notes" : "tasks";
+      app.workspaceView = card.kind === "note" ? "notes" : "calendar";
+      if (card.kind !== "note") app.calendarMode = "tasks";
       return;
     }
     if (card.target === "timeline") {
@@ -213,7 +200,7 @@
         const id = meta.id;
         const thread = { id, title: meta.title, preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true, personality: meta.personality };
         try {
-          await createChatThread(id, thread.title);
+          await createChatThread(id, thread.title, true);
           app.threads = [thread, ...app.threads];
           openThread(id);
         } catch (err) {
@@ -230,7 +217,7 @@
     const id = `t-${Date.now()}`;
     const thread = { id, title: "Omi", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true };
     try {
-      await createChatThread(id, thread.title);
+      await createChatThread(id, thread.title, true);
       app.threads = [thread, ...app.threads];
       app.companionThreadId = id;
       app.settings.companionThreadId = id;
@@ -330,7 +317,7 @@
     const id = `t-${Date.now()}`;
     const thread = { id, title: name, preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true, personality };
     try {
-      await createChatThread(id, thread.title);
+      await createChatThread(id, thread.title, true);
       void setChatThreadPersonality(id, personality).catch(() => {});
       app.threads = [thread, ...app.threads];
       app.companionThreads = [...app.companionThreads, { id, title: name, personality }];
@@ -648,7 +635,7 @@
       } else if (app.chatMode === "companion") {
         thread = { ...thread, title: "Omi", projectId: null, isCompanion: true };
       }
-      await createChatThread(thread.id, thread.title);
+      await createChatThread(thread.id, thread.title, thread.isCompanion);
       if (thread.projectId) await linkProjectChat(thread.projectId, thread.id);
       app.threads = [thread, ...app.threads];
       app.activeThreadId = thread.id;
@@ -831,10 +818,6 @@
     app.omnibarPendingMessage = "";
     app.omnibarDraft = pending;
     void send();
-  });
-
-  $effect(() => {
-    localStorage.setItem("omi_companions", JSON.stringify(app.companionThreads));
   });
 
   $effect(() => {
@@ -1385,6 +1368,7 @@
     width: 100%;
     gap: 8px;
     grid-template-columns: repeat(var(--cols), 1fr);
+    grid-auto-rows: 92px;
   }
   .current-card {
     display: flex;
@@ -1397,6 +1381,7 @@
     background: var(--bg-element);
     color: var(--text);
     cursor: pointer;
+    height: 100%;
     opacity: 0;
     transform: translateY(4px) scale(0.98);
     animation: card-in 220ms ease-out forwards;

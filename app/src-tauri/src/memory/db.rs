@@ -90,7 +90,8 @@ impl MemoryDb {
                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
                 archived INTEGER NOT NULL DEFAULT 0,
                 pinned INTEGER NOT NULL DEFAULT 0,
-                personality TEXT NOT NULL DEFAULT ''
+                personality TEXT NOT NULL DEFAULT '',
+                is_companion INTEGER NOT NULL DEFAULT 0
             );",
         )
         .map_err(|e| format!("chat threads: {e}"))?;
@@ -142,14 +143,30 @@ impl MemoryDb {
             )
             .map_err(|e| format!("chat threads migration: {e}"))?;
         }
+        let has_companion = conn
+            .prepare("PRAGMA table_info(chat_threads)")
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get::<_, String>(1))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| format!("chat threads schema: {e}"))?
+            .iter()
+            .any(|column| column == "is_companion");
+        if !has_companion {
+            conn.execute(
+                "ALTER TABLE chat_threads ADD COLUMN is_companion INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .map_err(|e| format!("chat threads migration: {e}"))?;
+        }
         conn.execute(
             "INSERT OR IGNORE INTO chat_threads (id, title, personality) VALUES ('t-welcome', 'Welcome', '')",
             [],
         )
         .map_err(|e| format!("welcome thread: {e}"))?;
         conn.execute(
-            "INSERT INTO chat_threads (id, title, archived, pinned, personality) VALUES ('t-companion', 'Companion', 0, 0, '')
-             ON CONFLICT(id) DO UPDATE SET title = 'Companion', archived = 0, pinned = 0, personality = COALESCE(personality, '')",
+            "INSERT INTO chat_threads (id, title, archived, pinned, personality, is_companion) VALUES ('t-companion', 'Companion', 0, 0, '', 1)
+             ON CONFLICT(id) DO UPDATE SET title = 'Companion', archived = 0, pinned = 0, personality = COALESCE(personality, ''), is_companion = 1",
             [],
         )
         .map_err(|e| format!("companion thread: {e}"))?;

@@ -101,6 +101,8 @@ pub struct ChatThread {
     pub archived: bool,
     pub pinned: bool,
     pub personality: String,
+    #[serde(default)]
+    pub is_companion: bool,
     pub messages: Vec<ChatMessage>,
 }
 

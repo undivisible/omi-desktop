@@ -319,7 +319,7 @@ impl MemoryDb {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, title, updated_at, archived, pinned, personality FROM chat_threads
+                "SELECT id, title, updated_at, archived, pinned, personality, is_companion FROM chat_threads
                  WHERE archived = 0 ORDER BY pinned DESC, updated_at DESC, id DESC",
             )
             .map_err(|e| e.to_string())?;
@@ -332,6 +332,7 @@ impl MemoryDb {
                     row.get::<_, i64>(3)? != 0,
                     row.get::<_, i64>(4)? != 0,
                     row.get::<_, String>(5)?,
+                    row.get::<_, i64>(6)? != 0,
                 ))
             })
             .map_err(|e| e.to_string())?;
@@ -342,29 +343,37 @@ impl MemoryDb {
         drop(conn);
         threads
             .into_iter()
-            .map(|(id, title, updated_at, archived, pinned, personality)| {
-                Ok(ChatThread {
-                    messages: self.list_chat_for_thread(&id)?,
-                    id,
-                    title,
-                    updated_at,
-                    archived,
-                    pinned,
-                    personality,
-                })
-            })
+            .map(
+                |(id, title, updated_at, archived, pinned, personality, is_companion)| {
+                    Ok(ChatThread {
+                        messages: self.list_chat_for_thread(&id)?,
+                        id,
+                        title,
+                        updated_at,
+                        archived,
+                        pinned,
+                        personality,
+                        is_companion,
+                    })
+                },
+            )
             .collect()
     }
 
-    pub fn create_chat_thread(&self, id: &str, title: &str) -> Result<(), String> {
+    pub fn create_chat_thread(
+        &self,
+        id: &str,
+        title: &str,
+        is_companion: bool,
+    ) -> Result<(), String> {
         if id == "t-companion" {
             return Err("the companion chat is created automatically".to_string());
         }
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "INSERT INTO chat_threads (id, title, personality) VALUES (?1, ?2, '')
-             ON CONFLICT(id) DO UPDATE SET title = excluded.title, updated_at = datetime('now')",
-            params![id, title],
+            "INSERT INTO chat_threads (id, title, personality, is_companion) VALUES (?1, ?2, '', ?3)
+             ON CONFLICT(id) DO UPDATE SET title = excluded.title, is_companion = MAX(chat_threads.is_companion, excluded.is_companion), updated_at = datetime('now')",
+            params![id, title, i64::from(is_companion)],
         )
         .map_err(|e| e.to_string())?;
         Ok(())

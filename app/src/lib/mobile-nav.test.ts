@@ -13,8 +13,8 @@ test("timeline sub nav includes four views", () => {
   expect(timelineSubNav.map((item) => item.label).join(",")).toBe("Conversations,Timeline,Memories,Location");
 });
 
-test("workspace sub nav includes five views", () => {
-  expect(workspaceSubNav.map((item) => item.label).join(",")).toBe("Projects,Companions,Notes,Tasks,Calendar");
+test("workspace sub nav includes one calendar view", () => {
+  expect(workspaceSubNav.map((item) => item.label).join(",")).toBe("Projects,Companions,Notes,Calendar");
 });
 
 test("every nav item carries an icon and a non-empty label", () => {

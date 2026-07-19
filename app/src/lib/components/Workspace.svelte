@@ -11,12 +11,11 @@
     type ChatMode,
   } from "$lib/app.svelte";
   import { isPlaceholderThread } from "$lib/thread-placeholders";
-  import { fade } from "svelte/transition";
+  import { fade, slide } from "svelte/transition";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import TopBar from "$lib/components/TopBar.svelte";
   import Omnibar from "$lib/components/Omnibar.svelte";
   import Rewind from "$lib/components/Rewind.svelte";
-  import Tasks from "$lib/components/Tasks.svelte";
   import Chat from "./Chat.svelte";
   import Notes from "./Notes.svelte";
   import Calendar from "./Calendar.svelte";
@@ -46,6 +45,7 @@
     getTrialMetadata,
     listLocationMemories,
     setChatThreadPersonality,
+    setChatThreadPinned,
     type LocationMemory,
   } from "$lib/tauri";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -68,6 +68,7 @@
   let editingCompanionId = $state("");
   let editingCompanionTitle = $state("");
   let editingCompanionPersonality = $state("");
+  let editingCompanionPinned = $state(false);
 
   async function refreshHelpUnread() {
     if (!app.settings.authToken) return;
@@ -165,11 +166,19 @@
     try {
       app.settings.languages = [...new Set((app.settings.languages || []).map((l) => l === "Chinese" ? "Chinese (Simplified)" : l))];
       const storedThreads = await getChatThreads();
+      let legacyCompanions: { id: string }[] = [];
+      try {
+        const stored = JSON.parse(localStorage.getItem("omi_companions") || "[]");
+        if (Array.isArray(stored)) legacyCompanions = stored.filter((item): item is { id: string } => typeof item === "object" && item !== null && "id" in item && typeof item.id === "string");
+      } catch {}
+      const companionIds = new Set([app.settings.companionThreadId || "t-companion", ...legacyCompanions.map((companion) => companion.id)]);
+      await Promise.all(storedThreads
+        .filter((thread) => thread.id !== "t-companion" && !thread.is_companion && companionIds.has(thread.id))
+        .map((thread) => createChatThread(thread.id, thread.title, true)));
       const raw = app.settings as SettingsWithKeys;
       if (raw.providerKeys && typeof raw.providerKeys === "object") {
         app.providerKeys = raw.providerKeys;
       }
-      const companionIds = new Set([app.settings.companionThreadId || "t-companion", ...app.companionThreads.map((c) => c.id)]);
       app.threads = storedThreads
         .filter((thread) => !isPlaceholderThread(thread))
         .map((thread) => ({
@@ -181,10 +190,11 @@
           embeds: [],
           pinned: thread.pinned ?? false,
           projectId: thread.project_id,
-          isCompanion: companionIds.has(thread.id),
+          isCompanion: thread.is_companion || companionIds.has(thread.id),
           personality: thread.personality,
         }));
       app.companionThreadId = app.settings.companionThreadId || "t-companion";
+      app.companionThreads = app.threads.filter((thread) => thread.isCompanion).map((thread) => ({ id: thread.id, title: thread.title, personality: thread.personality || "" }));
       const generalThread = app.threads.find((thread) => !thread.isCompanion);
       app.activeThreadId = generalThread?.id || "";
       app.projects = await listProjects();
@@ -218,7 +228,7 @@
     }
     const id = `t-${Date.now()}`;
     const thread = { id, title: companion ? "Companion" : "New chat", preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: companion ? null : app.activeProjectId || null, isCompanion: companion };
-    try { await createChatThread(id, thread.title); } catch (err) { showToast(err instanceof Error ? err.message : "Could not create chat"); return; }
+    try { await createChatThread(id, thread.title, companion); } catch (err) { showToast(err instanceof Error ? err.message : "Could not create chat"); return; }
     if (thread.projectId) await linkProjectChat(thread.projectId, id);
     app.threads = [thread, ...app.threads];
     app.activeThreadId = id;
@@ -358,7 +368,7 @@
     const personality = newCompanionPersonality.trim();
     const id = `t-${Date.now()}`;
     try {
-      await createChatThread(id, name);
+      await createChatThread(id, name, true);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not create companion");
       return;
@@ -382,12 +392,14 @@
     editingCompanionId = companion.id;
     editingCompanionTitle = companion.title;
     editingCompanionPersonality = companion.personality;
+    editingCompanionPinned = app.threads.find((thread) => thread.id === companion.id)?.pinned ?? false;
   }
 
   function cancelEditCompanion() {
     editingCompanionId = "";
     editingCompanionTitle = "";
     editingCompanionPersonality = "";
+    editingCompanionPinned = false;
   }
 
   async function saveEditCompanion() {
@@ -397,14 +409,16 @@
     if (!title) return;
     const personality = editingCompanionPersonality.trim();
     app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, title, personality } : c));
-    app.threads = app.threads.map((t) => (t.id === id ? { ...t, title, personality } : t));
+    app.threads = app.threads.map((t) => (t.id === id ? { ...t, title, personality, pinned: editingCompanionPinned } : t));
     void setChatThreadPersonality(id, personality).catch(() => {});
+    void setChatThreadPinned(id, editingCompanionPinned).catch(() => {});
     try {
       await renameChatThread(id, title);
     } catch {}
     editingCompanionId = "";
     editingCompanionTitle = "";
     editingCompanionPersonality = "";
+    editingCompanionPinned = false;
   }
 
   async function deleteCompanion(id: string) {
@@ -446,10 +460,6 @@
           {:else if app.screen === "workspace"}
             {#if app.workspaceView === "projects"}
               <div class="h-full overflow-auto py-9 px-[clamp(24px,5vw,72px)] max-[720px]:py-6 max-[720px]:px-4">
-                <div class="flex items-end justify-between gap-6 max-w-[1120px] mx-auto mb-7 max-[720px]:flex-col max-[720px]:items-start">
-                  <div><h1 class="m-0 text-[22px] tracking-tight">Projects</h1><p class="mt-1.5 text-text-muted text-[13px]">Shared local context for focused work.</p></div>
-                  <div class="flex gap-2 items-center rounded-xl border border-border-subtle bg-bg-elevated p-1 shadow-[0_1px_2px_rgba(0,0,0,0.16)]"><input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} class="min-w-0 w-full border-0 bg-transparent text-text text-[13px] py-1.5 px-2 outline-none placeholder:text-text-muted" /><button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving} class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active disabled:opacity-50 disabled:cursor-default">Create</button></div>
-                </div>
                 <div class="flex flex-col gap-2 max-w-[1120px] mx-auto" aria-label="Projects">
                   {#each visibleProjects as project (project.id)}
                     <section class="rounded-xl border border-border-subtle bg-bg-elevated shadow-[0_1px_2px_rgba(0,0,0,0.16)]">
@@ -458,7 +468,7 @@
                         <span class="flex items-center gap-3 flex-none"><small class="text-text-muted text-[11px]">{project.files.length + project.sources.length} sources</small><MaterialIcon name={project.id === app.activeProjectId ? "expand_less" : "expand_more"} size={18} class="text-text-muted" /></span>
                       </button>
                       {#if project.id === app.activeProjectId}
-                        <div class="px-4 pb-4 border-t border-border-subtle">
+                        <div in:slide={{ duration: 160 }} out:slide={{ duration: 120 }} class="px-4 pb-4 border-t border-border-subtle">
                           <div class="flex items-start justify-between gap-5 py-5 max-[720px]:flex-col max-[720px]:items-start">
                             <div><p class="m-0 text-text-muted text-[13px]">Omi's local context is included automatically.</p></div>
                             <div class="flex items-center gap-2 flex-wrap">
@@ -478,101 +488,60 @@
                       {/if}
                     </section>
                   {:else}<div class="rounded-xl border border-border-subtle bg-bg-elevated p-5 text-text-muted shadow-[0_1px_2px_rgba(0,0,0,0.16)]">{app.globalSearchQuery ? "No matching projects." : "Create a project to give Omi shared context."}</div>{/each}
+                  <div class="flex w-full items-center gap-2 rounded-xl border border-border-subtle bg-bg-elevated p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.16)]">
+                    <MaterialIcon name="add" size={18} class="ml-1 text-text-muted" />
+                    <input bind:value={projectName} placeholder="New project" aria-label="New project name" onkeydown={(event) => { if (event.key === "Enter") void createNewProject(); }} class="min-w-0 flex-1 border-0 bg-transparent text-text text-[13px] py-2 px-1 outline-none placeholder:text-text-muted" />
+                    <button type="button" onclick={() => void createNewProject()} disabled={!projectName.trim() || projectSaving} class="py-2 px-3 bg-text text-bg text-xs border-0 rounded-lg cursor-pointer hover:opacity-90 disabled:opacity-50 disabled:cursor-default">Create</button>
+                  </div>
                 </div>
               </div>
             {:else if app.workspaceView === "notes"}
               <div class="flex-1 min-h-0 max-w-none flex flex-col"><Notes /></div>
-            {:else if app.workspaceView === "tasks"}
-              <div class="flex-1 min-h-0 max-w-none flex flex-col"><Tasks /></div>
             {:else if app.workspaceView === "calendar"}
               <div class="flex-1 min-h-0 max-w-none flex flex-col"><Calendar /></div>
             {:else if app.workspaceView === "companions"}
               <div class="h-full overflow-auto py-9 px-[clamp(24px,5vw,72px)] max-[720px]:py-6 max-[720px]:px-4">
                 <div class="max-w-[1120px] mx-auto">
-                  <div class="flex items-end justify-between gap-6 mb-7 max-[720px]:flex-col max-[720px]:items-start">
-                    <div>
-                      <h1 class="m-0 text-[22px] tracking-tight">Companions</h1>
-                      <p class="mt-1.5 text-text-muted text-[13px]">Custom AI companions for focused conversations.</p>
-                    </div>
-                    {#if !companionFormOpen}
-                      <button
-                        type="button"
-                        class="inline-flex items-center gap-1.5 py-2 px-2.5 border border-border-subtle text-xs cursor-pointer rounded-lg bg-bg-elevated text-text hover:bg-bg-active transition-colors duration-150 shadow-[0_1px_2px_rgba(0,0,0,0.16)]"
-                        onclick={() => (companionFormOpen = true)}
-                      >
-                        <MaterialIcon name="add" size={16} /> Add companion
-                      </button>
-                    {/if}
-                  </div>
-
                   <div class="flex flex-col gap-2 min-h-[180px] m-0" aria-label="Companions">
-                    {#if companionFormOpen}
-                      <form
-                        in:fade={{ duration: 160 }}
-                        onsubmit={(event) => { event.preventDefault(); void createCompanion(); }}
-                        class="p-4 rounded-xl bg-bg-elevated border border-border-subtle shadow-[0_1px_2px_rgba(0,0,0,0.16)]"
-                      >
-                        <div class="flex flex-col gap-3">
-                          <input
-                            type="text"
-                            placeholder="Name"
-                            bind:value={newCompanionName}
-                            class="min-w-0 w-full border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg outline-none focus:ring-1 focus:ring-text-muted"
-                          />
-                          <textarea
-                            placeholder="Personality"
-                            bind:value={newCompanionPersonality}
-                            class="min-w-0 w-full min-h-[80px] resize-y border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg outline-none focus:ring-1 focus:ring-text-muted"
-                          ></textarea>
-                          <div class="flex items-center gap-2">
-                            <button
-                              type="submit"
-                              class="py-2 px-2.5 bg-text text-bg text-xs border-0 rounded-lg cursor-pointer hover:opacity-90 transition-all duration-200"
-                            >
-                              Create
-                            </button>
-                            <button
-                              type="button"
-                              class="py-2 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active transition-all duration-200"
-                              onclick={() => cancelCompanionForm()}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      </form>
-                    {/if}
                     {#each app.companionThreads as companion (companion.id)}
                       <section class="rounded-xl border border-border-subtle bg-bg-elevated shadow-[0_1px_2px_rgba(0,0,0,0.16)]">
-                        <button
-                          type="button"
-                          class="flex w-full items-center justify-between gap-3 p-4 text-left border-0 rounded-xl bg-transparent cursor-pointer hover:bg-bg-active transition-colors duration-150"
-                          aria-expanded={editingCompanionId === companion.id}
-                          onclick={() => editingCompanionId === companion.id ? cancelEditCompanion() : startEditCompanion(companion)}
-                        >
-                          <span class="min-w-0"><span class="block text-sm text-text truncate">{companion.title}</span><span class="block text-xs text-text-muted truncate">{companion.personality || "No personality set."}</span></span>
-                          <MaterialIcon name={editingCompanionId === companion.id ? "expand_less" : "expand_more"} size={18} class="flex-none text-text-muted" />
-                        </button>
+                        <div class="flex items-center gap-1.5 p-2">
+                          <button type="button" class="inline-flex size-9 items-center justify-center shrink-0 border-0 rounded-lg bg-transparent text-text-muted cursor-pointer hover:bg-bg-active hover:text-text" onclick={() => openThread(companion.id)} aria-label={`Chat with ${companion.title}`} title="Chat"><MaterialIcon name="chat" size={17} /></button>
+                          <button
+                            type="button"
+                            class="flex flex-1 min-w-0 items-center justify-between gap-3 p-2 text-left border-0 rounded-lg bg-transparent cursor-pointer hover:bg-bg-active transition-colors duration-150"
+                            aria-expanded={editingCompanionId === companion.id}
+                            onclick={() => editingCompanionId === companion.id ? cancelEditCompanion() : startEditCompanion(companion)}
+                          >
+                            <span class="min-w-0 text-sm text-text truncate">{companion.title}</span>
+                            <MaterialIcon name={editingCompanionId === companion.id ? "expand_less" : "expand_more"} size={18} class="flex-none text-text-muted" />
+                          </button>
+                        </div>
                         {#if editingCompanionId === companion.id}
                           <form
-                            in:fade={{ duration: 120 }}
+                            in:slide={{ duration: 160 }} out:slide={{ duration: 120 }}
                             onsubmit={(event) => { event.preventDefault(); void saveEditCompanion(); }}
-                            class="flex flex-col gap-3 px-4 pb-4 pt-4 border-t border-border-subtle"
+                            class="flex flex-col gap-4 px-4 pb-4 pt-4 border-t border-border-subtle"
                           >
+                            <h2 class="m-0 text-[15px] font-semibold tracking-tight text-text">{companion.title}</h2>
+                            <label class="grid gap-1.5 text-[12px] font-medium text-text-muted">Name
                             <input
                               type="text"
                               bind:value={editingCompanionTitle}
                               class="min-w-0 w-full border border-border-subtle bg-bg-element text-text text-[13px] py-1.5 px-2 rounded-lg outline-none focus:ring-1 focus:ring-text-muted"
                             />
+                            </label>
+                            <label class="grid gap-1.5 text-[12px] font-medium text-text-muted">Instructions
                             <textarea
                               bind:value={editingCompanionPersonality}
+                              placeholder="How should this companion respond?"
                               class="min-w-0 w-full min-h-[64px] resize-y border border-border-subtle bg-bg-element text-text text-[13px] py-1.5 px-2 rounded-lg outline-none focus:ring-1 focus:ring-text-muted"
                             ></textarea>
-                            <div class="flex items-center gap-2 flex-wrap">
-                              <button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active" onclick={() => openThread(companion.id)}><MaterialIcon name="chat" size={15} /> Chat</button>
-                              <button type="submit" class="py-1.5 px-2.5 bg-text text-bg text-xs border-0 rounded-lg cursor-pointer hover:opacity-90">Save</button>
-                              <button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active" onclick={() => cancelEditCompanion()}>Cancel</button>
-                              <button type="button" class="py-1.5 px-2.5 bg-bg-element text-text text-xs border-0 rounded-lg cursor-pointer hover:bg-bg-active" onclick={() => void deleteCompanion(companion.id)}>Delete</button>
+                            </label>
+                            <label class="flex items-center justify-between gap-3 rounded-lg bg-bg-element px-3 py-2.5 text-[13px] text-text cursor-pointer">Keep at the top of the chat list<input type="checkbox" bind:checked={editingCompanionPinned} class="size-4 accent-text" /></label>
+                            <div class="flex items-center justify-end gap-1.5">
+                              <button type="button" class="inline-flex size-8 items-center justify-center border-0 rounded-lg bg-transparent text-text-muted cursor-pointer hover:bg-bg-active hover:text-text" onclick={() => void deleteCompanion(companion.id)} aria-label={`Delete ${companion.title}`} title="Delete"><MaterialIcon name="delete" size={17} /></button>
+                              <button type="submit" class="inline-flex size-8 items-center justify-center border-0 rounded-lg bg-text text-bg cursor-pointer hover:opacity-90" aria-label="Save companion" title="Save"><MaterialIcon name="check" size={17} /></button>
                             </div>
                           </form>
                         {/if}
@@ -580,6 +549,15 @@
                     {:else}
                       <p class="m-0 p-3 text-text-muted text-xs leading-relaxed">No companions yet. Add one to start a focused conversation.</p>
                     {/each}
+                    {#if companionFormOpen}
+                      <form in:slide={{ duration: 160 }} out:slide={{ duration: 120 }} onsubmit={(event) => { event.preventDefault(); void createCompanion(); }} class="flex flex-col gap-3 p-4 rounded-xl bg-bg-elevated border border-border-subtle shadow-[0_1px_2px_rgba(0,0,0,0.16)]">
+                        <input type="text" placeholder="Name" bind:value={newCompanionName} class="min-w-0 w-full border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg outline-none focus:ring-1 focus:ring-text-muted" />
+                        <textarea placeholder="Instructions" bind:value={newCompanionPersonality} class="min-w-0 w-full min-h-[80px] resize-y border border-border-subtle bg-bg-element text-text text-[13px] py-2 px-2.5 rounded-lg outline-none focus:ring-1 focus:ring-text-muted"></textarea>
+                        <div class="flex items-center gap-2"><button type="submit" class="py-2 px-3 bg-text text-bg text-xs border-0 rounded-lg cursor-pointer hover:opacity-90">Create</button><button type="button" class="inline-flex size-8 items-center justify-center border-0 rounded-lg bg-bg-element text-text cursor-pointer hover:bg-bg-active" onclick={() => cancelCompanionForm()} aria-label="Close" title="Close"><MaterialIcon name="close" size={16} /></button></div>
+                      </form>
+                    {:else}
+                      <button type="button" class="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-border-subtle bg-bg-elevated py-3 text-[13px] text-text cursor-pointer hover:bg-bg-active transition-colors duration-150 shadow-[0_1px_2px_rgba(0,0,0,0.16)]" onclick={() => (companionFormOpen = true)}><MaterialIcon name="add" size={18} /> New companion</button>
+                    {/if}
                   </div>
                 </div>
               </div>

@@ -49,8 +49,11 @@ pub fn create_chat_thread(
     state: tauri::State<'_, AppState>,
     id: String,
     title: String,
+    is_companion: Option<bool>,
 ) -> Result<(), String> {
-    state.memory.create_chat_thread(&id, &title)
+    state
+        .memory
+        .create_chat_thread(&id, &title, is_companion.unwrap_or(false))
 }
 
 #[tauri::command]

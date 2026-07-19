@@ -23,7 +23,7 @@
   } from "$lib/tauri";
   import { fade } from "svelte/transition";
 
-  type ContextKey = "chat" | "settings" | "conversations" | "rewind" | "memories" | "location" | "projects" | "notes" | "tasks" | "calendar" | "companions";
+  type ContextKey = "chat" | "settings" | "conversations" | "rewind" | "memories" | "location" | "projects" | "notes" | "calendar" | "companions";
 
   type SearchItem = {
     id: string;
@@ -42,9 +42,8 @@
     memories: { label: "Memories", placeholder: "Search memories…", accent: "#10b981", plus: "New memory", send: "Search", showModel: false, hints: ["People", "Projects", "Companies", "Tasks", "Search graph", "Recent memories"] },
     location: { label: "Location", placeholder: "Search location…", accent: "#84cc16", plus: "Add location", send: "Search", showModel: false, hints: ["Home", "Work", "Trips", "Places", "Recent locations"] },
     projects: { label: "Projects", placeholder: "Search projects…", accent: "#f97316", plus: "New project", send: "Search", showModel: false, hints: ["README", "Codebase", "Project files", "Search workspace", "Documents"] },
-    notes: { label: "Notes", placeholder: "Ask Omi about this note…", accent: "#f59e0b", plus: "New note", send: "Send", showModel: false, hints: ["Summarize this note", "Find action items", "Develop this idea"] },
-    tasks: { label: "Tasks", placeholder: "Search tasks…", accent: "#f43f5e", plus: "New task", send: "Search", showModel: false, hints: ["Today", "This week", "High priority", "Completed", "Create task"] },
-    calendar: { label: "Calendar", placeholder: "Search calendar…", accent: "#0ea5e9", plus: "New event", send: "Search", showModel: false, hints: ["Today", "Next meeting", "Events", "Schedule", "This week"] },
+    notes: { label: "Notes", placeholder: "Search, revise, or draft with Omi…", accent: "#f59e0b", plus: "New note", send: "Send", showModel: false, hints: ["Search this note", "Ask Omi to revise a selection", "Draft from an idea"] },
+    calendar: { label: "Calendar", placeholder: "Search, plan, or edit events and tasks…", accent: "#0ea5e9", plus: "New event", send: "Search", showModel: false, hints: ["Today", "Next meeting", "Events", "Tasks", "Schedule"] },
     companions: { label: "Companions", placeholder: "Search companions…", accent: "#ec4899", plus: "New companion", send: "Search", showModel: false, hints: ["Omi", "New companion", "Edit companion", "Companion mode", "Personality"] },
   };
 
@@ -70,6 +69,8 @@
   );
 
   const context = $derived(contexts[contextKey]);
+  const activeCompanion = $derived(app.threads.find((thread) => thread.id === app.activeThreadId && thread.isCompanion));
+  const chatPlaceholder = $derived(activeCompanion ? `Message ${activeCompanion.title}…` : app.predictedNextQuestion || context.placeholder);
 
   const hasLeftButton = $derived(contextKey === "chat" || contextKey === "conversations");
 
@@ -95,7 +96,7 @@
     { id: "cmd-new-chat", title: "New chat", icon: "chat", category: "Command", action: () => { clearAll(); app.screen = "chat"; app.activeThreadId = ""; app.chatMode = "chat"; } },
     { id: "cmd-new-note", title: "New note", icon: "note_add", category: "Command", action: () => { clearAll(); app.screen = "workspace"; app.workspaceView = "notes"; app.openNotePath = ""; } },
     { id: "cmd-settings", title: "Settings", icon: "settings", category: "Command", action: () => { clearAll(); app.screen = "settings"; } },
-    { id: "cmd-tasks", title: "Tasks", icon: "task_alt", category: "Command", action: () => { clearAll(); app.screen = "workspace"; app.workspaceView = "tasks"; } },
+    { id: "cmd-tasks", title: "Tasks", icon: "task_alt", category: "Command", action: () => { clearAll(); app.screen = "workspace"; app.workspaceView = "calendar"; app.calendarMode = "tasks"; } },
     { id: "cmd-memories", title: "Memories", icon: "psychology", category: "Command", action: () => { clearAll(); app.screen = "timeline"; app.timelineView = "memories"; } },
     { id: "cmd-conversations", title: "Conversations", icon: "forum", category: "Command", action: () => { clearAll(); app.screen = "timeline"; app.timelineView = "conversations"; } },
   ];
@@ -385,11 +386,6 @@
       app.chatMode = "chat";
       return;
     }
-    if (contextKey === "tasks") {
-      const title = query.trim() || "New task";
-      void createTask(title).then(() => showToast(`Task created: ${title}`)).catch((error) => showToast(error instanceof Error ? error.message : "Could not create task"));
-      return;
-    }
     if (contextKey === "memories") {
       const text = query.trim();
       if (!text) { showToast("Type a memory to extract"); return; }
@@ -403,6 +399,11 @@
       return;
     }
     if (contextKey === "calendar") {
+      if (app.calendarMode === "tasks") {
+        const title = query.trim() || "New task";
+        void createTask(title).then(() => showToast(`Task created: ${title}`)).catch((error) => showToast(error instanceof Error ? error.message : "Could not create task"));
+        return;
+      }
       showToast("Create events in your calendar app");
       return;
     }
@@ -744,7 +745,7 @@
       onkeydown={onKeydown}
       onfocus={onFocus}
       onblur={onBlur}
-      placeholder={contextKey === "chat" ? (app.predictedNextQuestion || context.placeholder) : ""}
+      placeholder={contextKey === "chat" ? chatPlaceholder : ""}
       aria-label="{context.label} — type to search or chat"
       class="flex-1 min-w-0 bg-transparent border-0 text-text text-sm outline-none placeholder:text-text-muted {hasLeftButton ? '' : 'pl-3'}"
     />
@@ -783,7 +784,7 @@
       onclick={submit}
       disabled={app.busy}
     >
-      <MaterialIcon name={contextKey === "chat" ? "arrow_upward" : "search"} size={20} />
+      <MaterialIcon name="arrow_upward" size={20} />
     </button>
   </div>
 </div>

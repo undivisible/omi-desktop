@@ -6,7 +6,7 @@ function escapeHtml(value: string) {
 
 function sanitizeHtml(value: string): string {
   if (typeof window !== "undefined") {
-    return DOMPurify.sanitize(value, { ALLOWED_TAGS: ["p", "br", "strong", "em", "del", "code", "pre", "a", "h1", "h2", "h3", "ul", "ol", "li", "blockquote"], ALLOWED_ATTR: ["href", "target", "rel"] });
+    return DOMPurify.sanitize(value, { ALLOWED_TAGS: ["p", "br", "strong", "em", "del", "code", "pre", "a", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "hr"], ALLOWED_ATTR: ["href", "target", "rel"] });
   }
   return value.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "").replace(/<[^>]+ on\w+="[^"]*"/gi, "");
 }
@@ -60,7 +60,12 @@ export function renderMarkdown(markdown: string) {
       output.push(`<pre><code>${escapeHtml(code.join("\n"))}</code></pre>`);
       continue;
     }
-    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (/^-{3,}\s*$/.test(line)) {
+      output.push("<hr>");
+      index += 1;
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
       output.push(`<h${heading[1].length}>${renderInline(heading[2])}</h${heading[1].length}>`);
       index += 1;
@@ -87,7 +92,7 @@ export function renderMarkdown(markdown: string) {
       continue;
     }
     const paragraph: string[] = [];
-    while (index < lines.length && lines[index].trim() && !/^```|^#{1,3}\s+|^> |^[-*+]\s+|^\d+\.\s+/.test(lines[index])) paragraph.push(lines[index++]);
+    while (index < lines.length && lines[index].trim() && !/^```|^#{1,6}\s+|^> |^[-*+]\s+|^\d+\.\s+|^-{3,}\s*$/.test(lines[index])) paragraph.push(lines[index++]);
     output.push(`<p>${paragraph.map(renderInline).join("<br>")}</p>`);
   }
   return sanitizeHtml(output.join(""));
