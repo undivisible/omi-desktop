@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     memory::{
         CalendarEvent, Conversation, ConversationSegment, MemoryDb, MemoryEdge, MemoryNode, Note,
-        NoteOverwriteProposal, NoteSearchHit, NoteTreeNode,
+        NoteNotebook, NoteOverwriteProposal, NoteSearchHit, NoteTreeNode,
     },
     AppState,
 };
@@ -253,6 +253,20 @@ pub fn list_notes_tree(state: tauri::State<'_, AppState>) -> Result<Vec<NoteTree
 }
 
 #[tauri::command]
+pub fn list_note_notebooks(state: tauri::State<'_, AppState>) -> Result<Vec<NoteNotebook>, String> {
+    state.memory.list_note_notebooks()
+}
+
+#[tauri::command]
+pub fn create_note_notebook(
+    state: tauri::State<'_, AppState>,
+    name: String,
+    color: String,
+) -> Result<NoteNotebook, String> {
+    state.memory.create_note_notebook(&name, &color)
+}
+
+#[tauri::command]
 pub fn get_note(state: tauri::State<'_, AppState>, path: String) -> Result<Note, String> {
     state.memory.get_note(&path)
 }
@@ -282,6 +296,11 @@ pub fn rename_note(
     title: String,
 ) -> Result<Note, String> {
     state.memory.rename_note(&path, &title)
+}
+
+#[tauri::command]
+pub fn delete_note(state: tauri::State<'_, AppState>, path: String) -> Result<(), String> {
+    state.memory.delete_note(&path)
 }
 
 #[tauri::command]
@@ -513,102 +532,6 @@ pub fn start_new_conversation(
         snippet: None,
         score: None,
     })
-}
-
-#[tauri::command]
-pub async fn summarize_note(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    path: String,
-) -> Result<String, String> {
-    let note = state.memory.get_note(&path)?;
-    let body = if note.body.len() > 24_000 {
-        format!("{}\n\n[Note truncated]", &note.body[..24_000])
-    } else {
-        note.body
-    };
-    let (provider, api_key, endpoint, model) = crate::current_llm_config(&app, "notes");
-    if provider.is_empty() || api_key.is_empty() {
-        return Err("No LLM provider configured. Set an API key in settings.".into());
-    }
-    let prompt = format!(
-        "Summarize the following note in 2-3 clear sentences. Keep the original meaning and tone.\n\n{}\n\nSummary:",
-        body
-    );
-    let request = crate::backend_bridge::ChatRequest {
-        messages: vec![crate::backend_bridge::ChatMsg {
-            role: "user".to_string(),
-            text: prompt,
-        }],
-        model,
-        api_key,
-        endpoint,
-        xai_oauth: false,
-        xai_session: String::new(),
-    };
-    let response = crate::backend_bridge::chat_completion(request).await?;
-    Ok(response.content.trim().to_string())
-}
-
-#[tauri::command]
-pub async fn extract_note_tasks(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    path: String,
-) -> Result<Vec<String>, String> {
-    let note = state.memory.get_note(&path)?;
-    let body = if note.body.len() > 24_000 {
-        format!("{}\n\n[Note truncated]", &note.body[..24_000])
-    } else {
-        note.body
-    };
-    let (provider, api_key, endpoint, model) = crate::current_llm_config(&app, "notes");
-    if provider.is_empty() || api_key.is_empty() {
-        return Err("No LLM provider configured. Set an API key in settings.".into());
-    }
-    let prompt = format!(
-        "Extract concrete, actionable tasks from the following note. Respond with a JSON array of short task title strings and nothing else.\n\n{}\n\nTasks:",
-        body
-    );
-    let request = crate::backend_bridge::ChatRequest {
-        messages: vec![crate::backend_bridge::ChatMsg {
-            role: "user".to_string(),
-            text: prompt,
-        }],
-        model,
-        api_key,
-        endpoint,
-        xai_oauth: false,
-        xai_session: String::new(),
-    };
-    let response = crate::backend_bridge::chat_completion(request).await?;
-    let text = response.content.trim();
-    let cleaned = text
-        .strip_prefix("```json")
-        .or_else(|| text.strip_prefix("```"))
-        .and_then(|s| s.strip_suffix("```"))
-        .unwrap_or(text)
-        .trim();
-    serde_json::from_str::<Vec<String>>(cleaned)
-        .or_else(|_| {
-            // Fallback: treat each non-empty line as a task.
-            Ok::<_, serde_json::Error>(
-                cleaned
-                    .lines()
-                    .map(str::trim)
-                    .filter(|line| !line.is_empty() && !line.starts_with('['))
-                    .map(|line| {
-                        line.trim_start_matches('-')
-                            .trim_start_matches('*')
-                            .trim_start_matches('"')
-                            .trim_end_matches('"')
-                            .trim()
-                            .to_string()
-                    })
-                    .collect(),
-            )
-        })
-        .map_err(|error| format!("Could not parse tasks: {error}"))
 }
 
 #[tauri::command]
