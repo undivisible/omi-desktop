@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "Makefile"
       - ".github/workflows/tauri.yml"
   pull_request:
     branches: [main]
     paths:
       - "app/**"
+      - "Makefile"
       - ".github/workflows/tauri.yml"
 
 permissions:
@@ -24,6 +26,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
         working-directory: app

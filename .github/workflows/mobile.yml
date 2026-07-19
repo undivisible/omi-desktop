@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "Makefile"
       - ".github/workflows/mobile.yml"
   pull_request:
     branches: [main]
     paths:
       - "app/**"
+      - "Makefile"
       - ".github/workflows/mobile.yml"
 
 permissions:
