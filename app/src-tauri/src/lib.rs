@@ -4334,6 +4334,18 @@ fn import_apple_notes(
     let base = selected_folder
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| home.join("Library/Group Containers/group.com.apple.notes"));
+    if base
+        .components()
+        .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err("Apple Notes folder cannot contain '..' components".into());
+    }
+    if !base.is_absolute() {
+        return Err("Apple Notes folder must be an absolute path".into());
+    }
+    if !base.starts_with(&home) {
+        return Err("Apple Notes folder must be inside the home directory".into());
+    }
     let db_path = if base
         .file_name()
         .map(|n| n == "NoteStore.sqlite")
