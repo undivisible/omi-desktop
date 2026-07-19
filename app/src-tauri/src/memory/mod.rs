@@ -15,7 +15,7 @@ pub use research::{ask_memory, AskMemoryResult, MemorySource};
 pub(crate) use structs::db_path;
 pub use structs::{
     CalendarEvent, ChatMessage, ChatThread, Conversation, ConversationSegment, FocusSession, Goal,
-    LiveNote, MeetingBrief, MemoryDb, MemoryEdge, MemoryNode, MemorySearchHit, Note,
+    LiveNote, MeetingBrief, MemoryDb, MemoryEdge, MemoryNode, MemorySearchHit, Note, NoteNotebook,
     NoteOverwriteProposal, NoteSearchHit, NoteTreeNode, Project, ProjectItem, StoredInsight, Task,
     TaskUpdate,
 };

@@ -24,6 +24,11 @@ pub struct LocationMemory {
     pub created_at: i64,
 }
 
+#[derive(Deserialize)]
+struct LocationMemoryListResponse {
+    memories: Vec<LocationMemory>,
+}
+
 /// User-facing location capture preferences.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct LocationConfig {
@@ -215,7 +220,8 @@ pub async fn list_location_memories(
             text.chars().take(240).collect::<String>()
         ));
     }
-    serde_json::from_str::<Vec<LocationMemory>>(&text)
+    serde_json::from_str::<LocationMemoryListResponse>(&text)
+        .map(|response| response.memories)
         .map_err(|e| format!("List location memories response was not valid JSON: {e}"))
 }
 
@@ -389,5 +395,15 @@ mod tests {
     fn haversine_zero_for_same_point() {
         let p = (37.7749, -122.4194);
         assert_eq!(haversine_meters(p, p), 0.0);
+    }
+
+    #[test]
+    fn parses_worker_location_list_response() {
+        let response: LocationMemoryListResponse = serde_json::from_str(
+            r#"{"memories":[{"id":"location-1","memory_id":null,"lat":37.7749,"lng":-122.4194,"accuracy":null,"place_label":"San Francisco","place_category":null,"timestamp":1700000000,"created_at":1700000001}],"total":1}"#,
+        )
+        .unwrap();
+        assert_eq!(response.memories.len(), 1);
+        assert_eq!(response.memories[0].created_at, 1_700_000_001);
     }
 }

@@ -191,6 +191,10 @@ impl MemoryDb {
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
+            CREATE TABLE IF NOT EXISTS note_notebooks (
+                name TEXT PRIMARY KEY,
+                color TEXT NOT NULL
+            );
             CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
                 path UNINDEXED,
                 title,

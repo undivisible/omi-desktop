@@ -237,6 +237,12 @@ pub struct NoteTreeNode {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NoteNotebook {
+    pub name: String,
+    pub color: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct NoteSearchHit {
     pub note: NoteTreeNode,
     pub score: f32,

@@ -105,6 +105,56 @@ fn unified_diff(old: &str, new: &str) -> String {
 }
 
 impl MemoryDb {
+    pub fn list_note_notebooks(&self) -> Result<Vec<NoteNotebook>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut statement = conn
+            .prepare("SELECT name, color FROM note_notebooks ORDER BY name")
+            .map_err(|e| e.to_string())?;
+        let notebooks = statement
+            .query_map([], |row| {
+                Ok(NoteNotebook {
+                    name: row.get(0)?,
+                    color: row.get(1)?,
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        Ok(notebooks)
+    }
+
+    pub fn create_note_notebook(&self, name: &str, color: &str) -> Result<NoteNotebook, String> {
+        let name = name.trim();
+        if name.is_empty()
+            || name.contains('/')
+            || name.contains('\\')
+            || name == "."
+            || name == ".."
+        {
+            return Err("notebook name must be a single non-empty folder name".to_string());
+        }
+        let color = color.trim();
+        if !color.starts_with('#')
+            || color.len() != 7
+            || !color[1..]
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
+        {
+            return Err("notebook color must be a hex color".to_string());
+        }
+        let notebook = NoteNotebook {
+            name: name.to_string(),
+            color: color.to_string(),
+        };
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO note_notebooks (name, color) VALUES (?1, ?2) ON CONFLICT(name) DO UPDATE SET color = excluded.color",
+            params![notebook.name, notebook.color],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(notebook)
+    }
+
     pub fn list_notes_tree(&self) -> Result<Vec<NoteTreeNode>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut statement = conn
@@ -228,6 +278,18 @@ impl MemoryDb {
             row_note,
         )
         .map_err(|e| e.to_string())
+    }
+
+    pub fn delete_note(&self, path: &str) -> Result<(), String> {
+        let path = normalize_note_path(path)?;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let changed = conn
+            .execute("DELETE FROM notes WHERE path = ?1", [path])
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("note not found".to_string());
+        }
+        Ok(())
     }
 
     pub fn propose_note_overwrite(
@@ -401,5 +463,23 @@ mod tests {
         assert_eq!(note.path, "people/ada.md");
         assert_eq!(note.title, "Ada Lovelace");
         assert!(db.rename_note("people/ada.md", " ").is_err());
+    }
+
+    #[test]
+    fn deleting_a_note_removes_it_from_the_vault_and_search() {
+        let dir = TempDir::new().expect("temp dir");
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).expect("db");
+        db.create_note(
+            "people/ada.md",
+            "Ada",
+            "Ada plans the launch.",
+            None,
+            "manual",
+        )
+        .expect("create");
+        db.delete_note("people/ada.md").expect("delete");
+        assert!(db.get_note("people/ada.md").is_err());
+        assert!(db.search_notes("launch", 5).expect("search").is_empty());
+        assert!(db.delete_note("people/ada.md").is_err());
     }
 }

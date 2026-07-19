@@ -11,20 +11,25 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExtractedEntity {
     pub label: String,
+    #[serde(alias = "node_type")]
     pub entity_type: String,
     pub aliases: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExtractedRelationship {
+    #[serde(alias = "source_label")]
     pub source: String,
+    #[serde(alias = "target_label")]
     pub target: String,
     pub label: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExtractionResult {
+    #[serde(alias = "nodes")]
     pub entities: Vec<ExtractedEntity>,
+    #[serde(alias = "edges")]
     pub relationships: Vec<ExtractedRelationship>,
 }
 
@@ -38,7 +43,7 @@ pub struct ExtractionReport {
 const EXTRACTION_PROMPT: &str = r#"You are a knowledge graph extractor. Analyze the conversation and extract entities and relationships.
 
 Return ONLY valid JSON in this exact format:
-{"entities":[{"label":"Entity Name","entity_type":"person|place|organization|thing|concept","aliases":["alt name"]}],"relationships":[{"source":"Entity A","target":"Entity B","label":"works_at|knows|uses|built_with|part_of|member_of|speaks|prefers|related_to|created|manages"}]}
+{"nodes":[{"label":"Entity Name","node_type":"person|place|organization|thing|concept","aliases":["alt name"]}],"edges":[{"source_label":"Entity A","target_label":"Entity B","label":"works_at|knows|uses|built_with|part_of|member_of|speaks|prefers|related_to|created|manages"}]}
 
 Rules:
 - Extract only concrete, factual entities mentioned in the conversation.
@@ -48,7 +53,7 @@ Rules:
 - Source and target in relationships must match entity labels exactly.
 - Reuse an existing entity label exactly when it identifies the same thing, and connect new facts to existing entities when the conversation supports it.
 - Skip generic entities (the user, the assistant, today, now).
-- If no entities are found, return {"entities":[],"relationships":[]}.
+- If no entities are found, return {"nodes":[],"edges":[]}.
 - Keep it concise: maximum 8 entities and 12 relationships per extraction."#;
 
 const MAX_CONVERSATION_CHARS: usize = 4000;
@@ -417,6 +422,15 @@ mod tests {
         let result = parse_extraction_response(content).unwrap();
         assert_eq!(result.entities.len(), 1);
         assert_eq!(result.entities[0].label, "Jane");
+    }
+
+    #[test]
+    fn parse_extraction_response_handles_upstream_graph_schema() {
+        let json = r#"{"nodes":[{"label":"Paris","node_type":"place","aliases":["City of Paris"]}],"edges":[{"source_label":"Ada","target_label":"Paris","label":"lives_in"}]}"#;
+        let result = parse_extraction_response(json).unwrap();
+        assert_eq!(result.entities[0].entity_type, "place");
+        assert_eq!(result.relationships[0].source, "Ada");
+        assert_eq!(result.relationships[0].target, "Paris");
     }
 
     #[test]
