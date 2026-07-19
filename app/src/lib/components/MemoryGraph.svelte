@@ -40,7 +40,11 @@
   const BASE_VAL = $derived(compact ? 1 : 2);
 
   const NODE_CATEGORIES: { type: string; label: string; color: string }[] = [
-    { type: "agent", label: "People", color: "#7dd3fc" },
+    { type: "person", label: "People", color: "#00ffff" },
+    { type: "place", label: "Places", color: "#00ff9d" },
+    { type: "organization", label: "Organizations", color: "#ffab40" },
+    { type: "thing", label: "Things", color: "#448aff" },
+    { type: "agent", label: "People", color: "#00ffff" },
     { type: "project", label: "Projects", color: "#4ade80" },
     { type: "technology", label: "Tech", color: "#448aff" },
     { type: "concept", label: "Concepts", color: "#448aff" },
@@ -61,8 +65,8 @@
 
   function colorFor(t: string): string {
     const c: Record<string, string> = {
-      user: "#e8e6e3", agent: "#7dd3fc", person: "#7dd3fc",
-      place: "#00ff9d", organization: "#ffab40", thing: "#a78bfa",
+      user: "#e8e6e3", agent: "#00ffff", person: "#00ffff",
+      place: "#00ff9d", organization: "#ffab40", thing: "#448aff",
       concept: "#448aff", technology: "#448aff", project: "#4ade80",
       memory: "#febc2e", feature: "#67e8f9", email: "#f472b6",
       task: "#448aff", conversation: "#fb923c", document: "#a78bfa",

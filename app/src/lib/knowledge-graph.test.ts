@@ -16,7 +16,7 @@ test("does not present the seeded local graph as user memory", () => {
   expect(hasMeaningfulMemoryGraph([{ id: "project-omi", label: "Omi", node_type: "project" }])).toBe(true);
 });
 
-test("bounds graph simulation input and removes dangling edges", () => {
+test("keeps the user anchor and bounds graph simulation input", () => {
   const nodes = [
     { id: "user", label: "User", node_type: "user" },
     { id: "omi", label: "Omi", node_type: "agent" },
@@ -24,11 +24,26 @@ test("bounds graph simulation input and removes dangling edges", () => {
   ];
   const [renderedNodes, renderedEdges] = renderedKnowledgeGraph(nodes, [
     { source: "0", target: "1", label: "kept" },
+    { source: "user", target: "0", label: "anchor" },
     { source: "0", target: "omi", label: "removed" },
   ]);
   expect(renderedNodes.length).toBe(MAX_RENDERED_GRAPH_NODES);
-  expect(renderedNodes.some((node) => node.id === "user")).toBe(false);
-  expect(JSON.stringify(renderedEdges)).toBe(JSON.stringify([{ source: "0", target: "1", label: "kept" }]));
+  expect(renderedNodes.some((node) => node.id === "user")).toBe(true);
+  expect(JSON.stringify(renderedEdges.slice(0, 2))).toBe(JSON.stringify([{ source: "0", target: "1", label: "kept" }, { source: "user", target: "0", label: "anchor" }]));
+  expect(renderedEdges.length).toBe(MAX_RENDERED_GRAPH_NODES - 1);
+});
+
+test("anchors isolated graph nodes instead of leaving separate spheres", () => {
+  const [nodes, edges] = renderedKnowledgeGraph([
+    { id: "user", label: "You", node_type: "user" },
+    { id: "ada", label: "Ada", node_type: "person" },
+    { id: "paris", label: "Paris", node_type: "place" },
+  ], []);
+  expect(JSON.stringify(nodes.map((node) => node.id))).toBe(JSON.stringify(["user", "ada", "paris"]));
+  expect(JSON.stringify(edges)).toBe(JSON.stringify([
+    { source: "user", target: "ada", label: "related to" },
+    { source: "user", target: "paris", label: "related to" },
+  ]));
 });
 
 test("bounds cloud graph data before it reaches the context screen", () => {
@@ -37,7 +52,7 @@ test("bounds cloud graph data before it reaches the context screen", () => {
     edges: [{ source_id: "0", target_id: String(MAX_RENDERED_GRAPH_NODES), label: "dropped" }],
   });
   expect(nodes.length).toBe(MAX_RENDERED_GRAPH_NODES);
-  expect(JSON.stringify(edges)).toBe("[]");
+  expect(edges.length).toBe(MAX_RENDERED_GRAPH_NODES - 1);
 });
 
 test("fits every graph label inside the available viewport", () => {

@@ -38,14 +38,15 @@ pub struct ExtractionReport {
 const EXTRACTION_PROMPT: &str = r#"You are a knowledge graph extractor. Analyze the conversation and extract entities and relationships.
 
 Return ONLY valid JSON in this exact format:
-{"entities":[{"label":"Entity Name","entity_type":"agent|concept|technology|project|document|memory|feature|email|task|conversation","aliases":["alt name"]}],"relationships":[{"source":"Entity A","target":"Entity B","label":"works_at|knows|uses|built_with|part_of|member_of|speaks|prefers|related_to|created|manages"}]}
+{"entities":[{"label":"Entity Name","entity_type":"person|place|organization|thing|concept","aliases":["alt name"]}],"relationships":[{"source":"Entity A","target":"Entity B","label":"works_at|knows|uses|built_with|part_of|member_of|speaks|prefers|related_to|created|manages"}]}
 
 Rules:
 - Extract only concrete, factual entities mentioned in the conversation.
-- Use entity_type from: agent, concept, technology, project, document, memory, feature, email, task, conversation.
-- Use "agent" for people and persons, "concept" for organizations and abstract ideas, "document" for physical or digital things, "technology" for tools and frameworks, "project" for named initiatives.
+- Use entity_type from: person, place, organization, thing, concept.
+- Use person for people, place for locations, organization for companies and groups, thing for concrete objects and named tools, and concept for abstract ideas, events, and initiatives.
 - Use relationship labels that are active verbs or prepositions: works_at, knows, uses, built_with, part_of, member_of, speaks, prefers, created, manages, related_to.
 - Source and target in relationships must match entity labels exactly.
+- Reuse an existing entity label exactly when it identifies the same thing, and connect new facts to existing entities when the conversation supports it.
 - Skip generic entities (the user, the assistant, today, now).
 - If no entities are found, return {"entities":[],"relationships":[]}.
 - Keep it concise: maximum 8 entities and 12 relationships per extraction."#;
@@ -78,16 +79,13 @@ fn validate_extraction_schema(result: &ExtractionResult) -> bool {
 
 fn map_entity_type(raw: &str) -> &'static str {
     match raw.trim().to_lowercase().as_str() {
-        "person" | "agent" | "user" => "agent",
-        "organization" | "org" | "company" | "place" | "location" | "concept" => "concept",
-        "thing" | "document" | "file" => "document",
-        "project" => "project",
-        "technology" | "tech" | "tool" | "framework" => "technology",
-        "memory" => "memory",
-        "feature" => "feature",
-        "email" => "email",
-        "task" => "task",
-        "conversation" => "conversation",
+        "person" | "agent" | "user" => "person",
+        "place" | "location" => "place",
+        "organization" | "org" | "company" => "organization",
+        "thing" | "document" | "file" | "technology" | "tech" | "tool" | "framework" => "thing",
+        "project" | "memory" | "feature" | "email" | "task" | "conversation" | "concept" => {
+            "concept"
+        }
         _ => "concept",
     }
 }
@@ -164,31 +162,45 @@ impl MemoryDb {
         let mut entities_added = 0usize;
         let mut relationships_added = 0usize;
 
+        let existing_nodes = self
+            .list_nodes(None, None)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|node| (node.label.to_lowercase(), (node.id, node.node_type)))
+            .collect::<std::collections::HashMap<_, _>>();
         let label_to_slug: std::collections::HashMap<String, String> = extraction
             .entities
             .iter()
-            .map(|e| (e.label.to_lowercase(), slugify(&e.label)))
-            .collect();
-        let slug_to_type: std::collections::HashMap<String, String> = extraction
-            .entities
-            .iter()
             .map(|e| {
-                (
-                    slugify(&e.label),
-                    map_entity_type(&e.entity_type).to_string(),
-                )
+                let label = e.label.to_lowercase();
+                let slug = existing_nodes
+                    .get(&label)
+                    .map(|(id, _)| id.clone())
+                    .unwrap_or_else(|| slugify(&e.label));
+                (label, slug)
             })
+            .collect();
+        let mut slug_to_type: std::collections::HashMap<String, String> = existing_nodes
+            .values()
+            .map(|(id, node_type)| (id.clone(), node_type.clone()))
             .collect();
 
         for entity in &extraction.entities {
-            let slug = slugify(&entity.label);
+            let slug = label_to_slug
+                .get(&entity.label.to_lowercase())
+                .cloned()
+                .unwrap_or_else(|| slugify(&entity.label));
             if slug.is_empty() || slug == "user" || slug == "omi" {
                 continue;
             }
+            let node_type = slug_to_type
+                .entry(slug.clone())
+                .or_insert_with(|| map_entity_type(&entity.entity_type).to_string())
+                .clone();
             let node = MemoryNode {
                 id: slug.clone(),
                 label: entity.label.clone(),
-                node_type: map_entity_type(&entity.entity_type).to_string(),
+                node_type,
                 created_at: String::new(),
             };
             if self.upsert_node(&node).is_ok() {
@@ -209,10 +221,20 @@ impl MemoryDb {
             let source_slug = label_to_slug
                 .get(&rel.source.to_lowercase())
                 .cloned()
+                .or_else(|| {
+                    existing_nodes
+                        .get(&rel.source.to_lowercase())
+                        .map(|(id, _)| id.clone())
+                })
                 .unwrap_or_else(|| slugify(&rel.source));
             let target_slug = label_to_slug
                 .get(&rel.target.to_lowercase())
                 .cloned()
+                .or_else(|| {
+                    existing_nodes
+                        .get(&rel.target.to_lowercase())
+                        .map(|(id, _)| id.clone())
+                })
                 .unwrap_or_else(|| slugify(&rel.target));
 
             if source_slug.is_empty() || target_slug.is_empty() {
@@ -441,8 +463,8 @@ mod tests {
         assert!(nodes.iter().any(|n| n.label == "Jane Doe"));
         let acme = nodes.iter().find(|n| n.label == "Acme Corp").unwrap();
         let jane = nodes.iter().find(|n| n.label == "Jane Doe").unwrap();
-        assert_eq!(acme.node_type, "concept");
-        assert_eq!(jane.node_type, "agent");
+        assert_eq!(acme.node_type, "organization");
+        assert_eq!(jane.node_type, "person");
         assert!(edges.iter().any(|e| {
             e.label == "works_at"
                 && nodes
@@ -488,5 +510,50 @@ mod tests {
         assert_eq!(report.relationships_added, 1);
         let (nodes, _) = db.graph().unwrap();
         assert!(nodes.iter().any(|n| n.label.contains("standalone")));
+    }
+
+    #[test]
+    fn apply_extraction_connects_to_existing_entities() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = MemoryDb::open_at(dir.path().join("memory.db")).unwrap();
+        db.upsert_node(&MemoryNode {
+            id: "acme-id".into(),
+            label: "Acme Corp".into(),
+            node_type: "organization".into(),
+            created_at: String::new(),
+        })
+        .unwrap();
+        db.apply_extraction(ExtractionResult {
+            entities: vec![
+                ExtractedEntity {
+                    label: "Jane Doe".into(),
+                    entity_type: "person".into(),
+                    aliases: vec![],
+                },
+                ExtractedEntity {
+                    label: "Acme Corp".into(),
+                    entity_type: "concept".into(),
+                    aliases: vec![],
+                },
+            ],
+            relationships: vec![ExtractedRelationship {
+                source: "Jane Doe".into(),
+                target: "Acme Corp".into(),
+                label: "works_at".into(),
+            }],
+        });
+        let (_, edges) = db.graph().unwrap();
+        let (nodes, _) = db.graph().unwrap();
+        assert_eq!(
+            nodes
+                .iter()
+                .find(|node| node.id == "acme-id")
+                .unwrap()
+                .node_type,
+            "organization"
+        );
+        assert!(edges.iter().any(|edge| {
+            edge.source == "jane-doe" && edge.target == "acme-id" && edge.label == "works_at"
+        }));
     }
 }

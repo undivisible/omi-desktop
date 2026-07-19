@@ -29,9 +29,16 @@ export function fitKnowledgeGraph(points: GraphPoint[], width: number, height: n
 
 export function renderedKnowledgeGraph(nodes: GraphNode[], edges: GraphEdge[]): [GraphNode[], GraphEdge[]] {
   const realNodes = nodes.filter((node) => !["user", "omi"].includes(node.id));
-  const renderedNodes = realNodes.slice(0, MAX_RENDERED_GRAPH_NODES);
+  if (!realNodes.length) return [[], []];
+  const user = nodes.find((node) => node.id === "user") || { id: "user", label: "You", node_type: "user" };
+  const renderedNodes = [user, ...realNodes.slice(0, MAX_RENDERED_GRAPH_NODES - 1)];
   const renderedIds = new Set(renderedNodes.map((node) => node.id));
-  return [renderedNodes, edges.filter((edge) => renderedIds.has(edge.source) && renderedIds.has(edge.target))];
+  const renderedEdges = edges.filter((edge) => renderedIds.has(edge.source) && renderedIds.has(edge.target));
+  const connected = new Set(renderedEdges.flatMap((edge) => [edge.source, edge.target]));
+  for (const node of renderedNodes) {
+    if (node.id !== "user" && !connected.has(node.id)) renderedEdges.push({ source: "user", target: node.id, label: "related to" });
+  }
+  return [renderedNodes, renderedEdges];
 }
 
 export function hasMeaningfulMemoryGraph(nodes: GraphNode[]): boolean {

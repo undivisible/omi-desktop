@@ -33,6 +33,6 @@ test("falls back to the local graph when the cloud graph request fails", async (
   });
 
   const [nodes, edges] = await getMemoryGraph("token");
-  expect(JSON.stringify(nodes.map((n) => n.id))).toBe(JSON.stringify(["acme"]));
-  expect(JSON.stringify(edges.map((e) => e.source))).toBe(JSON.stringify([]));
+  expect(JSON.stringify(nodes.map((n) => n.id))).toBe(JSON.stringify(["user", "acme"]));
+  expect(JSON.stringify(edges.map((e) => e.source))).toBe(JSON.stringify(["user"]));
 });
