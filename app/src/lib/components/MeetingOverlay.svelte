@@ -95,7 +95,7 @@
       app.providerKeys,
       app.providerModels,
     );
-    if (!connectedProviders(app.settings, app.providerKeys).includes(provider) || !model) {
+    if (!connectedProviders(app.settings, app.providerKeys).includes(provider) || !model || (!key && provider !== "grok" && provider !== "device")) {
       qaHistory = [...qaHistory, { question, answer: "Connect an AI provider in Settings → Providers to use Q&A.", done: true }];
       qaDraft = "";
       return;
@@ -119,6 +119,7 @@
         endpoint,
         stream: true,
         systemPrompt,
+        provider,
       });
     } catch (error) {
       qaHistory = qaHistory.map((h, i) =>

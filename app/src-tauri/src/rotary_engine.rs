@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 use thiserror::Error;
 
+use crate::local_device_provider::LocalDeviceProvider;
 use rx4::computer_use;
 use rx4::graph_memory::{ConversationExtractor, ExtractionResult, GraphMemory};
 use rx4::provider::OpenAIProvider;
@@ -42,6 +43,7 @@ pub enum ProviderType {
     Local,
     #[default]
     Rotary,
+    Device,
 }
 
 impl ProviderType {
@@ -51,6 +53,7 @@ impl ProviderType {
             "anthropic" => Some(Self::Anthropic),
             "local" | "ollama" => Some(Self::Local),
             "rotary" | "rx4" => Some(Self::Rotary),
+            "device" | "ondevice" | "on-device" => Some(Self::Device),
             _ => None,
         }
     }
@@ -61,6 +64,7 @@ impl ProviderType {
             Self::Anthropic => "anthropic",
             Self::Local => "local",
             Self::Rotary => "rotary",
+            Self::Device => "device",
         }
     }
 }
@@ -161,6 +165,7 @@ impl RotaryEngine {
                 }
                 ProviderType::Anthropic => Arc::new(OpenAIProvider::anthropic(key)),
                 ProviderType::Local => Arc::new(OpenAIProvider::ollama()),
+                ProviderType::Device => Arc::new(LocalDeviceProvider),
                 ProviderType::Rotary => {
                     if key.is_empty() {
                         Arc::new(OpenAIProvider::ollama())
@@ -608,6 +613,7 @@ mod tests {
         );
         assert_eq!(ProviderType::parse("ollama"), Some(ProviderType::Local));
         assert_eq!(ProviderType::parse("rx4"), Some(ProviderType::Rotary));
+        assert_eq!(ProviderType::parse("device"), Some(ProviderType::Device));
         assert!(ProviderType::parse("unknown").is_none());
     }
 

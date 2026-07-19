@@ -4,7 +4,7 @@ export type ProviderCredential = { key: string; endpoint?: string; model?: strin
 
 const CHAT_PROVIDERS = new Set([
   "openai", "gemini", "grok", "deepseek", "mistral", "groq", "openrouter", "together", "fireworks",
-  "perplexity", "cerebras", "sambanova", "lmstudio", "mimo", "custom", "custom-openai", "langgraph",
+  "perplexity", "cerebras", "sambanova", "lmstudio", "mimo", "custom", "custom-openai", "device",
 ]);
 
 export function connectedProviders(settings: Settings, keys: Record<string, ProviderCredential>): string[] {
@@ -12,8 +12,8 @@ export function connectedProviders(settings: Settings, keys: Record<string, Prov
     .filter(([provider, credential]) => CHAT_PROVIDERS.has(provider) && Boolean(credential?.key?.trim()))
     .map(([provider]) => provider)
     .concat(settings.oauth?.grok === "connected" && !keys.grok?.key?.trim() ? ["grok"] : []);
-  if (settings.langgraph?.enabled && !connected.includes("langgraph")) {
-    connected.push("langgraph");
+  if (!connected.includes("device")) {
+    connected.push("device");
   }
   return connected;
 }

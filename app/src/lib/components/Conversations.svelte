@@ -155,7 +155,7 @@
     generatedHints = true;
     hintGeneratedAt = Date.now();
     const { provider, key, endpoint, model } = chatProviderConfig(app.settings, app.providerKeys, app.providerModels, "conversations");
-    if (!provider || !model || (!key && provider !== "grok")) return;
+    if (!provider || !model || (!key && provider !== "grok" && provider !== "device")) return;
     try {
       const labels = app.nodes.slice(0, 24).map((node) => node.label).join(", ");
       const result = await chatCompletion({
@@ -165,6 +165,7 @@
         apiKey: key,
         endpoint,
         engine: app.settings.engine ?? "direct",
+        provider,
       });
       const hints = parseConversationSearchHints(result.content);
       if (hints.length === 3) searchHints = hints;

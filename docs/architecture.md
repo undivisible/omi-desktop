@@ -31,23 +31,22 @@ sequenceDiagram
   participant R as Rust command
   participant P as rs_ai provider SDK
   participant RX as rotary (rx4 agent loop)
-  participant LG as langgraph adapter
+  participant LD as local_device_provider
   participant L as local_inference / rs_ai_local
   participant M as Local memory
-  UI->>T: messages, model, engine
+  UI->>T: messages, model, engine, provider
   T->>R: Tauri invoke
   alt engine = direct (default)
     R->>P: provider request
     P-->>R: response or stream
   else engine = rotary
     R->>RX: RotaryEngine agent loop with tools + cu_*
+    RX->>LD: provider = device
+    LD-->>RX: on-device response
     RX-->>R: streamed deltas + tool calls
-  else engine = langgraph
-    R->>LG: LangGraph adapter → service
-    LG-->>R: SSE deltas
-  else On-device when available
-    R->>L: Foundation Models / Phi Silica / Gemini Nano
-    L-->>R: local text
+  else provider = device
+    R->>LD: prompt
+    LD-->>R: on-device response
   end
   R->>M: persist conversation data
   R-->>T: content and model
@@ -70,7 +69,7 @@ The fork does not include an Omi-managed gateway, billing, provider metering, or
 
 The current host/engine boundary and the remaining consolidation work are documented in [Rotary integration](rotary-integration.md). The concise, code-backed production gap list is in [Gap analysis](gap-analysis.md).
 
-The fork embeds the [rx4](https://crates.io/crates/rx4) (rotary) agent framework as its agentic engine. `rotary_engine.rs` wraps rx4's `Agent` and exposes prompt, streaming, graph memory extraction, insight generation, and skill creation to the Tauri command layer. When the `engine` setting is `"rotary"`, `chat_completion` routes through `RotaryEngine` instead of the direct `backend_bridge` path. Rotary requests currently create an engine for each request; Omi persists the resulting chat messages, but does not yet restore an rx4 session per Omi thread.
+The fork embeds the [rx4](https://crates.io/crates/rx4) (rotary) agent framework as its agentic engine. `rotary_engine.rs` wraps rx4's `Agent` and exposes prompt, streaming, graph memory extraction, insight generation, and skill creation to the Tauri command layer. When the `engine` setting is `"rotary"`, `chat_completion` routes through `RotaryEngine` instead of the direct `backend_bridge` path. `RotaryConfig.provider_type` selects the LLM backend; `ProviderType::Device` routes prompts through `local_device_provider.rs`, which wraps `local_inference` for on-device Apple Foundation Models, Phi Silica, or Gemini Nano.
 
 ```mermaid
 flowchart TD
@@ -80,7 +79,8 @@ flowchart TD
   Rotary --> Agent["rx4 Agent loop"]
   Agent --> Tools["ToolRegistry + builtin tools"]
   Agent --> CU["cu_* computer-use tools (opt-in)"]
-  Agent --> Provider["rx4 Provider (OpenAI/Anthropic/Ollama)"]
+  Agent --> Provider["rx4 Provider (OpenAI/Anthropic/Ollama/Device)"]
+  Agent --> Device["local_device_provider → rs_ai_local"]
   Agent --> Graph["GraphMemory (opt-in)"]
   Agent --> Skills["SkillEngine"]
   Skills --> SkillDir["~/.agents/skills/*.json + SKILL.md"]
@@ -199,9 +199,9 @@ The fork's AI surface has three complementary engines that share the same provid
 
 - **Direct path** (`backend_bridge` → `rs_ai`): role-preserving BYOK chat completion with streaming. Used for meeting overlay suggestions, proactive assistant extractions, and the default chat engine.
 - **Rotary path** (`RotaryEngine` → rx4 `Agent`): local agent loop with tool execution, skills, and streamed events. Used when `engine = "rotary"` is selected in Settings → AI Chat. A stable rx4 session per Omi thread is not wired yet.
-- **LangGraph path** (`langgraph` adapter): next-gen cloud agent backend that POSTs chat state to a configurable LangGraph ReAct service and streams SSE deltas. Exposed through the `langgraph_chat` command while engine integration is finalized.
+- **Device provider path** (`local_device_provider` → `local_inference` → `rs_ai_local`): on-device model routing that works within either the direct or rotary flow when `provider` is set to `"device"`. It uses Apple Foundation Models on macOS/iOS, Phi Silica on Windows, and Gemini Nano on Android.
 
-Meeting AI uses the direct path for vision analysis (screen capture) and a configurable transcription provider (Deepgram streaming by default, OpenAI Whisper, or opt-in local Whisper through CoreML/ANE), then feeds results into the local `meeting` insight pipeline. The meeting overlay is a macOS stealth `NSPanel` with invisible/minimal/full styles, opacity control, position presets, click-through, emergency erase, and an in-overlay live Q&A stream backed by the configured chat provider. The Rotary and LangGraph paths are available for chat threads that benefit from tool use and skill creation. All paths persist conversation data to the same local gbrain/SQLite store. Cloud memory sync is opt-out (enabled by default) and gated by `cloudMemorySyncEnabled` in Settings → Privacy. Sharing of agent session and graph-memory handles with proactive assistants remains an explicit integration task.
+Meeting AI uses the direct path for vision analysis (screen capture) and a configurable transcription provider (Deepgram streaming by default, OpenAI Whisper, or opt-in local Whisper through CoreML/ANE), then feeds results into the local `meeting` insight pipeline. The meeting overlay is a macOS stealth `NSPanel` with invisible/minimal/full styles, opacity control, position presets, click-through, emergency erase, and an in-overlay live Q&A stream backed by the configured chat provider. The Rotary and device provider paths are available for chat threads that benefit from tool use, on-device inference, or skill creation. All paths persist conversation data to the same local gbrain/SQLite store. Cloud memory sync is opt-out (enabled by default) and gated by `cloudMemorySyncEnabled` in Settings → Privacy. Sharing of agent session and graph-memory handles with proactive assistants remains an explicit integration task.
 
 ## Local data and context
 
@@ -273,7 +273,7 @@ BLE uses `btleplug` on all desktop targets. Local inference and capture degrade 
 | Runtime | Tauri 2 + Svelte 5 + Rust | Multi-client + cloud services |
 | Memory | Local gbrain/SQLite authority; optional cloud memory sync (opt-out, on by default) | Cloud account authority |
 | Models | BYOK `rs_ai` + optional on-device | Managed cloud routing |
-| Agent engine | rx4 (rotary) embedded as `RotaryEngine`; optional `langgraph` adapter to a LangGraph service | LangGraph ReAct agent in Python backend |
+| Agent engine | rx4 (rotary) embedded as `RotaryEngine`; on-device `local_inference` provider via `local_device_provider.rs` | LangGraph ReAct agent in Python backend |
 | Skills | rx4 skill engine with SKILL.md, background review, curator | No self-improving skill system |
 | Meeting AI | Native profiles, stealth overlay, screen+audio capture | Cloud transcription + post-hoc processing |
 | Proactive | Local scheduler: focus, briefing, dream, scan, skill_review, skill_curator | Cloud-side action items, goals, candidates |

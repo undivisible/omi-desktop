@@ -139,7 +139,6 @@
 
   async function refreshModels(provider: string) {
     const credential = app.providerKeys[provider];
-    if (provider === "langgraph") return;
     if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) return;
     modelsLoading = true;
     try {

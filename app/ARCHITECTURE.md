@@ -23,7 +23,7 @@ flowchart LR
 
 `src/lib/tauri.ts` is the frontend-native boundary. Rust command handlers live in `src-tauri/src/lib.rs`; memory persistence is split under `src-tauri/src/memory/` and uses the crates.io `gbrain` crate.
 
-Global shortcuts (`recordShortcut` and `agentShortcut`) are registered in `src-tauri/src/lib.rs` through `tauri-plugin-global-shortcut`. The record shortcut starts/stops listening or dictation; the agent shortcut records raw dictation and routes it into the active chat thread as a user message via the `agent-message` event, reusing the normal chat send path (including the `langgraph` provider).
+Global shortcuts (`recordShortcut` and `agentShortcut`) are registered in `src-tauri/src/lib.rs` through `tauri-plugin-global-shortcut`. The record shortcut starts/stops listening or dictation; the agent shortcut records raw dictation and routes it into the active chat thread as a user message via the `agent-message` event, reusing the normal chat send path.
 
 ## AI route
 
@@ -34,24 +34,23 @@ sequenceDiagram
   participant R as Rust chat / assistants / meeting
   participant A as rs_ai provider SDK
   participant RX as rotary (rx4 agent loop)
-  participant LG as langgraph adapter
+  participant LD as local_device_provider
   participant L as local_inference
   participant M as local memory
-  UI->>T: model, endpoint, key, messages, engine
+  UI->>T: model, endpoint, key, messages, engine, provider
   T->>R: Tauri invoke
   alt engine = direct (default)
     R->>A: role-preserving BYOK request
     A-->>R: response or stream events
   else engine = rotary
     R->>RX: RotaryEngine.prompt_stream
+    RX->>LD: provider = device
+    LD-->>RX: on-device response
     RX->>RX: agent loop with tools + cu_* if computer use
     RX-->>R: streamed deltas + tool calls via events
-  else engine = langgraph
-    R->>LG: POST messages to LangGraph service
-    LG-->>R: SSE deltas via chat-stream events
-  else Local path
-    R->>L: platform on-device model
-    L-->>R: extracted text or insight
+  else provider = device
+    R->>LD: prompt
+    LD-->>R: on-device response
   end
   R->>M: append user and assistant messages
   R-->>T: content and selected model
@@ -76,11 +75,11 @@ Before a direct chat request, the Rust path adds bounded local memory, relevant 
 
 The rotary engine (`src-tauri/src/rotary_engine.rs`) wraps rx4's `Agent` as the agent harness for omi. When the `engine` setting is `"rotary"`, `chat_completion` routes through `RotaryEngine` instead of the direct `backend_bridge` path. The rotary agent loop provides tool execution, session persistence, memory extraction, insight generation, and skill creation. Streaming is emitted via `chat-stream` Tauri events (MessageDelta and ToolCall events). When `computerUseEnabled` is true, the rotary agent registers rx4's `cu_*` computer-use tools and switches to `Scope::ComputerUse`, giving the model screen capture, click, type, scroll, clipboard, and app/window control capabilities through the agent loop. The `engine` setting is selectable in Settings → AI Chat (default: `"direct"`).
 
-A LangGraph adapter (`src-tauri/src/langgraph.rs`) provides a next-gen cloud agent backend: it POSTs chat state to a configurable LangGraph ReAct service and streams SSE deltas through the same `chat-stream` event channel. `langgraph_chat` is invoked directly from the chat UI when `provider` is set to `langgraph`; it emits `{ thread_id, content, done, interrupted }` events and returns the final content. Endpoint, API key, and enablement are configured in Settings → Providers under `langgraph` (endpoint defaults to `http://localhost:8000`, the API key is stored in the keychain).
+The on-device provider (`src-tauri/src/local_device_provider.rs`) lets the rotary agent loop use the platform's local model API. When `provider` is set to `"device"`, `chat_completion_rotary` builds a `RotaryConfig` with `provider_type = Device` and `RotaryEngine` wraps `local_inference`. The provider is available in the provider list and needs no key or endpoint; it routes to Apple Foundation Models on macOS/iOS, Phi Silica on Windows, and Gemini Nano on Android. Linux has no on-device runtime, so the provider returns a clear error.
 
 Computer use diagnostics (`src-tauri/src/computer_use.rs`) wraps the `rs_peekaboo` crate for the two remaining diagnostic commands: `computer_use_screenshot` and `computer_use_doctor`. The 14 raw computer-use action commands were removed in favor of rx4's `cu_*` agent tools, which are registered on the rotary agent's `ToolRegistry` when the `computer-use` feature is enabled. The `computerUseEnabled` setting (default: false) gates both the diagnostic commands in Advanced settings and the `cu_*` tool registration on the rotary agent.
 
-Meeting screen capture (`src-tauri/src/screen_capture.rs`) gives the meeting overlay live vision of the participant's screen, mirroring cheating-daddy's `getDisplayMedia` + Gemini vision loop. `capture_meeting_screen` grabs the display via `rs_peekaboo`, downscales to ≤1920px, and returns a base64 JPEG; `capture_window_by_id` shells out to the macOS `screencapture` CLI for a specific CGWindowID; `list_capturable_windows` enumerates on-screen windows via `CGWindowListCopyWindowInfo`. `analyze_meeting_screen` sends the base64 frame to a vision-capable model (Gemini `gemini-2.0-flash` → OpenAI `gpt-4o` → local Ollama `llava`, keys read from the keychain) and returns parsed insights. `start_meeting_screen_capture`/`stop_meeting_screen_capture` run a background tokio task that captures every N seconds (default 10, configurable) while a meeting is active and the overlay is visible, emitting `meeting-overlay-suggestion` (so screen insights flow into the existing overlay suggestion list) and `meeting-overlay-screen-analysis` events.
+Meeting screen capture (`src-tauri/src/screen_capture.rs`) gives the meeting overlay live vision of the participant's screen, mirroring cheating-daddy's `getDisplayMedia` + Gemini vision loop. `capture_meeting_screen` grabs the display via `rs_peekaboo`, downscales to ≤1920px, and returns a base64 JPEG; `capture_window_by_id` shells out to the macOS `screencapture` CLI for a specific CGWindowID; `list_capturable_windows` enumerates on-screen windows via `CGWindowListCopyWindowInfo`. `analyze_meeting_screen` sends the base64 frame to a vision-capable model (Gemini `gemini-3.5-flash` → OpenAI `gpt-4o` → local Ollama `llava`, keys read from the keychain) and returns parsed insights. `start_meeting_screen_capture`/`stop_meeting_screen_capture` run a background tokio task that captures every N seconds (default 10, configurable) while a meeting is active and the overlay is visible, emitting `meeting-overlay-suggestion` (so screen insights flow into the existing overlay suggestion list) and `meeting-overlay-screen-analysis` events.
 
 ## Service boundary
 

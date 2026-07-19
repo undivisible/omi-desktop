@@ -16,7 +16,7 @@ const signals: Record<ModelTier, RegExp> = {
 const curated: Record<string, Partial<Record<ModelTier, string[]>>> = {
   openai: { fastest: ["gpt-5-nano", "gpt-4.1-nano"], balanced: ["gpt-5-mini", "gpt-4.1"], smartest: ["gpt-5.4", "gpt-5-pro", "o3"], cheapest: ["gpt-5-nano", "gpt-4.1-nano", "gpt-4o-mini"] },
   grok: { fastest: ["grok-composer-2.5-fast", "grok-4.3"], balanced: ["grok-4.5", "grok-4.3"], smartest: ["grok-4.5"], cheapest: ["grok-composer-2.5-fast", "grok-4.3"] },
-  gemini: { fastest: ["gemini-2.5-flash-lite", "gemini-2.0-flash-lite"], balanced: ["gemini-2.5-flash", "gemini-2.0-flash"], smartest: ["gemini-2.5-pro", "gemini-3-pro-preview"], cheapest: ["gemini-2.5-flash-lite", "gemini-2.0-flash-lite"] },
+  gemini: { fastest: ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite"], balanced: ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.0-flash"], smartest: ["gemini-3.5-flash", "gemini-2.5-pro", "gemini-3-pro-preview"], cheapest: ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite"] },
   deepseek: { fastest: ["deepseek-v4-flash"], balanced: ["deepseek-chat"], smartest: ["deepseek-v4-pro", "deepseek-reasoner"], cheapest: ["deepseek-v4-flash"] },
   mistral: { fastest: ["ministral-3b-latest", "ministral-8b-latest"], balanced: ["mistral-small-latest", "mistral-medium-latest"], smartest: ["mistral-large-latest", "magistral-medium-latest"], cheapest: ["ministral-3b-latest"] },
   groq: { fastest: ["llama-3.1-8b-instant"], balanced: ["llama-3.3-70b-versatile"], smartest: ["openai/gpt-oss-120b", "qwen/qwen3-32b"], cheapest: ["llama-3.1-8b-instant"] },

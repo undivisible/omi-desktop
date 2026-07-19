@@ -363,15 +363,17 @@ pub struct ScreenInsight {
     pub text: String,
 }
 
+const GEMINI_VISION_MODEL: &str = "gemini-3.5-flash";
+
 /// Send a base64 JPEG to a vision-capable model and return parsed insights.
 ///
-/// Provider precedence: Gemini (gemini-2.0-flash) → OpenAI (gpt-4o) → local
+/// Provider precedence: Gemini (gemini-3.5-flash) → OpenAI (gpt-4o) → local
 /// Ollama (llava). Keys are read from the keychain.
 pub async fn analyze_frame(base64_jpeg: &str, profile: &str) -> Result<Vec<ScreenInsight>, String> {
     let prompt = profile_prompt(profile);
     if let Ok(Some(key)) = keychain::get(TAURI_PROVIDER_SERVICE, "gemini") {
         if !key.trim().is_empty() {
-            return analyze_with_gemini(&key, "gemini-2.0-flash", base64_jpeg, &prompt).await;
+            return analyze_with_gemini(&key, GEMINI_VISION_MODEL, base64_jpeg, &prompt).await;
         }
     }
     if let Ok(Some(key)) = keychain::get(TAURI_PROVIDER_SERVICE, "openai") {
@@ -655,7 +657,12 @@ pub fn default_capture_interval() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_insights, profile_prompt};
+    use super::{parse_insights, profile_prompt, GEMINI_VISION_MODEL};
+
+    #[test]
+    fn uses_the_current_gemini_vision_model() {
+        assert_eq!(GEMINI_VISION_MODEL, "gemini-3.5-flash");
+    }
 
     #[test]
     fn profile_prompt_includes_context_for_known_profiles() {

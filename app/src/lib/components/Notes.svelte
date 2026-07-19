@@ -528,7 +528,7 @@
     asking = true;
     try {
       const { provider, key, endpoint, model } = chatProviderConfig(app.settings, app.providerKeys, app.providerModels, "notes");
-      if (!provider || (!key && provider !== "grok") || !model) throw new Error("Connect a chat provider in Settings → Providers.");
+      if (!provider || (!key && provider !== "grok" && provider !== "device") || !model) throw new Error("Connect a chat provider in Settings → Providers.");
       const noteBody = content.length > 24000 ? `${content.slice(0, 24000)}\n\n[Note truncated]` : content;
       const result = await chatCompletion({
         threadId: `note-${selected.path}`,
@@ -542,6 +542,7 @@
         endpoint,
         engine: app.settings.engine ?? "direct",
         systemPrompt: chatSystemPrompt(app.settings.systemPrompt),
+        provider,
       });
       noteChat = [...noteChat, { role: "assistant", text: result.content }];
     } catch (cause) {

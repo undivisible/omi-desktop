@@ -50,7 +50,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 rs_ai = "0.2"
 fastembed = { version = "5.17.3", default-features = false, features = ["ort-download-binaries-rustls-tls", "hf-hub-rustls-tls"] }
-rx4 = { version = "0.3.8", features = ["providers", "builtin-tools", "computer-use", "graph-memory", "skills"] }
+rx4 = { version = "0.3.13", features = ["providers", "builtin-tools", "computer-use", "graph-memory", "skills"] }
 rs_peekaboo = "0.3"
 thiserror = "2"
 pdf-extract = "0.12.0"

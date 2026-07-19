@@ -284,7 +284,7 @@
     if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) {
       return showToast("Connect an AI provider in Settings → Providers.");
     }
-    if (!key && provider !== "grok") return showToast("This provider needs an API key for chat.");
+    if (!key && provider !== "grok" && provider !== "device") return showToast("This provider needs an API key for chat.");
     if (!model) return showToast("Choose a model after connecting this provider.");
 
     draft = "";
@@ -318,6 +318,7 @@
         endpoint,
         stream: true,
         systemPrompt,
+        provider,
       });
       if (floatingMessages.at(-1)?.sender !== "assistant") {
         floatingMessages = [...floatingMessages, { sender: "assistant", text: result.content, timestamp: "" }];

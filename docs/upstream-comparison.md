@@ -50,7 +50,7 @@ flowchart TB
 
 | Capability | Upstream omi | This fork |
 |---|---|---|
-| Chat | Cloud LangGraph ReAct agent with 22+ retrieval tools, citation system, SSE streaming | Direct BYOK chat (`rs_ai`) + optional rotary agent loop (`RotaryEngine`) with tool execution |
+| Chat | Cloud LangGraph ReAct agent with 22+ retrieval tools, citation system, SSE streaming | Direct BYOK chat (`rs_ai`) + rotary agent loop (`RotaryEngine`) with tool execution + on-device `local_inference` provider |
 | Conversation processing | Cloud LLM extracts title, overview, action items, events, memories from transcripts | Local `insight_engine` + `local_inference` extracts tasks, memories, goals, insights on-device |
 | Vision | Omi Glass captures photos; cloud LLM processes them | Native screen capture → vision model (Gemini → OpenAI → Ollama) for live meeting insights |
 | Transcription | Deepgram cloud STT via WebSocket (`/v4/listen`), speaker diarization, speech profiles | Deepgram WebSocket streaming for capture, listening, and meeting audio; Deepgram REST fallback for ad-hoc audio files |
@@ -61,7 +61,7 @@ flowchart TB
 
 | Dimension | Upstream omi | This fork |
 |---|---|---|
-| Agent framework | LangGraph ReAct agent in Python backend (`backend/utils/retrieval/agentic.py`) | rx4 (rotary) Rust crate embedded as `RotaryEngine`; optional `langgraph` adapter routes to a LangGraph service |
+| Agent framework | LangGraph ReAct agent in Python backend (`backend/utils/retrieval/agentic.py`) | rx4 (rotary) Rust crate embedded as `RotaryEngine`; on-device `local_inference` provider via `local_device_provider.rs` |
 | Tool execution | 22+ cloud-side tools (conversations, memories, calendar, apps) executed server-side | rx4 `ToolRegistry` with builtin FS/shell/find tools + optional `cu_*` computer-use tools |
 | Tool authorization | Server-authorized; user enables apps via marketplace | Local only; no unattended external tool execution |
 | Session persistence | Firestore chat sessions with `openai_thread_id` | rx4 `Session` JSONL persistence in `~/.agents/` |

@@ -52,19 +52,12 @@ export type AppShortcut = {
   exists: boolean;
 };
 
-export type LangGraphSettings = {
-  endpoint?: string;
-  apiKey?: string;
-  enabled?: boolean;
-};
-
 export type Settings = {
   name: string;
   languages: string[];
   provider: string;
   apiKey: string;
   endpoint: string;
-  langgraph?: LangGraphSettings;
   notchMode: boolean;
   notchEnabled: boolean;
   overlayStyle?: "full" | "minimal" | "invisible";
@@ -210,7 +203,6 @@ export const defaultSettings = (): Settings => ({
   cursorJiggleEnabled: false,
   engine: "direct",
   rotaryScope: "coding",
-  langgraph: { endpoint: "http://localhost:8000", apiKey: "", enabled: false },
   sidebarOrder: [],
   hiddenSidebarItems: [],
   oauth: {
@@ -235,7 +227,6 @@ function mergeSettings(raw: Partial<Settings>): Settings {
     oauth: { ...base.oauth, ...(raw.oauth ?? {}) },
     providerKeys: { ...(base.providerKeys ?? {}), ...(raw.providerKeys ?? {}) },
     permissions: { ...base.permissions, ...(raw.permissions ?? {}) },
-    langgraph: { ...base.langgraph, ...(raw.langgraph ?? {}) },
   };
 }
 
@@ -596,21 +587,11 @@ export type ChatCompletionRequest = {
   computerUse?: boolean;
   systemPrompt?: string;
   projectId?: string;
+  provider?: string;
 };
 
 export async function chatCompletion(req: ChatCompletionRequest): Promise<{ content: string; model: string }> {
   return invoke("chat_completion", { input: req });
-}
-
-export type LangGraphChatRequest = {
-  messages: { role: string; content: string }[];
-  threadId?: string;
-};
-
-export type LangGraphChatResponse = { status: string; content?: string };
-
-export async function langgraphChat(req: LangGraphChatRequest): Promise<LangGraphChatResponse> {
-  return invoke<LangGraphChatResponse>("langgraph_chat", req);
 }
 
 export async function checkScreenPermission(): Promise<boolean> {
@@ -1153,6 +1134,10 @@ export async function rotaryPrompt(apiKey: string, model: string, prompt: string
 
 export async function rotaryTools(): Promise<unknown> {
   return invoke("rotary_tools");
+}
+
+export async function localInferenceAvailable(): Promise<boolean> {
+  return invoke("local_inference_available");
 }
 
 export type ExtractionReport = { entities_added: number; relationships_added: number; skipped: number };

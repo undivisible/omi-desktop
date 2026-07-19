@@ -57,8 +57,8 @@ export const SETTINGS_INDEX: SettingSearchItem[] = [
   {
     sectionId: "providers",
     sectionLabel: "Providers",
-    settingLabel: "LangGraph",
-    keywords: ["langgraph", "lang chain", "langchain", "agent graph", "graph"],
+    settingLabel: "On-device model",
+    keywords: ["device", "local model", "apple intelligence", "foundation models", "phi silica", "gemini nano"],
   },
   {
     sectionId: "memory",

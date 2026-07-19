@@ -42,7 +42,7 @@
     const provider = chatProviderConfig(app.settings, app.providerKeys, app.providerModels);
     if (!deepgramKey) throw new Error("Add a Deepgram key in Settings → Providers.");
     if (!connectedProviders(app.settings, app.providerKeys).includes(provider.provider)) throw new Error("Connect an AI provider in Settings → Providers.");
-    if (!provider.key && provider.provider !== "grok") throw new Error("This provider needs an API key for chat.");
+    if (!provider.key && provider.provider !== "grok" && provider.provider !== "device") throw new Error("This provider needs an API key for chat.");
     if (!provider.model) throw new Error("Choose a model after connecting this provider.");
     return { deepgramKey, provider };
   }
@@ -89,6 +89,7 @@
         apiKey: provider.key,
         endpoint: provider.endpoint,
         stream: true,
+        provider: provider.provider,
       });
       response = result.content.trim();
       if (!response) throw new Error("Omi did not return a response. Try again.");

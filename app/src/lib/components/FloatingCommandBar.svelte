@@ -180,7 +180,7 @@
       if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) {
         throw new Error("Connect an AI provider in Settings → Providers.");
       }
-      if (!key && provider !== "grok") {
+      if (!key && provider !== "grok" && provider !== "device") {
         throw new Error("This provider needs an API key for chat.");
       }
       if (!model) throw new Error("Choose a model after connecting this provider.");
@@ -218,6 +218,7 @@
         engine: app.settings.engine ?? "direct",
         computerUse: app.settings.computerUseEnabled ?? false,
         systemPrompt,
+        provider,
       });
 
       const current = app.threads.find((t) => t.id === threadId)?.messages || [userMessage];

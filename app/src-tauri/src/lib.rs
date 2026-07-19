@@ -23,8 +23,8 @@ mod firestore;
 mod gmail;
 mod insight_engine;
 mod keychain;
-mod langgraph;
 mod listening;
+mod local_device_provider;
 mod local_inference;
 mod local_stt;
 mod local_stt_manager;
@@ -519,14 +519,6 @@ fn get_settings(app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Str
     if !keys.is_empty() {
         json["providerKeys"] = serde_json::Value::Object(keys);
     }
-    if let Ok(Some(key)) = keychain::get(TAURI_PROVIDER_SERVICE, "langgraph") {
-        if !json["langgraph"].is_object() {
-            json["langgraph"] = serde_json::json!({});
-        }
-        if let Some(langgraph) = json["langgraph"].as_object_mut() {
-            langgraph.insert("apiKey".to_string(), serde_json::Value::String(key));
-        }
-    }
     // Restore auth token if missing from settings but in keychain
     if json
         .get("authToken")
@@ -584,19 +576,6 @@ fn save_settings(app: tauri::AppHandle, settings: String) -> Result<(), String> 
                 *value = serde_json::json!({});
             }
         }
-    }
-    if let Some(api_key) = json.pointer("/langgraph/apiKey").and_then(|v| v.as_str()) {
-        if api_key.is_empty() {
-            let _ = keychain::delete(TAURI_PROVIDER_SERVICE, "langgraph");
-        } else {
-            keychain::set(TAURI_PROVIDER_SERVICE, "langgraph", api_key)?;
-        }
-    }
-    if let Some(langgraph) = json
-        .get_mut("langgraph")
-        .and_then(|value| value.as_object_mut())
-    {
-        langgraph.remove("apiKey");
     }
     #[cfg(desktop)]
     {
@@ -2723,6 +2702,7 @@ struct ChatCompletionInput {
     computer_use: Option<bool>,
     system_prompt: Option<String>,
     project_id: Option<String>,
+    provider: Option<String>,
 }
 
 struct ChatStreamInput {
@@ -2752,6 +2732,7 @@ async fn chat_completion(
         computer_use,
         system_prompt,
         project_id,
+        provider,
     } = input;
 
     if engine.as_deref() == Some("rotary") {
@@ -2767,6 +2748,7 @@ async fn chat_completion(
             computer_use.unwrap_or(false),
             system_prompt,
             project_id,
+            provider,
         )
         .await;
     }
@@ -2908,70 +2890,6 @@ async fn chat_completion(
     }))
 }
 
-#[tauri::command]
-async fn langgraph_chat(
-    messages: Vec<serde_json::Value>,
-    thread_id: Option<String>,
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-) -> Result<serde_json::Value, String> {
-    let settings_path = app
-        .path()
-        .app_config_dir()
-        .map_err(|error| format!("Settings directory unavailable: {error}"))?
-        .join("settings.json");
-    let raw = fs::read_to_string(settings_path).unwrap_or_default();
-    let settings: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
-    let config = langgraph::LangGraphConfig::from_settings(&settings);
-
-    let thread_id = thread_id.unwrap_or_else(|| {
-        let millis = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis();
-        format!("lg-{millis}")
-    });
-
-    let request = langgraph::LangGraphRequest {
-        messages: messages
-            .iter()
-            .filter_map(|m| {
-                let role = m.get("role")?.as_str()?.to_string();
-                let content = m
-                    .get("content")
-                    .or_else(|| m.get("text"))?
-                    .as_str()?
-                    .to_string();
-                Some(langgraph::LangGraphMessage { role, content })
-            })
-            .collect(),
-        thread_id: Some(thread_id.clone()),
-        tools: Vec::new(),
-    };
-
-    let latest_user_message = latest_user_message(&messages);
-    persist_chat_message(
-        &state.memory,
-        &thread_id,
-        "user",
-        latest_user_message.as_deref(),
-    );
-
-    let app_handle = app.clone();
-    let content = langgraph::stream_chat(&config, &request, &thread_id, app_handle).await?;
-
-    finalize_chat_completion(
-        &state.memory,
-        &app,
-        &thread_id,
-        latest_user_message.as_deref(),
-        &content,
-        true,
-    );
-
-    Ok(serde_json::json!({ "status": "ok", "content": content }))
-}
-
 #[allow(clippy::too_many_arguments)]
 async fn chat_completion_rotary(
     app: tauri::AppHandle,
@@ -2985,6 +2903,7 @@ async fn chat_completion_rotary(
     computer_use: bool,
     system_prompt: Option<String>,
     project_id: Option<String>,
+    provider: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let latest_user_message = latest_user_message(&messages);
     let prompt_text = messages
@@ -3003,11 +2922,16 @@ async fn chat_completion_rotary(
         format!("{project_context}\n\n{prompt_text}")
     };
 
+    let provider_type = provider
+        .as_deref()
+        .and_then(rotary_engine::ProviderType::parse)
+        .unwrap_or(rotary_engine::ProviderType::Rotary);
     let config = rotary_engine::RotaryConfig {
         api_key: Some(api_key),
         model: model.clone(),
         endpoint,
         computer_use,
+        provider_type,
         scope: if system_prompt.is_some() {
             "ask".to_string()
         } else {
@@ -4676,6 +4600,11 @@ fn rotary_tools() -> Result<String, String> {
 }
 
 #[tauri::command]
+fn local_inference_available() -> bool {
+    crate::local_inference::is_available()
+}
+
+#[tauri::command]
 fn desktop_automation_action(
     app: tauri::AppHandle,
     action: String,
@@ -4919,7 +4848,6 @@ pub fn run() {
             get_installed_apps,
             set_launch_at_login,
             chat_completion,
-            langgraph_chat,
             check_screen_permission,
             request_screen_permission,
             get_audio_level,
@@ -5087,6 +5015,7 @@ pub fn run() {
             meeting_screen_capture_status,
             rotary_prompt,
             rotary_tools,
+            local_inference_available,
             start_cursor_jiggle_detection,
             stop_cursor_jiggle_detection,
             simulate_cursor_jiggle

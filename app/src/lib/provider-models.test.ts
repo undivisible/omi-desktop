@@ -5,7 +5,7 @@ import { defaultSettings } from "./tauri";
 test("only exposes connected providers with a chat adapter", () => {
   const settings = defaultSettings();
   settings.oauth.grok = "connected";
-  expect(JSON.stringify(connectedProviders(settings, { anthropic: { key: "sk-ant-hidden" }, cohere: { key: "cohere" }, deepgram: { key: "deepgram" }, custom: { key: "key", endpoint: "http://localhost:1234", model: "local" } }))).toBe('["custom","grok"]');
+  expect(JSON.stringify(connectedProviders(settings, { anthropic: { key: "sk-ant-hidden" }, cohere: { key: "cohere" }, deepgram: { key: "deepgram" }, custom: { key: "key", endpoint: "http://localhost:1234", model: "local" } }))).toBe('["custom","grok","device"]');
   expect(JSON.stringify(configuredModels("custom", { key: "key", model: " local " }))).toBe('["local"]');
 });
 
@@ -27,8 +27,7 @@ test("groups discovered models under their connected provider", () => {
   ]));
 });
 
-test("includes LangGraph when enabled in settings", () => {
+test("includes the on-device provider", () => {
   const settings = defaultSettings();
-  settings.langgraph = { endpoint: "http://localhost:8000", apiKey: "", enabled: true };
-  expect(connectedProviders(settings, {}).includes("langgraph")).toBe(true);
+  expect(connectedProviders(settings, {}).includes("device")).toBe(true);
 });

@@ -9,7 +9,6 @@
     deleteChatThread,
     getAudioLevel,
     getMemoryGraph,
-    langgraphChat,
     linkProjectChat,
     loadChatDraft,
     renameChatThread,
@@ -226,7 +225,6 @@
 
   async function refreshModels(provider: string) {
     const credential = app.providerKeys[provider];
-    if (provider === "langgraph") return;
     if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) return;
     modelsLoading = true;
     try {
@@ -511,7 +509,7 @@
       return;
     }
     const { key, endpoint } = getProviderConfig();
-    if (!key && provider !== "grok") {
+    if (!key && provider !== "grok" && provider !== "device") {
       app.predictedNextQuestion = "";
       return;
     }
@@ -530,6 +528,7 @@
         stream: false,
         engine: app.settings.engine ?? "direct",
         systemPrompt: systemContent,
+        provider,
       });
       const text = result.content.trim();
       app.predictedNextQuestion = text.length > 80 ? text.slice(0, 80) : text;
@@ -571,38 +570,11 @@
     const providerMessages = [...existing, { sender: "user", text: promptText, timestamp: "" }];
     setThreadMessages(threadId, threadMessages);
     try {
-      if (activeProvider === "langgraph") {
-        if (!connectedProviders(app.settings, app.providerKeys).includes("langgraph")) {
-          throw new Error("Enable LangGraph in Settings → Providers.");
-        }
-        const systemPrompt = chatSystemPrompt(app.settings.systemPrompt, app.settings);
-        const langgraphMessages = [
-          ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
-          ...providerMessages.map((m) => ({ role: m.sender === "user" ? "user" : "assistant", content: m.text })),
-        ];
-        const result = await langgraphChat({ messages: langgraphMessages, threadId });
-        if (!streamingThreads.delete(threadId)) {
-          const currentMessages = app.threads.find((thread) => thread.id === threadId)?.messages || threadMessages;
-          setThreadMessages(threadId, [...currentMessages, { sender: "assistant", text: result.content || "", timestamp: "" }]);
-        }
-        const thread = app.threads.find((thread) => thread.id === threadId);
-        if (thread?.title === "New chat") {
-          const title = displayText.slice(0, 48);
-          try {
-            await createChatThread(threadId, title);
-            app.threads = app.threads.map((current) => current.id === threadId ? { ...current, title } : current);
-          } catch {}
-        }
-        const [nodes, edges] = await getMemoryGraph(app.settings.authToken);
-        app.nodes = nodes;
-        app.edges = edges;
-        return;
-      }
       const { provider, key, endpoint, model } = getProviderConfig();
       if (!connectedProviders(app.settings, app.providerKeys).includes(provider)) {
         throw new Error("Connect an AI provider in Settings → Providers.");
       }
-      if (!key && provider !== "grok") {
+      if (!key && provider !== "grok" && provider !== "device") {
         throw new Error("This provider needs an API key for chat.");
       }
       if (!model) throw new Error("Choose a model after connecting this provider.");
@@ -618,6 +590,7 @@
         computerUse: app.settings.computerUseEnabled ?? false,
         systemPrompt,
         projectId: app.chatMode === "project" ? app.activeProjectId || undefined : undefined,
+        provider,
       });
       if (!streamingThreads.delete(threadId)) {
         const currentMessages = app.threads.find((thread) => thread.id === threadId)?.messages || threadMessages;

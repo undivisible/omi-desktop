@@ -8,11 +8,11 @@ test("chooses tiers from the connected provider catalog", () => {
     smartest: "grok-4.5",
     cheapest: "grok-composer-2.5-fast",
   }));
-  expect(JSON.stringify(providerModelTiers("gemini", { key: "key", model: "gemini-2.5-pro" }, ["gemini-2.5-flash"]))).toBe(JSON.stringify({
-    fastest: "gemini-2.5-flash",
-    balanced: "gemini-2.5-flash",
-    smartest: "gemini-2.5-pro",
-    cheapest: "gemini-2.5-flash",
+  expect(JSON.stringify(providerModelTiers("gemini", { key: "key", model: "gemini-2.5-pro" }, ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"]))).toBe(JSON.stringify({
+    fastest: "gemini-3.1-flash-lite",
+    balanced: "gemini-3.5-flash",
+    smartest: "gemini-3.5-flash",
+    cheapest: "gemini-3.1-flash-lite",
   }));
 });
 
