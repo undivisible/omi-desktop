@@ -1,89 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { normalizeKnowledgeGraph, renderedKnowledgeGraph, shouldFetchCloudGraph } from "./knowledge-graph";
 import { isMobileUserAgent, microphonePermissionGranted, requestMicrophonePermission } from "./runtime";
 import { mobileCaptureActive, mobileCaptureLevel, startMobileCapture, stopMobileCapture } from "./mobile-audio";
-
-export type ChatMessage = {
-  sender: string;
-  text: string;
-  timestamp: string;
-};
-
-export type StoredChatThread = {
-  id: string;
-  title: string;
-  updated_at: string;
-  messages: ChatMessage[];
-  pinned?: boolean;
-  project_id?: string | null;
-  personality?: string;
-  is_companion?: boolean;
-};
-
-export type ProjectItem = {
-  id: string;
-  project_id: string;
-  title: string;
-  content: string;
-  source_type: string;
-  context_mode: "automatic" | "always" | "exclude";
-  created_at: string;
-  updated_at: string;
-};
-
-export type Project = {
-  id: string;
-  name: string;
-  instructions?: string;
-  created_at: string;
-  updated_at: string;
-  files: ProjectItem[];
-  sources: ProjectItem[];
-};
-
-export type MemoryNode = {
-  id: string;
-  label: string;
-  node_type: string;
-  created_at?: string;
-};
-
-export type MemorySearchHit = {
-  id: string;
-  title: string;
-  score: number;
-};
-
-export type MemorySource = {
-  id: string;
-  title: string;
-  source_type: string;
-  source: string;
-  body: string;
-  score: number;
-};
-
-export type AskMemoryInput = {
-  query: string;
-  model: string;
-  apiKey: string;
-  endpoint?: string;
-};
-
-export type AskMemoryResult = {
-  answer: string;
-  sources: MemorySource[];
-  model: string;
-};
-
-export type MemoryEdge = {
-  source: string;
-  target: string;
-  label: string;
-  confidence?: number;
-  created_at?: string;
-  origin?: string;
-};
+export * from "./tauri-conversations";
+export * from "./tauri-memory";
+export * from "./tauri-notes";
+import type { ProjectItem } from "./tauri-conversations";
+import type { CalendarEvent, VaultNote } from "./tauri-notes";
 
 export type OAuthStatus = "idle" | "pending" | "connected" | "failed";
 
@@ -632,101 +554,6 @@ export async function submitOAuthCode(provider: string, code: string): Promise<O
 }
 
 
-export async function getChatThreads(): Promise<StoredChatThread[]> {
-  return invoke<StoredChatThread[]>("get_chat_threads");
-}
-
-export async function createChatThread(id: string, title: string, isCompanion = false): Promise<void> {
-  await invoke("create_chat_thread", { id, title, isCompanion });
-}
-
-export async function renameChatThread(id: string, title: string): Promise<void> {
-  await invoke("rename_chat_thread", { id, title });
-}
-
-export async function archiveChatThread(id: string): Promise<void> {
-  await invoke("archive_chat_thread", { id });
-}
-
-export async function deleteChatThread(id: string): Promise<void> {
-  await invoke("delete_chat_thread", { id });
-}
-
-export async function setChatThreadPinned(id: string, pinned: boolean): Promise<void> {
-  await invoke("set_chat_thread_pinned", { id, pinned });
-}
-
-export async function setChatThreadPersonality(id: string, personality: string): Promise<void> {
-  await invoke("set_chat_thread_personality", { id, personality });
-}
-
-export async function listProjects(): Promise<Project[]> {
-  return invoke<Project[]>("list_projects");
-}
-
-export async function createProject(id: string, name: string, instructions = ""): Promise<void> {
-  await invoke("create_project", { id, name, instructions });
-}
-
-export async function linkProjectChat(projectId: string, threadId: string): Promise<void> {
-  await invoke("link_project_chat", { projectId, threadId });
-}
-
-export async function setProjectInstructions(projectId: string, instructions: string): Promise<void> {
-  await invoke("set_project_instructions", { id: projectId, instructions });
-}
-
-export async function setProjectItemContextMode(id: string, contextMode: ProjectItem["context_mode"]): Promise<void> {
-  await invoke("set_project_item_context_mode", { id, contextMode });
-}
-
-export async function addProjectFiles(projectId: string, files: Array<{ id: string; name: string; content: string }>): Promise<void> {
-  await invoke("add_project_files", { projectId, files });
-}
-
-export async function searchMemories(query: string, limit = 24): Promise<MemorySearchHit[]> {
-  return invoke<MemorySearchHit[]>("search_memories", { query, limit });
-}
-
-export async function searchMemorySources(query: string, limit = 16): Promise<MemorySource[]> {
-  return invoke<MemorySource[]>("search_memory_sources", { query, limit });
-}
-
-export async function askMemory(input: AskMemoryInput): Promise<AskMemoryResult> {
-  return invoke<AskMemoryResult>("ask_memory", { input });
-}
-
-export async function searchLocalEmails(query: string, limit = 16): Promise<MemorySource[]> {
-  return invoke<MemorySource[]>("search_local_emails", { query, limit });
-}
-
-export async function searchWorkspaceFiles(query: string, limit = 16): Promise<MemorySource[]> {
-  return invoke<MemorySource[]>("search_workspace_files", { query, limit });
-}
-
-export async function researchGraph(query: string, limit = 32): Promise<[MemoryNode[], MemoryEdge[]]> {
-  return invoke<[MemoryNode[], MemoryEdge[]]>("research_graph", { query, limit });
-}
-
-export async function getMemoryGraph(authToken?: string): Promise<[MemoryNode[], MemoryEdge[]]> {
-  const graph = await invoke<[MemoryNode[], MemoryEdge[]]>("get_memory_graph");
-  if (!shouldFetchCloudGraph(graph[0], authToken)) return renderedKnowledgeGraph(graph[0], graph[1]);
-  try {
-    return normalizeKnowledgeGraph(await omiApiGet("v1/knowledge-graph", authToken));
-  } catch {
-    return renderedKnowledgeGraph(graph[0], graph[1]);
-  }
-}
-
-export async function getGraphPagerank(): Promise<Array<[string, number]>> {
-  return invoke<Array<[string, number]>>("get_graph_pagerank");
-}
-
-export async function getGraphCommunities(): Promise<Array<[string, number]>> {
-  return invoke<Array<[string, number]>>("get_graph_communities");
-}
-
-
 export async function getLocalProfile(includeScan = false): Promise<LocalProfile> {
   return invoke<LocalProfile>("get_local_profile", { includeScan });
 }
@@ -976,66 +803,6 @@ export function reconcileLocalWal(): Promise<LocalWalEntry[]> {
 }
 
 
-export type Conversation = {
-  id: string;
-  title: string;
-  started_at: string;
-  ended_at: string | null;
-  duration_secs: number;
-  speaker_count: number;
-  status: string;
-  source: string;
-  snippet?: string;
-  score?: number;
-};
-
-export type ConversationSegment = {
-  id: number;
-  speaker_index: number;
-  speaker_label: string | null;
-  text: string;
-  start_secs: number;
-  end_secs: number | null;
-  is_user: boolean;
-  person_id: string | null;
-};
-
-export async function listConversations(limit = 50): Promise<Conversation[]> {
-  return invoke<Conversation[]>("list_conversations", { limit });
-}
-
-export async function searchConversations(query: string, startedOn?: string, limit = 50): Promise<Conversation[]> {
-  return invoke<Conversation[]>("search_conversations", { query, startedOn: startedOn || null, limit });
-}
-
-export async function getConversation(id: string): Promise<Conversation | null> {
-  return invoke<Conversation | null>("get_conversation", { id });
-}
-
-export async function getConversationSegments(id: string): Promise<ConversationSegment[]> {
-  return invoke<ConversationSegment[]>("get_conversation_segments", { id });
-}
-
-export async function finalizeConversation(id: string, title: string): Promise<void> {
-  return invoke("finalize_conversation", { id, title });
-}
-
-export async function deleteConversation(id: string): Promise<void> {
-  return invoke("delete_conversation", { id });
-}
-
-export async function updateConversationSegment(conversationId: string, segmentId: number, text: string): Promise<void> {
-  return invoke("update_conversation_segment", { conversationId, segmentId, text });
-}
-
-export async function renameConversationSpeaker(conversationId: string, speakerIndex: number, label: string): Promise<void> {
-  return invoke("rename_conversation_speaker", { conversationId, speakerIndex, label });
-}
-
-export async function startNewConversation(source?: string): Promise<Conversation> {
-  return invoke<Conversation>("start_new_conversation", { source: source || null });
-}
-
 // --- Focus ---
 
 export type FocusSession = {
@@ -1143,87 +910,6 @@ export async function updateLiveNote(id: number, text: string): Promise<void> {
 }
 export async function searchLiveNotes(query: string, limit?: number): Promise<LiveNote[]> {
   return invoke<LiveNote[]>("search_live_notes", { query, limit });
-}
-
-export type NoteTreeItem = {
-  path: string;
-  title: string;
-  summary: string;
-  source: string;
-  created_at: string;
-  updated_at: string;
-};
-
-export type VaultNote = {
-  path: string;
-  title: string;
-  body: string;
-  summary: string;
-  source: string;
-  created_at: string;
-  updated_at: string;
-};
-
-export type NoteOverwriteProposal = {
-  path: string;
-  title: string;
-  expected_old_body: string;
-  proposed_body: string;
-  summary: string;
-  diff: string;
-};
-
-export type NoteSearchHit = {
-  note: NoteTreeItem;
-  score: number;
-};
-
-export type CalendarEvent = {
-  slug: string;
-  title: string;
-  start: string;
-  end: string;
-  body: string;
-};
-
-export async function listNotesTree(): Promise<NoteTreeItem[]> {
-  return invoke<NoteTreeItem[]>("list_notes_tree");
-}
-
-export async function getNote(path: string): Promise<VaultNote> {
-  return invoke<VaultNote>("get_note", { path });
-}
-
-export async function createNote(path: string, title: string, body = "", summary?: string): Promise<VaultNote> {
-  return invoke<VaultNote>("create_note", { path, title, body, summary, source: "manual" });
-}
-
-export async function renameNote(path: string, title: string): Promise<VaultNote> {
-  return invoke<VaultNote>("rename_note", { path, title });
-}
-
-export async function moveNote(oldPath: string, newPath: string): Promise<VaultNote> {
-  return invoke<VaultNote>("move_note", { oldPath, newPath });
-}
-
-export async function summarizeNote(path: string): Promise<string> {
-  return invoke<string>("summarize_note", { path });
-}
-
-export async function extractNoteTasks(path: string): Promise<string[]> {
-  return invoke<string[]>("extract_note_tasks", { path });
-}
-
-export async function proposeNoteOverwrite(path: string, body: string, summary?: string): Promise<NoteOverwriteProposal> {
-  return invoke<NoteOverwriteProposal>("propose_note_overwrite", { path, body, summary });
-}
-
-export async function applyNoteOverwrite(path: string, expectedOldBody: string, body: string, summary?: string): Promise<VaultNote> {
-  return invoke<VaultNote>("apply_note_overwrite", { path, expectedOldBody, body, summary });
-}
-
-export async function searchNotes(query: string, limit?: number): Promise<NoteSearchHit[]> {
-  return invoke<NoteSearchHit[]>("search_notes", { query, limit });
 }
 
 export type AssistantConfig = {
@@ -1386,20 +1072,6 @@ export async function deleteTask(id: string): Promise<void> {
 }
 export async function getTaskStats(): Promise<[number, number, number]> {
   return invoke("task_stats");
-}
-
-// --- Chat Drafts ---
-export async function saveChatDraft(threadId: string, text: string): Promise<void> {
-  return invoke("save_chat_draft", { threadId, text });
-}
-export async function loadChatDraft(threadId: string): Promise<string | null> {
-  return invoke("load_chat_draft", { threadId });
-}
-export async function listChatDrafts(): Promise<[string, string, string][]> {
-  return invoke("list_chat_drafts");
-}
-export async function deleteChatDraft(threadId: string): Promise<void> {
-  return invoke("delete_chat_draft", { threadId });
 }
 
 // --- Dream cycle ---

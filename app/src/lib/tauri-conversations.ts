@@ -1,0 +1,35 @@
+import { invoke } from "./tauri-core";
+
+export type ChatMessage = { sender: string; text: string; timestamp: string };
+export type StoredChatThread = { id: string; title: string; updated_at: string; messages: ChatMessage[]; pinned?: boolean; project_id?: string | null; personality?: string; is_companion?: boolean };
+export type ProjectItem = { id: string; project_id: string; title: string; content: string; source_type: string; context_mode: "automatic" | "always" | "exclude"; created_at: string; updated_at: string };
+export type Project = { id: string; name: string; instructions?: string; created_at: string; updated_at: string; files: ProjectItem[]; sources: ProjectItem[] };
+export type Conversation = { id: string; title: string; started_at: string; ended_at: string | null; duration_secs: number; speaker_count: number; status: string; source: string; snippet?: string; score?: number };
+export type ConversationSegment = { id: number; speaker_index: number; speaker_label: string | null; text: string; start_secs: number; end_secs: number | null; is_user: boolean; person_id: string | null };
+
+export const getChatThreads = () => invoke<StoredChatThread[]>("get_chat_threads");
+export const createChatThread = (id: string, title: string, isCompanion = false) => invoke<void>("create_chat_thread", { id, title, isCompanion });
+export const renameChatThread = (id: string, title: string) => invoke<void>("rename_chat_thread", { id, title });
+export const archiveChatThread = (id: string) => invoke<void>("archive_chat_thread", { id });
+export const deleteChatThread = (id: string) => invoke<void>("delete_chat_thread", { id });
+export const setChatThreadPinned = (id: string, pinned: boolean) => invoke<void>("set_chat_thread_pinned", { id, pinned });
+export const setChatThreadPersonality = (id: string, personality: string) => invoke<void>("set_chat_thread_personality", { id, personality });
+export const listProjects = () => invoke<Project[]>("list_projects");
+export const createProject = (id: string, name: string, instructions = "") => invoke<void>("create_project", { id, name, instructions });
+export const linkProjectChat = (projectId: string, threadId: string) => invoke<void>("link_project_chat", { projectId, threadId });
+export const setProjectInstructions = (projectId: string, instructions: string) => invoke<void>("set_project_instructions", { id: projectId, instructions });
+export const setProjectItemContextMode = (id: string, contextMode: ProjectItem["context_mode"]) => invoke<void>("set_project_item_context_mode", { id, contextMode });
+export const addProjectFiles = (projectId: string, files: Array<{ id: string; name: string; content: string }>) => invoke<void>("add_project_files", { projectId, files });
+export const listConversations = (limit = 50) => invoke<Conversation[]>("list_conversations", { limit });
+export const searchConversations = (query: string, startedOn?: string, limit = 50) => invoke<Conversation[]>("search_conversations", { query, startedOn: startedOn || null, limit });
+export const getConversation = (id: string) => invoke<Conversation | null>("get_conversation", { id });
+export const getConversationSegments = (id: string) => invoke<ConversationSegment[]>("get_conversation_segments", { id });
+export const finalizeConversation = (id: string, title: string) => invoke<void>("finalize_conversation", { id, title });
+export const deleteConversation = (id: string) => invoke<void>("delete_conversation", { id });
+export const updateConversationSegment = (conversationId: string, segmentId: number, text: string) => invoke<void>("update_conversation_segment", { conversationId, segmentId, text });
+export const renameConversationSpeaker = (conversationId: string, speakerIndex: number, label: string) => invoke<void>("rename_conversation_speaker", { conversationId, speakerIndex, label });
+export const startNewConversation = (source?: string) => invoke<Conversation>("start_new_conversation", { source: source || null });
+export const saveChatDraft = (threadId: string, text: string) => invoke<void>("save_chat_draft", { threadId, text });
+export const loadChatDraft = (threadId: string) => invoke<string | null>("load_chat_draft", { threadId });
+export const listChatDrafts = () => invoke<[string, string, string][]>("list_chat_drafts");
+export const deleteChatDraft = (threadId: string) => invoke<void>("delete_chat_draft", { threadId });
