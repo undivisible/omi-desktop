@@ -50,34 +50,48 @@ fn is_within_allowed_root(path: &Path) -> bool {
         .any(|root| path.starts_with(root))
 }
 
-fn export_path(destination: Option<&str>, file_name: String) -> Result<PathBuf, String> {
-    match destination.map(str::trim) {
-        Some("") => Err("An export destination is required".into()),
-        Some(path) => {
-            let path = reqwest::Url::parse(path)
-                .ok()
-                .filter(|url| url.scheme() == "file")
-                .map(|url| {
-                    url.to_file_path()
-                        .map_err(|_| "Invalid file export destination".to_string())
-                })
-                .transpose()?
-                .unwrap_or_else(|| PathBuf::from(path));
-            if contains_parent_dir(&path) {
-                return Err("Export destination cannot contain '..' components".into());
+fn path_has_symlink(path: &Path) -> bool {
+    let mut current = PathBuf::new();
+    for component in path.components() {
+        current.push(component);
+        if let Ok(meta) = std::fs::symlink_metadata(&current) {
+            if meta.file_type().is_symlink() {
+                return true;
             }
-            if !path.is_absolute() {
-                return Err("Export destination must be an absolute path".into());
-            }
-            if !is_within_allowed_root(&path) {
-                return Err(
-                    "Export destination must be inside the home, Desktop, Documents, or Downloads directory".into(),
-                );
-            }
-            Ok(path)
         }
-        None => Ok(desktop_path().join(file_name)),
     }
+    false
+}
+
+fn export_path(destination: Option<&str>, file_name: String) -> Result<PathBuf, String> {
+    let path = match destination.map(str::trim) {
+        Some("") => return Err("An export destination is required".into()),
+        Some(path) => reqwest::Url::parse(path)
+            .ok()
+            .filter(|url| url.scheme() == "file")
+            .map(|url| {
+                url.to_file_path()
+                    .map_err(|_| "Invalid file export destination".to_string())
+            })
+            .transpose()?
+            .unwrap_or_else(|| PathBuf::from(path)),
+        None => desktop_path().join(file_name),
+    };
+    if contains_parent_dir(&path) {
+        return Err("Export destination cannot contain '..' components".into());
+    }
+    if !path.is_absolute() {
+        return Err("Export destination must be an absolute path".into());
+    }
+    if !is_within_allowed_root(&path) {
+        return Err(
+            "Export destination must be inside the home, Desktop, Documents, or Downloads directory".into(),
+        );
+    }
+    if path_has_symlink(&path) {
+        return Err("Export destination cannot contain symbolic links".into());
+    }
+    Ok(path)
 }
 
 /// Export all conversations to JSON. Returns file path and byte size.
@@ -319,6 +333,21 @@ mod tests {
         assert_eq!(
             export_path(Some(&uri), "fallback.json".into()).unwrap(),
             dest
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlinked_export_paths() {
+        use std::os::unix::fs::symlink;
+        let home = test_home();
+        let temp = tempfile::tempdir_in(&home).expect("temp dir in home");
+        let link = temp.path().join("escape");
+        symlink("/tmp", &link).expect("create symlink");
+        let dest = link.join("omi.json");
+        assert_eq!(
+            export_path(Some(dest.to_str().unwrap()), "fallback.json".into()).unwrap_err(),
+            "Export destination cannot contain symbolic links"
         );
     }
 }
