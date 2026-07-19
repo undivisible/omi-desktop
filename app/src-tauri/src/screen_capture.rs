@@ -155,6 +155,7 @@ mod macos {
         if s.is_null() {
             return None;
         }
+        // SAFETY: CFStringGetCStringPtr returns either a valid null-terminated C string pointer or null.
         unsafe {
             let ptr = CFStringGetCStringPtr(s, K_CF_STRING_ENCODING_UTF8);
             if ptr.is_null() {
@@ -172,6 +173,7 @@ mod macos {
             return None;
         }
         let mut value: i32 = 0;
+        // SAFETY: CFNumberGetValue writes to the provided buffer matching the requested numeric type.
         unsafe {
             if CFNumberGetValue(
                 num,
@@ -190,6 +192,7 @@ mod macos {
             return None;
         }
         let mut value: f64 = 0.0;
+        // SAFETY: CFNumberGetValue writes to the provided buffer matching the requested numeric type.
         unsafe {
             if CFNumberGetValue(
                 num,
@@ -208,10 +211,14 @@ mod macos {
             return None;
         }
         let cf_key = cf_string(key)?;
-        unsafe {
-            let num = CFDictionaryGetValue(bounds, cf_key);
-            cf_number_f64(num)
+        // SAFETY: CFDictionaryGetValue returns the value pointer for the key or null;
+        // the key is a valid CFString created by cf_string below.
+        let value = unsafe { cf_number_f64(CFDictionaryGetValue(bounds, cf_key)) };
+        if !cf_key.is_null() {
+            // SAFETY: cf_string transferred ownership of the CFString to us; release it.
+            unsafe { CFRelease(cf_key) };
         }
+        value
     }
 
     fn cf_string(s: &str) -> Option<*const c_void> {
@@ -228,6 +235,7 @@ mod macos {
             ) -> *const c_void;
         }
         let c = std::ffi::CString::new(s).ok()?;
+        // SAFETY: CFStringCreateWithCString returns either a valid CFString reference or null.
         unsafe {
             let cf_str =
                 CFStringCreateWithCString(std::ptr::null(), c.as_ptr(), K_CF_STRING_ENCODING_UTF8);
@@ -240,6 +248,7 @@ mod macos {
     }
 
     pub(super) fn list_windows() -> Result<Vec<WindowInfo>, String> {
+        // SAFETY: CoreGraphics returns a CFArray we own and must release; values are borrowed only for the loop.
         unsafe {
             let array = CGWindowListCopyWindowInfo(K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY, 0);
             if array.is_null() {
