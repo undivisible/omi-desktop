@@ -53,7 +53,11 @@ fn tcc_service_allowed(service: &str) -> Option<bool> {
     if s.is_empty() {
         return Some(false);
     }
-    Some(s == "2" || s == "1")
+    Some(is_auth_value_allowed(&s))
+}
+
+fn is_auth_value_allowed(value: &str) -> bool {
+    value == "2"
 }
 
 fn run_swift(source: &str) -> Result<String, String> {
@@ -298,4 +302,18 @@ pub fn create_settings_drag_alias() -> Result<AppShortcut, String> {
         }
     }
     Ok(sc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_auth_value_allowed;
+
+    #[test]
+    fn only_tcc_auth_value_allowed_is_allowed() {
+        assert!(is_auth_value_allowed("2"));
+        assert!(!is_auth_value_allowed("1"));
+        assert!(!is_auth_value_allowed("3"));
+        assert!(!is_auth_value_allowed("0"));
+        assert!(!is_auth_value_allowed(""));
+    }
 }
