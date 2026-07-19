@@ -16,7 +16,6 @@
     saveChatDraft,
     saveSettings,
     setChatThreadPinned,
-    setChatThreadPersonality,
     startCapture,
     stopCapture,
     sttStart,
@@ -47,16 +46,13 @@
   let draftReady = $state(false);
   let liveTranscript = $state("");
   let modelsLoading = $state(false);
-  let companionFormOpen = $state(false);
-  let newCompanionName = $state("");
-  let newCompanionPersonality = $state("");
   let projectFormOpen = $state(false);
   let newProjectName = $state("");
   let editingId = $state<string | null>(null);
-  let editingType = $state<"thread" | "project" | "companion" | null>(null);
+  let editingType = $state<"thread" | "project" | null>(null);
   let editTitle = $state("");
   let renameInput = $state<HTMLInputElement | undefined>();
-  let contextMenu = $state<{ x: number; y: number; type: "thread" | "project" | "companion"; target: string } | null>(null);
+  let contextMenu = $state<{ x: number; y: number; type: "thread" | "project"; target: string } | null>(null);
   let predictTimer: ReturnType<typeof setTimeout> | undefined;
   let leftHover = $state(false);
   let rightHover = $state(false);
@@ -310,32 +306,6 @@
     }
   }
 
-  async function createCompanion() {
-    const name = newCompanionName.trim();
-    const personality = newCompanionPersonality.trim();
-    if (!name) return;
-    const id = `t-${Date.now()}`;
-    const thread = { id, title: name, preview: "Empty", updatedAt: Date.now(), messages: [], embeds: [], pinned: false, projectId: null, isCompanion: true, personality };
-    try {
-      await createChatThread(id, thread.title, true);
-      void setChatThreadPersonality(id, personality).catch(() => {});
-      app.threads = [thread, ...app.threads];
-      app.companionThreads = [...app.companionThreads, { id, title: name, personality }];
-      newCompanionName = "";
-      newCompanionPersonality = "";
-      companionFormOpen = false;
-      openThread(id);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not create companion");
-    }
-  }
-
-  function cancelCompanionForm() {
-    newCompanionName = "";
-    newCompanionPersonality = "";
-    companionFormOpen = false;
-  }
-
   async function submitNewProject() {
     const name = newProjectName.trim();
     if (!name) return;
@@ -358,7 +328,7 @@
     if (event.key === "Enter") void submitNewProject();
   }
 
-  function openContextMenu(event: MouseEvent, type: "thread" | "project" | "companion", target: string) {
+  function openContextMenu(event: MouseEvent, type: "thread" | "project", target: string) {
     event.preventDefault();
     contextMenu = { x: event.clientX, y: event.clientY, type, target };
   }
@@ -367,7 +337,7 @@
     contextMenu = null;
   }
 
-  function startRename(id: string, type: "thread" | "project" | "companion") {
+  function startRename(id: string, type: "thread" | "project") {
     editingType = type;
     editingId = id;
     if (type === "thread") {
@@ -376,10 +346,6 @@
     } else if (type === "project") {
       const project = app.projects.find((p) => p.id === id);
       editTitle = project?.name || "";
-    } else if (type === "companion") {
-      const companion = app.companionThreads.find((c) => c.id === id);
-      const thread = app.threads.find((t) => t.id === id);
-      editTitle = companion?.title || thread?.title || "";
     }
     contextMenu = null;
   }
@@ -410,16 +376,6 @@
         app.projects = app.projects.map((p) => (p.id === id ? { ...p, name: trimmed } : p));
         app.threads = app.threads.map((t) => (t.projectId === id ? { ...t, title: t.title === project.name ? trimmed : t.title } : t));
       }
-    } else if (type === "companion") {
-      const companion = app.companionThreads.find((c) => c.id === id);
-      if (companion && companion.title !== trimmed) {
-        app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, title: trimmed } : c));
-      }
-      const thread = app.threads.find((t) => t.id === id);
-      if (thread && thread.title !== trimmed) {
-        app.threads = app.threads.map((t) => (t.id === id ? { ...t, title: trimmed } : t));
-        void renameChatThread(id, trimmed).catch(() => {});
-      }
     }
     cancelRename();
   }
@@ -439,10 +395,6 @@
 
   function renameProject(id: string) {
     startRename(id, "project");
-  }
-
-  function renameCompanion(id: string) {
-    startRename(id, "companion");
   }
 
   function togglePinThread(id: string) {
@@ -481,32 +433,6 @@
         await deleteChatThread(t.id);
       } catch {}
     }
-  }
-
-  function editCompanionPersonality(id: string) {
-    const companion = app.companionThreads.find((c) => c.id === id);
-    const thread = app.threads.find((t) => t.id === id);
-    const personality = prompt("Edit personality", companion?.personality || thread?.personality || "");
-    if (personality === null) return;
-    const trimmed = personality.trim();
-    app.companionThreads = app.companionThreads.map((c) => (c.id === id ? { ...c, personality: trimmed } : c));
-    if (thread) {
-      app.threads = app.threads.map((t) => (t.id === id ? { ...t, personality: trimmed } : t));
-    }
-    void setChatThreadPersonality(id, trimmed).catch(() => {});
-  }
-
-  async function deleteCompanion(id: string) {
-    const wasActive = app.activeThreadId === id;
-    app.companionThreads = app.companionThreads.filter((c) => c.id !== id);
-    app.threads = app.threads.filter((t) => t.id !== id);
-    if (wasActive) {
-      app.activeThreadId = "";
-      app.chat = [];
-    }
-    try {
-      await deleteChatThread(id);
-    } catch {}
   }
 
   function buildAttachmentPrompt(content: string, files: OmnibarAttachment[]) {
@@ -856,7 +782,7 @@
     <div class="rail-trigger left" role="button" tabindex="-1" aria-label="Show chat list" onmouseenter={showLeft} onmouseleave={hideLeft}></div>
     <div class="rail-trigger right" role="button" tabindex="-1" aria-label="Show mode switcher" onmouseenter={showRight} onmouseleave={hideRight}></div>
   {/if}
-  <aside class="thread-rail" class:visible={leftHover || app.chat.length === 0 || contextMenu?.type === "thread" || contextMenu?.type === "companion" || (editingId !== null && editingType !== "project")} onmouseenter={showLeft} onmouseleave={hideLeft}>
+  <aside class="thread-rail" class:visible={leftHover || app.chat.length === 0 || contextMenu?.type === "thread" || (editingId !== null && editingType !== "project")} onmouseenter={showLeft} onmouseleave={hideLeft}>
     <div class="rail-list">
       {#if app.chatMode === "chat" || app.chatMode === "project"}
         {#if app.chatMode === "project"}
@@ -886,40 +812,17 @@
           {/if}
         {/each}
       {:else if app.chatMode === "companion"}
-        {#each app.companionThreads as companion (companion.id)}
-          {#if editingId === companion.id && editingType === "companion"}
-            <input
-              type="text"
-              class="rail-input"
-              bind:this={renameInput}
-              bind:value={editTitle}
-              onkeydown={handleRenameKeydown}
-              onblur={cancelRename}
-            />
-          {:else}
-            <button
-              type="button"
-              class="rail-btn companion"
-              class:active={app.activeThreadId === companion.id}
-              title={companion.title}
-              onclick={() => void openCompanion(companion.id)}
-              oncontextmenu={(event) => openContextMenu(event, "companion", companion.id)}
-            >
-              <span class="truncate">{companion.title}</span>
-            </button>
-          {/if}
+        {#each railThreads as thread (thread.id)}
+          <button
+            type="button"
+            class="rail-btn companion"
+            class:active={app.activeThreadId === thread.id}
+            title={thread.title}
+            onclick={() => void openCompanion(thread.id)}
+          >
+            <span class="truncate">{thread.title}</span>
+          </button>
         {/each}
-        <button type="button" class="rail-btn action" onclick={() => (companionFormOpen = true)}>New companion</button>
-        {#if companionFormOpen}
-          <div class="companion-form" transition:slide={{ duration: 200 }}>
-            <input type="text" placeholder="Name" bind:value={newCompanionName} />
-            <textarea placeholder="Personality" bind:value={newCompanionPersonality}></textarea>
-            <div class="form-actions">
-              <button type="button" class="rail-btn" onclick={() => void createCompanion()}>Create</button>
-              <button type="button" class="rail-btn" onclick={cancelCompanionForm}>Cancel</button>
-            </div>
-          </div>
-        {/if}
       {/if}
     </div>
   </aside>
@@ -1079,10 +982,6 @@
       <button type="button" class="context-item" role="menuitem" onclick={() => { renameProject(contextMenu!.target); closeContextMenu(); }}>Rename</button>
       <button type="button" class="context-item" role="menuitem" onclick={() => { selectProject(contextMenu!.target); void newProjectChat(); closeContextMenu(); }}>Create chat</button>
       <button type="button" class="context-item danger" role="menuitem" onclick={() => { void deleteProject(contextMenu!.target); closeContextMenu(); }}>Delete</button>
-    {:else if contextMenu.type === "companion"}
-      <button type="button" class="context-item" role="menuitem" onclick={() => { renameCompanion(contextMenu!.target); closeContextMenu(); }}>Rename</button>
-      <button type="button" class="context-item" role="menuitem" onclick={() => { editCompanionPersonality(contextMenu!.target); closeContextMenu(); }}>Edit personality</button>
-      <button type="button" class="context-item danger" role="menuitem" onclick={() => { void deleteCompanion(contextMenu!.target); closeContextMenu(); }}>Delete</button>
     {/if}
   </div>
 {/if}
@@ -1297,35 +1196,6 @@
   }
   .rail-btn.action:hover {
     color: var(--text);
-  }
-  .companion-form {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-top: 6px;
-  }
-  .companion-form input,
-  .companion-form textarea {
-    width: 100%;
-    padding: 6px 8px;
-    border: 1px solid #252525;
-    border-radius: 8px;
-    background: #111111;
-    color: #ffffff;
-    font-size: 12px;
-    resize: none;
-    outline: none;
-  }
-  .companion-form textarea {
-    min-height: 60px;
-  }
-  .companion-form input::placeholder,
-  .companion-form textarea::placeholder {
-    color: rgba(255, 255, 255, 0.35);
-  }
-  .form-actions {
-    display: flex;
-    gap: 6px;
   }
   .chat {
     display: flex;
