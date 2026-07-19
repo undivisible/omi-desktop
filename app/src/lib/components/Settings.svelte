@@ -145,9 +145,9 @@
 <style>
   .settings { flex: 1; width: 100%; min-height: 0; margin: 0; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
   .settings-content { display: grid; grid-template-columns: 180px minmax(0, 1fr); flex: 1; min-height: 0; }
-  .settings-nav { flex: 0 0 180px; min-height: 0; overflow-y: auto; border-right: 1px solid var(--border-subtle); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+  .settings-nav { flex: 0 0 180px; min-height: 0; overflow-y: auto; margin: 10px 0 10px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-elevated); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
   .settings-empty { margin: 8px 10px; color: var(--text-muted); font-size: 12px; }
-  .settings-nav button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text-soft); border-radius: 4px; padding: 10px; font: inherit; cursor: pointer; text-align: left; }
+  .settings-nav button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--text-soft); border-radius: var(--radius-sm); padding: 10px; font: inherit; cursor: pointer; text-align: left; }
   .settings-nav button.on, .settings-nav button:hover { background: var(--bg-active); color: var(--text); }
   .settings-body { flex: 1; position: relative; min-height: 0; overflow: hidden; }
   .settings-pane { position: absolute; inset: 0; overflow: auto; padding: 24px; }
