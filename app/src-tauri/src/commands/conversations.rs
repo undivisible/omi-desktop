@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::{
     memory::{
         CalendarEvent, Conversation, ConversationSegment, MemoryDb, MemoryEdge, MemoryNode, Note,
@@ -8,6 +10,25 @@ use crate::{
 
 const MAX_PROJECT_TITLE_LEN: usize = 512;
 const MAX_PROJECT_CONTENT_LEN: usize = 1_000_000;
+
+fn spawn_conversation_extraction(
+    memory: Arc<MemoryDb>,
+    app: tauri::AppHandle,
+    segments: Vec<ConversationSegment>,
+) {
+    if segments.is_empty() {
+        return;
+    }
+    let (provider, api_key, endpoint, model) = crate::current_llm_config(&app, "memory");
+    if provider.is_empty() || api_key.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let _ = memory
+            .extract_from_conversation(&segments, &provider, &api_key, endpoint.as_deref(), &model)
+            .await;
+    });
+}
 
 fn validate_project_title(title: &str) -> Result<(), String> {
     let title = title.trim();
@@ -396,28 +417,11 @@ pub async fn finalize_conversation(
 ) -> Result<(), String> {
     state.memory.finalize_conversation(&id, &title)?;
 
-    // Background knowledge graph extraction from the conversation transcript
     let segments = state
         .memory
         .get_conversation_segments(&id)
         .unwrap_or_default();
-    if !segments.is_empty() {
-        let memory = state.inner().memory.clone();
-        let (provider, api_key, endpoint, model) = crate::current_llm_config(&app, "memory");
-        if !provider.is_empty() && !api_key.is_empty() {
-            tauri::async_runtime::spawn(async move {
-                let _ = memory
-                    .extract_from_conversation(
-                        &segments,
-                        &provider,
-                        &api_key,
-                        endpoint.as_deref(),
-                        &model,
-                    )
-                    .await;
-            });
-        }
-    }
+    spawn_conversation_extraction(state.memory.clone(), app, segments);
     Ok(())
 }
 
@@ -444,28 +448,11 @@ pub async fn confirm_finalize_meeting(
         .finalize_conversation(&conversation_id, &conv.title)?;
     let note = state.memory.export_meeting_conversation(&conversation_id)?;
 
-    // Background knowledge graph extraction from the conversation transcript
     let segments = state
         .memory
         .get_conversation_segments(&conversation_id)
         .unwrap_or_default();
-    if !segments.is_empty() {
-        let memory = state.memory.clone();
-        let (provider, api_key, endpoint, model) = crate::current_llm_config(&app, "memory");
-        if !provider.is_empty() && !api_key.is_empty() {
-            tauri::async_runtime::spawn(async move {
-                let _ = memory
-                    .extract_from_conversation(
-                        &segments,
-                        &provider,
-                        &api_key,
-                        endpoint.as_deref(),
-                        &model,
-                    )
-                    .await;
-            });
-        }
-    }
+    spawn_conversation_extraction(state.memory.clone(), app, segments);
     Ok(note.path)
 }
 
