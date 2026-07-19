@@ -12,6 +12,7 @@ pub async fn sync_emails(
     memory: &MemoryDb,
     max_results: u64,
 ) -> Result<usize, String> {
+    let max_results = max_results.clamp(1, 100);
     let client = reqwest::Client::new();
     let url = format!("{GMAIL_API_BASE}/messages?maxResults={max_results}&q=in:inbox");
     let resp = client

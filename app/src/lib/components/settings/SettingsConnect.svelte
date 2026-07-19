@@ -3,6 +3,7 @@
   import { app, showToast } from "$lib/app.svelte";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { importAppleNotes, importCalendarEvents, importGmailAtom, importMemoryLog, indexFiles, scanFiles } from "$lib/tauri";
+  import { confirm } from "@tauri-apps/plugin-dialog";
   let memorySource = $state("chatgpt");
   let memoryLog = $state("");
   const NATIVE_CONNECTORS = [
@@ -15,7 +16,14 @@
     if (id === "localFiles") { try { const scan = await scanFiles(); const indexed = await indexFiles(); app.scan = scan; showToast(`${scan.file_count} files mapped · ${indexed} added to memory`); } catch (e) { showToast(e instanceof Error ? e.message : "Scan failed"); } return; }
     if (id === "appleNotes") { try { const r = await importAppleNotes(); showToast(r.message); } catch(e) { showToast(e instanceof Error ? e.message : "Import failed"); } return; }
     if (id === "calendar") { try { const r = await importCalendarEvents(); showToast(r.message); } catch(e) { showToast(e instanceof Error ? e.message : "Import failed"); } return; }
-    if (id === "gmail") { try { const r = await importGmailAtom(); showToast(r.message); } catch(e) { showToast(e instanceof Error ? e.message : "Import failed"); } return; }
+    if (id === "gmail") {
+      const confirmed = await confirm(
+        "Omi can read cookies from Chrome, Brave, Edge, or Chromium to import recent Gmail messages without signing in. This accesses browser cookie stores and decrypts them using the system keychain. Allow this one-time access?",
+        { title: "Allow browser cookie access", kind: "warning" },
+      );
+      if (!confirmed) { showToast("Gmail import cancelled"); return; }
+      try { const r = await importGmailAtom(50, true); showToast(r.message); } catch(e) { showToast(e instanceof Error ? e.message : "Import failed"); } return;
+    }
     showToast("Select a supported import below.");
   }
   async function importLog() {

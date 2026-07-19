@@ -857,8 +857,14 @@ export async function importAppleNotes(selectedFolder?: string, limit = 200): Pr
   return invoke<ConnectorImportResult>("import_apple_notes", { selectedFolder: selectedFolder || null, limit });
 }
 
-export async function importGmailAtom(maxResults = 50): Promise<ConnectorImportResult> {
-  return invoke<ConnectorImportResult>("import_gmail_atom", { maxResults });
+export async function importGmailAtom(
+  maxResults = 50,
+  allowBrowserCookieAccess = false,
+): Promise<ConnectorImportResult> {
+  return invoke<ConnectorImportResult>("import_gmail_atom", {
+    maxResults,
+    allowBrowserCookieAccess,
+  });
 }
 
 export async function omiApiGet<T = unknown>(endpoint: string, authToken?: string): Promise<T> {

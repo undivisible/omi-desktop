@@ -4395,8 +4395,17 @@ fn import_apple_notes(
 fn import_gmail_atom(
     state: tauri::State<'_, AppState>,
     max_results: Option<u32>,
+    allow_browser_cookie_access: bool,
 ) -> Result<ConnectorImportResult, String> {
-    let max = max_results.unwrap_or(50).min(100);
+    if !allow_browser_cookie_access {
+        return Err("Browser cookie access was not authorized.".into());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = max_results;
+        return Err("Gmail import from browser cookies is only available on macOS.".into());
+    }
+    let max = max_results.unwrap_or(50).clamp(1, 100);
     let script = gmail_python_script(max);
     validate_script_source(&script, false)?;
     let out = Command::new("python3")
@@ -4405,14 +4414,15 @@ fn import_gmail_atom(
         .output()
         .map_err(|e| format!("run gmail importer: {e}"))?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        let error = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if error.is_empty() {
+            "Gmail import failed".into()
+        } else {
+            error
+        });
     }
-    let emails: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).map_err(|e| {
-        format!(
-            "decode gmail atom: {e}: {}",
-            String::from_utf8_lossy(&out.stdout)
-        )
-    })?;
+    let emails: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout)
+        .map_err(|_| "Gmail import returned an invalid response.".to_string())?;
     let mut memories = Vec::new();
     for email in &emails {
         let title = email
