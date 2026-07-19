@@ -60,21 +60,19 @@ mod platform {
         LazyLock::new(|| std::sync::Mutex::new(None));
 
     pub fn check_screen_permission() -> bool {
-        unsafe {
-            extern "C" {
-                fn CGPreflightScreenCaptureAccess() -> bool;
-            }
-            CGPreflightScreenCaptureAccess()
+        extern "C" {
+            fn CGPreflightScreenCaptureAccess() -> bool;
         }
+        // SAFETY: CGPreflightScreenCaptureAccess takes no pointer arguments and is safe to call.
+        unsafe { CGPreflightScreenCaptureAccess() }
     }
 
     pub fn request_screen_permission() -> bool {
-        unsafe {
-            extern "C" {
-                fn CGRequestScreenCaptureAccess() -> bool;
-            }
-            CGRequestScreenCaptureAccess()
+        extern "C" {
+            fn CGRequestScreenCaptureAccess() -> bool;
         }
+        // SAFETY: CGRequestScreenCaptureAccess takes no pointer arguments and is safe to call.
+        unsafe { CGRequestScreenCaptureAccess() }
     }
 
     fn downmix(samples: &[f32], channels: usize) -> Vec<f32> {

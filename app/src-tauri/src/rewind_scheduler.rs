@@ -154,6 +154,8 @@ pub(crate) fn frontmost_app() -> Option<FrontmostApp> {
         fn GetForegroundWindow() -> isize;
         fn GetWindowTextW(hwnd: isize, lp_string: *mut u16, n_max_count: i32) -> i32;
     }
+    // SAFETY: GetForegroundWindow returns a valid window handle or 0; GetWindowTextW writes at most
+    // buf.len() u16s into the provided stack buffer.
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd == 0 {

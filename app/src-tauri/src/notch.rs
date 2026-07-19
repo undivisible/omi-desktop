@@ -115,6 +115,7 @@ fn resize_notch_panel(
             let Some(mtm) = MainThreadMarker::new() else {
                 return;
             };
+            // SAFETY: raw_panel is the live NSPanel pointer stored by install_notch_panel, and this closure runs on the main thread.
             let panel = unsafe { &*(raw_panel as *mut NSPanel) };
             panel.setIgnoresMouseEvents(false);
             panel.setAcceptsMouseMovedEvents(true);
@@ -143,6 +144,7 @@ fn hide_notch_panel(notch_window: &tauri::WebviewWindow) -> Result<(), String> {
     if let Some(raw_panel) = NOTCH_PANEL.get().copied() {
         notch_window
             .run_on_main_thread(move || {
+                // SAFETY: raw_panel is the live NSPanel pointer stored by install_notch_panel, and this closure runs on the main thread.
                 let panel = unsafe { &*(raw_panel as *mut NSPanel) };
                 panel.orderOut(None);
             })
@@ -169,6 +171,8 @@ fn install_notch_panel(notch_window: &tauri::WebviewWindow) -> Result<(), String
             let Some(mtm) = MainThreadMarker::new() else {
                 return;
             };
+            // SAFETY: raw_window is the live NSWindow pointer returned by Tauri for this WebviewWindow,
+            // and this closure runs on the main thread.
             let window = unsafe { &*(raw_window as *mut NSWindow) };
             let Some(content_view) = window.contentView() else {
                 return;
@@ -234,6 +238,7 @@ fn raise_notch_above_menu_bar(notch_window: &tauri::WebviewWindow) -> Result<(),
                 let Some(mtm) = MainThreadMarker::new() else {
                     return;
                 };
+                // SAFETY: raw_panel is the live NSPanel pointer stored by install_notch_panel, and this closure runs on the main thread.
                 let panel = unsafe { &*(raw_panel as *mut NSPanel) };
                 panel.setLevel(NOTCH_WINDOW_LEVEL);
                 panel.setMovable(false);
