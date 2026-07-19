@@ -107,12 +107,29 @@
   function toneFor(type: string) {
     const key = type.toLowerCase();
     if (key.includes("person") || key.includes("agent") || key.includes("people") || key.includes("contact")) return "bg-[#3b2a32] text-[#ffc4d4]";
+    if (key.includes("place")) return "bg-[#243b36] text-[#a8f0d6]";
+    if (key.includes("organization") || key.includes("org")) return "bg-[#3b3424] text-[#ffe0a3]";
+    if (key.includes("thing")) return "bg-[#2a3440] text-[#b7dbff]";
     if (key.includes("project") || key.includes("task")) return "bg-[#2a3b2f] text-[#b8f0c8]";
     if (key.includes("tech") || key.includes("feature") || key.includes("concept")) return "bg-[#2a3440] text-[#b7dbff]";
     if (key.includes("email") || key.includes("conversation") || key.includes("meeting")) return "bg-[#3b3424] text-[#ffe0a3]";
     if (key.includes("memory")) return "bg-[#3a2f40] text-[#e6c8ff]";
     if (key.includes("document") || key.includes("file") || key.includes("note")) return "bg-[#2f2a40] text-[#c8b8ff]";
     return "bg-[#2f3338] text-[#d7dde5]";
+  }
+
+  function colorFor(type: string) {
+    const key = type.toLowerCase();
+    if (key.includes("person") || key.includes("agent")) return "#00ffff";
+    if (key.includes("place")) return "#00ff9d";
+    if (key.includes("organization") || key.includes("org")) return "#ffab40";
+    if (key.includes("thing") || key.includes("tech") || key.includes("concept")) return "#448aff";
+    if (key.includes("project")) return "#4ade80";
+    if (key.includes("memory")) return "#febc2e";
+    if (key.includes("feature")) return "#67e8f9";
+    if (key.includes("email")) return "#f472b6";
+    if (key.includes("conversation")) return "#fb923c";
+    return "#b5b3ad";
   }
 
   function labelFor(item: AnyHit) {
@@ -407,7 +424,7 @@
           class="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-element)] px-2.5 py-1 text-[11px] text-[var(--text-soft)] border border-[var(--border-subtle)] cursor-pointer transition-colors hover:bg-[var(--bg-active)] hover:text-[var(--text)] {focusedNodeId === node.id ? 'border-[var(--border-focus)] text-[var(--text)]' : ''}"
           onclick={() => { focusedNodeId = node.id; graphApi?.focusNode(node.id); void fetchAiResponse(node.label); }}
         >
-          <span class="h-1.5 w-1.5 rounded-full" style={`background:${node.node_type === 'agent' ? '#7dd3fc' : node.node_type === 'project' ? '#4ade80' : node.node_type === 'memory' ? '#febc2e' : node.node_type === 'feature' ? '#67e8f9' : node.node_type === 'email' ? '#f472b6' : node.node_type === 'conversation' ? '#fb923c' : node.node_type === 'document' ? '#a78bfa' : '#b5b3ad'}`}></span>
+          <span class="h-1.5 w-1.5 rounded-full" style={`background:${colorFor(node.node_type)}`}></span>
           {node.label}
         </button>
       {/each}

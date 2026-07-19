@@ -680,6 +680,7 @@
         bind:open={app.omnibarModelPickerOpen}
         bind:highlighted={highlightedModel}
         onValueChange={selectModel}
+        onProviderChange={(provider) => void refreshModels(provider)}
       />
     </div>
   {/if}
@@ -711,7 +712,8 @@
     </div>
   {/if}
 
-  <div class="flex items-center gap-1 px-2 py-2 rounded-full bg-[#191919] border border-[#252525] shadow-lg transition-all duration-200 focus-within:border-[var(--omni-accent)]" role="search">
+  {#key contextKey}
+  <div in:fade={{ duration: 140 }} out:fade={{ duration: 100 }} class="flex items-center gap-1 px-2 py-2 rounded-full bg-[#191919] border border-[#252525] shadow-lg transition-all duration-200 focus-within:border-[var(--omni-accent)]" role="search">
     {#if contextKey === "chat"}
       <button
         type="button"
@@ -768,7 +770,7 @@
         onclick={openModelPicker}
       >
         <MaterialIcon name="psychology" size={16} class="text-[var(--omni-accent)]" />
-        <span class="truncate max-w-[100px]">{activeModel || "Model"}</span>
+        <span class="truncate max-w-[132px]">{activeProvider ? `${activeProvider} · ${activeModel || "Model"}` : "Model"}</span>
       </button>
     {/if}
 
@@ -787,6 +789,7 @@
       <MaterialIcon name="arrow_upward" size={20} />
     </button>
   </div>
+  {/key}
 </div>
 
 <style>

@@ -13,6 +13,7 @@
     open = $bindable(false),
     highlighted = $bindable<{ provider: string; model: string } | null>(null),
     onValueChange,
+    onProviderChange,
   }: {
     providers: string[];
     credentials: Record<string, ProviderCredential>;
@@ -25,6 +26,7 @@
     open?: boolean;
     highlighted?: { provider: string; model: string } | null;
     onValueChange: (provider: string, model: string) => void;
+    onProviderChange?: (provider: string) => void;
   } = $props();
 
   let tab = $state("");
@@ -66,20 +68,32 @@
     query = "";
     highlighted = null;
   }
+
+  function selectProvider(nextProvider: string) {
+    if (nextProvider === activeTab) return;
+    tab = nextProvider;
+    query = "";
+    highlighted = null;
+    onProviderChange?.(nextProvider);
+  }
 </script>
 
 {#if open}
   <div class="w-full font-[system-ui,sans-serif] antialiased [font-synthesis:none]" role="listbox" aria-label="Provider models">
     {#if providers.length}
       <div class="flex flex-col gap-2.5 px-2.5 pt-2.5 pb-2">
-        <div class="flex flex-wrap items-start gap-2.5" role="tablist" aria-label="Providers">
+        <div class="flex items-center justify-between gap-2">
+          <span class="px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)]">Provider</span>
+          <span class="text-xs text-[var(--text-muted)]">{activeTab || placeholder}</span>
+        </div>
+        <div class="flex flex-wrap items-start gap-1 rounded-xl bg-black/20 p-1" role="tablist" aria-label="Providers">
           {#each providers as id (id)}
             <button
               type="button"
               role="tab"
-              class="m-0 shrink-0 border-0 bg-transparent p-0 text-xs leading-4 text-[var(--text)] capitalize cursor-pointer {id === activeTab ? 'opacity-100' : 'opacity-50 hover:opacity-80'}"
+              class="m-0 shrink-0 rounded-lg border-0 bg-transparent px-2 py-1 text-xs leading-4 text-[var(--text)] capitalize cursor-pointer transition-colors {id === activeTab ? 'bg-black/45 opacity-100' : 'opacity-50 hover:bg-black/25 hover:opacity-80'}"
               aria-selected={id === activeTab}
-              onclick={() => (tab = id)}
+              onclick={() => selectProvider(id)}
             >{id}</button>
           {/each}
         </div>

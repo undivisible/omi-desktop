@@ -1,7 +1,6 @@
 <script lang="ts">
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import {
-    captureRewindFrame,
     getRewindStats,
     getRewindFrame,
     getRewindAudio,
@@ -23,7 +22,6 @@
 
   let sessions = $state<RewindSession[]>([]);
   let loading = $state(true);
-  let recordingNew = $state(false);
   let timeline = $state<TimelineSegment[]>([]);
   let stats = $state<RewindStats | null>(null);
   let selectedTimelineId = $state<number | null>(null);
@@ -56,18 +54,6 @@
     return () => stopPlayback();
   });
 
-  async function startRecording() {
-    recordingNew = true;
-    try {
-      const result = await captureRewindFrame("Omi", document.title);
-      if (result.persisted) await load();
-    } catch (e) {
-      console.error("record failed", e);
-    } finally {
-      recordingNew = false;
-    }
-  }
-
   async function search() {
     const query = app.globalSearchQuery.trim();
     timeline = query ? await searchTimeline(query) : await getTimeline(120);
@@ -78,6 +64,10 @@
       app.globalSearchQuery;
       void search();
     }
+  });
+
+  $effect(() => {
+    if (app.rewindRefreshRequested) void load();
   });
 
   async function selectTimelineItem(item: TimelineSegment) {
@@ -206,14 +196,6 @@
 <svelte:window onkeydown={onPlaybackKey} />
 
 <div class="rewind">
-  <div class="rewind-header">
-    <div><strong>Timeline</strong><span>What you did</span></div>
-    <button type="button" class="ghost sm transition-all duration-200" onclick={startRecording} disabled={recordingNew}>
-      <MaterialIcon name="fiber_manual_record" size={14} />
-      {recordingNew ? "Capturing…" : "Capture frame"}
-    </button>
-  </div>
-
   {#if loading}
     <div class="rewind-skeleton" aria-label="Loading timeline" aria-busy="true" in:scale={{ duration: 200, start: 0.96, opacity: 0 }}><span></span><span></span><span></span></div>
   {:else if timeline.length === 0}
@@ -288,9 +270,6 @@
     gap: 16px;
     padding: 0 clamp(20px, 5vw, 80px);
   }
-  .rewind-header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-  .rewind-header div { display:grid; gap:3px; font-size:13px; color:var(--text); }
-  .rewind-header span { color:var(--text-muted); font-size:12px; }
   .empty {
     display: flex;
     flex-direction: column;

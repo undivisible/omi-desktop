@@ -1,4 +1,4 @@
-import type { ChatMessage, MemoryEdge, MemoryNode, ProactiveEvent, Project, ScanSnapshot, Settings } from "./tauri";
+import type { ChatMessage, MemoryEdge, MemoryNode, NoteNotebook, ProactiveEvent, Project, ScanSnapshot, Settings } from "./tauri";
 import { defaultSettings, getMemoryGraph } from "./tauri";
 import { homeCardsFromMemory, type HomeCard } from "./home-cards";
 import { isMobileUserAgent } from "./runtime";
@@ -77,6 +77,10 @@ export const app = $state({
   companionThreads: [] as { id: string; title: string; personality: string }[],
   projects: [] as Project[],
   openNotePath: "" as string,
+  noteNotebooks: [] as NoteNotebook[],
+  activeNotebook: "" as string,
+  notesSidebarCollapsed: false,
+  notesCreateRequest: "" as "" | "folder" | "note",
   openConversationId: "" as string,
   threadQuery: "" as string,
   nodes: [] as MemoryNode[],
@@ -96,6 +100,7 @@ export const app = $state({
   calendarMode: "events" as "events" | "tasks",
   calendarView: "list" as "list" | "calendar",
   calendarRefreshRequested: 0,
+  rewindRefreshRequested: 0,
   settingsSection: "profile" as SettingsSection,
   globalSearchOpen: false,
   globalSearchQuery: "" as string,
