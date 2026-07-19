@@ -42,14 +42,15 @@
   const NODE_CATEGORIES: { type: string; label: string; color: string }[] = [
     { type: "agent", label: "People", color: "#7dd3fc" },
     { type: "project", label: "Projects", color: "#4ade80" },
-    { type: "technology", label: "Tech", color: "#b5b3ad" },
-    { type: "concept", label: "Concepts", color: "#b5b3ad" },
+    { type: "technology", label: "Tech", color: "#448aff" },
+    { type: "concept", label: "Concepts", color: "#448aff" },
     { type: "memory", label: "Memories", color: "#febc2e" },
     { type: "feature", label: "Features", color: "#67e8f9" },
     { type: "email", label: "Emails", color: "#f472b6" },
     { type: "task", label: "Tasks", color: "#b5b3ad" },
     { type: "conversation", label: "Conversations", color: "#fb923c" },
     { type: "document", label: "Documents", color: "#a78bfa" },
+    { type: "application", label: "Applications", color: "#448aff" },
   ];
 
   const presentCategories = $derived(
@@ -60,12 +61,14 @@
 
   function colorFor(t: string): string {
     const c: Record<string, string> = {
-      user: "#e8e6e3", agent: "#7dd3fc", concept: "#b5b3ad",
-      technology: "#b5b3ad", project: "#4ade80", memory: "#febc2e",
-      feature: "#67e8f9", email: "#f472b6", task: "#b5b3ad",
-      conversation: "#fb923c", document: "#a78bfa",
+      user: "#e8e6e3", agent: "#7dd3fc", person: "#7dd3fc",
+      place: "#00ff9d", organization: "#ffab40", thing: "#a78bfa",
+      concept: "#448aff", technology: "#448aff", project: "#4ade80",
+      memory: "#febc2e", feature: "#67e8f9", email: "#f472b6",
+      task: "#448aff", conversation: "#fb923c", document: "#a78bfa",
+      application: "#448aff", scan: "#00ff9d",
     };
-    return c[t] || "#888";
+    return c[t] || "#448aff";
   }
 
   const lowerFilter = $derived(filterQuery.trim().toLowerCase());

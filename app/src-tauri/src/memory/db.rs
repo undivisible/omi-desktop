@@ -3,6 +3,37 @@ use crate::memory::structs::{db_path, verify_omi_dir_within_home};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+fn graph_nodes(nodes: Vec<MemoryNode>, limit: usize) -> Vec<MemoryNode> {
+    let category_count = nodes
+        .iter()
+        .map(|node| node.node_type.as_str())
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+        .max(1);
+    let per_category = limit.div_ceil(category_count);
+    let mut counts = std::collections::HashMap::<&str, usize>::new();
+    let mut selected = Vec::with_capacity(limit);
+    let mut selected_ids = std::collections::HashSet::new();
+
+    for node in &nodes {
+        let count = counts.entry(&node.node_type).or_default();
+        if *count < per_category && selected.len() < limit {
+            selected_ids.insert(node.id.clone());
+            selected.push(node.clone());
+            *count += 1;
+        }
+    }
+    for node in nodes {
+        if selected.len() == limit {
+            break;
+        }
+        if selected_ids.insert(node.id.clone()) {
+            selected.push(node);
+        }
+    }
+    selected
+}
+
 impl MemoryDb {
     pub fn open() -> Result<Self, String> {
         let path = db_path();
@@ -368,10 +399,11 @@ impl MemoryDb {
 
     pub fn graph(&self) -> Result<(Vec<MemoryNode>, Vec<MemoryEdge>), String> {
         const MAX_GRAPH_NODES: usize = 64;
-        let mut nodes = self.list_nodes(Some(MAX_GRAPH_NODES.saturating_sub(2)), None)?;
+        let mut nodes = self.list_nodes(None, None)?;
         nodes.retain(|node| node.id != "user" && node.id != "omi");
         let mut seen = std::collections::HashSet::new();
         nodes.retain(|node| seen.insert(node.id.clone()));
+        nodes = graph_nodes(nodes, MAX_GRAPH_NODES.saturating_sub(2));
         if !nodes.iter().any(|node| node.id == "user") {
             nodes.push(MemoryNode {
                 id: "user".into(),
@@ -420,5 +452,37 @@ impl MemoryDb {
     pub fn brain_stats(&self) -> Result<(usize, usize, usize), String> {
         let s = self.brain.brain_stats().map_err(|e| e.to_string())?;
         Ok((s.page_count, s.link_count, s.tag_count))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(id: &str, node_type: &str) -> MemoryNode {
+        MemoryNode {
+            id: id.into(),
+            label: id.into(),
+            node_type: node_type.into(),
+            created_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn graph_nodes_keeps_recent_nodes_from_each_category() {
+        let nodes = [
+            node("document-1", "document"),
+            node("document-2", "document"),
+            node("project-1", "project"),
+            node("application-1", "application"),
+        ];
+        let selected = graph_nodes(nodes.to_vec(), 3);
+        assert_eq!(
+            selected
+                .iter()
+                .map(|node| node.id.as_str())
+                .collect::<Vec<_>>(),
+            ["document-1", "project-1", "application-1"]
+        );
     }
 }
