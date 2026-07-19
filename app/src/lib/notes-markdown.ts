@@ -1,9 +1,3 @@
-import { renderMarkdown } from "./markdown";
-
-export function markdownToEditableHtml(markdown: string): string {
-  return renderMarkdown(markdown);
-}
-
 export function editableHtmlToMarkdown(html: string): string {
   const root = document.createElement("div");
   root.innerHTML = html;
