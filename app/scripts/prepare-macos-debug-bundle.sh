@@ -2,7 +2,7 @@
 set -euo pipefail
 
 app=${1:?expected macOS app bundle path}
-executable="$app/Contents/MacOS/tauri-app"
+executable="$app/Contents/MacOS/omi-desktop"
 frameworks="$app/Contents/Frameworks"
 
 test -x "$executable"
