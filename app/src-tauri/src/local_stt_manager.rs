@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use tauri::Emitter;
@@ -6,6 +7,7 @@ use tauri::Emitter;
 const HUGGINGFACE_BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
 const TINYDIARIZE_BASE_URL: &str =
     "https://huggingface.co/akashmjn/tinydiarize-whisper.cpp/resolve/main";
+const DOWNLOAD_PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(100);
 #[cfg(feature = "local-stt")]
 const DEFAULT_MODEL: &str = "base.en";
 
@@ -108,21 +110,47 @@ pub async fn download_model(name: &str, app: &tauri::AppHandle) -> Result<PathBu
         .map_err(|error| format!("Failed to create temporary model file: {error}"))?;
 
     let mut downloaded: u64 = 0;
+    let mut last_progress_emit: Option<Instant> = None;
+    let mut last_progress_percent: Option<u64> = None;
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|error| format!("Model download stream error: {error}"))?;
         tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
             .await
             .map_err(|error| format!("Failed to write model chunk: {error}"))?;
         downloaded += chunk.len() as u64;
-        let _ = app.emit(
-            "local-stt-download-progress",
-            serde_json::json!({
-                "name": name,
-                "downloaded": downloaded,
-                "total": total,
-            }),
-        );
+        let now = Instant::now();
+        let percent = (total > 0).then(|| downloaded.saturating_mul(100) / total);
+        let percent_advanced = match (percent, last_progress_percent) {
+            (Some(current), Some(last)) => current >= last.saturating_add(1),
+            (Some(_), None) => true,
+            _ => false,
+        };
+        let time_elapsed = match last_progress_emit {
+            Some(last) => now.duration_since(last) >= DOWNLOAD_PROGRESS_EMIT_INTERVAL,
+            None => true,
+        };
+        if time_elapsed || percent_advanced {
+            let _ = app.emit(
+                "local-stt-download-progress",
+                serde_json::json!({
+                    "name": name,
+                    "downloaded": downloaded,
+                    "total": total,
+                }),
+            );
+            last_progress_emit = Some(now);
+            last_progress_percent = percent;
+        }
     }
+
+    let _ = app.emit(
+        "local-stt-download-progress",
+        serde_json::json!({
+            "name": name,
+            "downloaded": downloaded,
+            "total": total,
+        }),
+    );
 
     tokio::fs::rename(&temp_path, &target_path)
         .await
