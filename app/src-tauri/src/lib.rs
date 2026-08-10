@@ -461,6 +461,9 @@ fn read_chat_attachment(path: String) -> Result<String, String> {
     if !canonical.starts_with(&root) {
         return Err("Attachments must be inside the home directory.".into());
     }
+    if is_denied_attachment_path(&canonical) {
+        return Err("Attachments cannot read files from sensitive credential locations.".into());
+    }
     if !canonical.is_file() {
         return Err("That attachment is not a readable file.".into());
     }
@@ -480,6 +483,109 @@ fn read_chat_attachment(path: String) -> Result<String, String> {
                 Ok(lossy)
             }
         }
+    }
+}
+
+fn is_denied_attachment_path(path: &std::path::Path) -> bool {
+    let parts: Vec<String> = path
+        .components()
+        .filter_map(|component| match component {
+            std::path::Component::Normal(value) => value.to_str().map(|value| value.to_string()),
+            _ => None,
+        })
+        .collect();
+    let lower_parts: Vec<String> = parts.iter().map(|part| part.to_ascii_lowercase()).collect();
+    let denied_components = [
+        ".ssh", ".aws", ".gnupg", ".kube", ".docker", ".grok", ".claude", ".omi",
+    ];
+    if lower_parts
+        .iter()
+        .any(|part| denied_components.contains(&part.as_str()))
+    {
+        return true;
+    }
+    if lower_parts
+        .windows(2)
+        .any(|window| window == [".config", "gcloud"] || window == [".git", "credentials"])
+    {
+        return true;
+    }
+    let Some(file_name) = lower_parts.last() else {
+        return false;
+    };
+    if file_name == ".netrc" || file_name == ".env" || file_name.starts_with(".env.") {
+        return true;
+    }
+    if matches!(
+        file_name.as_str(),
+        "id_rsa" | "id_dsa" | "id_ecdsa" | "id_ed25519"
+    ) || file_name.ends_with(".pem")
+    {
+        return true;
+    }
+    if matches!(
+        file_name.as_str(),
+        "cookies" | "cookies.sqlite" | "cookies.db"
+    ) {
+        return true;
+    }
+    file_name.contains("cookie") && (file_name.ends_with(".sqlite") || file_name.ends_with(".db"))
+}
+
+#[cfg(test)]
+mod attachment_tests {
+    use super::read_chat_attachment;
+
+    fn with_home<T>(home: &std::path::Path, run: impl FnOnce() -> T) -> T {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().unwrap();
+        let previous_home = std::env::var_os("HOME");
+        let previous_userprofile = std::env::var_os("USERPROFILE");
+        std::env::set_var("HOME", home);
+        std::env::remove_var("USERPROFILE");
+        let result = run();
+        if let Some(value) = previous_home {
+            std::env::set_var("HOME", value);
+        } else {
+            std::env::remove_var("HOME");
+        }
+        if let Some(value) = previous_userprofile {
+            std::env::set_var("USERPROFILE", value);
+        } else {
+            std::env::remove_var("USERPROFILE");
+        }
+        result
+    }
+
+    #[test]
+    fn rejects_attachment_under_ssh_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let ssh = temp.path().join(".ssh");
+        std::fs::create_dir(&ssh).unwrap();
+        let path = ssh.join("config");
+        std::fs::write(&path, "Host example\n").unwrap();
+
+        with_home(temp.path(), || {
+            let error = read_chat_attachment(path.to_string_lossy().to_string()).unwrap_err();
+            assert_eq!(
+                error,
+                "Attachments cannot read files from sensitive credential locations."
+            );
+        });
+    }
+
+    #[test]
+    fn reads_normal_text_attachment_under_home() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("notes.txt");
+        std::fs::write(&path, "hello").unwrap();
+
+        with_home(temp.path(), || {
+            assert_eq!(
+                read_chat_attachment(path.to_string_lossy().to_string()).unwrap(),
+                "hello"
+            );
+        });
     }
 }
 
@@ -1409,22 +1515,6 @@ mod chat_history_tests {
     }
 }
 
-// --- Keychain commands ---
-#[tauri::command]
-fn kc_set(service: String, account: String, password: String) -> Result<(), String> {
-    keychain::set(&service, &account, &password)
-}
-
-#[tauri::command]
-fn kc_get(service: String, account: String) -> Result<Option<String>, String> {
-    keychain::get(&service, &account)
-}
-
-#[tauri::command]
-fn kc_del(service: String, account: String) -> Result<(), String> {
-    keychain::delete(&service, &account)
-}
-
 // --- Task commands ---
 #[tauri::command]
 fn list_tasks(
@@ -2074,7 +2164,8 @@ async fn record_speech_profile(duration_secs: f64) -> Result<String, String> {
 async fn upload_speech_profile(path: String) -> Result<String, String> {
     let token = auth_session::current_token()
         .ok_or_else(|| "Not signed in. Sign in to upload your speech profile.".to_string())?;
-    let url = speech_profile::upload_audio(std::path::PathBuf::from(&path), &token).await?;
+    let url =
+        speech_profile::upload_audio(speech_profile::validate_upload_path(&path)?, &token).await?;
     Ok(url)
 }
 
@@ -4879,9 +4970,6 @@ pub fn run() {
             import_apple_notes,
             import_gmail_atom,
             open_app,
-            kc_set,
-            kc_get,
-            kc_del,
             list_tasks,
             list_proactive_events,
             create_task,

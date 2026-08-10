@@ -2,7 +2,8 @@
 //! Records microphone via cpal, resamples to 16 kHz, writes WAV to temp dir,
 //! then POSTs to `POST /v3/upload-audio`.
 
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -150,6 +151,7 @@ fn write_wav(path: &PathBuf, pcm: &[i16], sample_rate: u32) -> Result<(), String
 
 /// Upload WAV file to `POST /v3/upload-audio`.
 pub async fn upload_audio(path: PathBuf, token: &str) -> Result<String, String> {
+    let path = validate_upload_path(&path)?;
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|e| format!("Read WAV: {e}"))?;
@@ -191,9 +193,46 @@ pub async fn upload_audio(path: PathBuf, token: &str) -> Result<String, String> 
     Ok(data["url"].as_str().unwrap_or("").to_string())
 }
 
+pub fn validate_upload_path(path: impl AsRef<Path>) -> Result<PathBuf, String> {
+    const MAX_UPLOAD_BYTES: u64 = 25 * 1024 * 1024;
+
+    let canonical = path
+        .as_ref()
+        .canonicalize()
+        .map_err(|_| "Speech profile upload must use a recorded Omi WAV file.".to_string())?;
+    let temp_dir = std::env::temp_dir()
+        .canonicalize()
+        .map_err(|error| format!("Resolve temporary directory: {error}"))?;
+    if !canonical.starts_with(&temp_dir) {
+        return Err("Speech profile upload must use a recorded Omi WAV file.".into());
+    }
+    let file_name = canonical
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    if !file_name.starts_with("omi-speech-profile-") || !file_name.ends_with(".wav") {
+        return Err("Speech profile upload must use a recorded Omi WAV file.".into());
+    }
+    if !canonical.is_file() {
+        return Err("Speech profile upload must use a recorded Omi WAV file.".into());
+    }
+    let metadata = std::fs::metadata(&canonical).map_err(|error| error.to_string())?;
+    if metadata.len() > MAX_UPLOAD_BYTES {
+        return Err("Speech profile upload must be 25 MB or smaller.".into());
+    }
+    let mut file = std::fs::File::open(&canonical).map_err(|error| error.to_string())?;
+    let mut header = [0u8; 12];
+    file.read_exact(&mut header)
+        .map_err(|_| "Speech profile upload must be a WAV file.".to_string())?;
+    if &header[0..4] != b"RIFF" || &header[8..12] != b"WAVE" {
+        return Err("Speech profile upload must be a WAV file.".into());
+    }
+    Ok(canonical)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{record_audio, resample_linear, write_wav};
+    use super::{record_audio, resample_linear, validate_upload_path, write_wav};
 
     #[test]
     fn rejects_invalid_recording_duration_without_opening_the_microphone() {
@@ -231,5 +270,41 @@ mod tests {
         assert_eq!(&data[24..28], &[0x80, 0x3E, 0x00, 0x00]); // 16000
         assert_eq!(&data[34..36], &[16u8, 0]); // 16-bit
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn validate_upload_path_accepts_recorded_temp_wav() {
+        let temp = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
+        let path = temp.path().join("omi-speech-profile-test.wav");
+        write_wav(&path, &[0, 100], 16000).unwrap();
+
+        assert_eq!(
+            validate_upload_path(&path).unwrap(),
+            path.canonicalize().unwrap()
+        );
+    }
+
+    #[test]
+    fn validate_upload_path_rejects_non_recorded_filename() {
+        let temp = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
+        let path = temp.path().join("other.wav");
+        write_wav(&path, &[0, 100], 16000).unwrap();
+
+        assert_eq!(
+            validate_upload_path(&path).unwrap_err(),
+            "Speech profile upload must use a recorded Omi WAV file."
+        );
+    }
+
+    #[test]
+    fn validate_upload_path_rejects_non_wav_content() {
+        let temp = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
+        let path = temp.path().join("omi-speech-profile-test.wav");
+        std::fs::write(&path, b"not wave").unwrap();
+
+        assert_eq!(
+            validate_upload_path(&path).unwrap_err(),
+            "Speech profile upload must be a WAV file."
+        );
     }
 }

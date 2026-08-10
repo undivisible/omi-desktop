@@ -591,7 +591,6 @@ pub fn start_periodic_capture(app: tauri::AppHandle, interval_secs: u64, profile
                         "meeting-overlay-screen-analysis",
                         serde_json::json!({
                             "insights": &insights,
-                            "frame": base64_jpeg,
                         }),
                     );
                     for insight in insights {

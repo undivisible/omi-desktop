@@ -990,16 +990,6 @@ export type CharacteristicRead = {
 export type StorageTransferChunk = { device_id: string; data: string };
 export type WifiSyncSetupResult = { success: boolean; errorCode?: number; errorMessage?: string };
 export type WifiSyncStatus = { device_id: string; status: number };
-// --- Keychain ---
-export async function kcSet(service: string, account: string, password: string): Promise<void> {
-  return invoke("kc_set", { service, account, password });
-}
-export async function kcGet(service: string, account: string): Promise<string | null> {
-  return invoke("kc_get", { service, account });
-}
-export async function kcDel(service: string, account: string): Promise<void> {
-  return invoke("kc_del", { service, account });
-}
 
 export async function wipeTauriData(): Promise<void> {
   return invoke("wipe_tauri_data");

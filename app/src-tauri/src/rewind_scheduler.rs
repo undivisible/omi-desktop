@@ -140,7 +140,7 @@ pub(crate) fn frontmost_app() -> Option<FrontmostApp> {
         return None;
     }
     Some(FrontmostApp {
-        name: title.split(" - ").next_back().unwrap_or(title).to_string(),
+        name: title.rsplit(" - ").next().unwrap_or(title).to_string(),
         bundle_id: String::new(),
         window_title: Some(title.to_string()),
     })

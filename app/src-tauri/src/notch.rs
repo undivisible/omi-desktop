@@ -32,6 +32,11 @@ pub fn notch_mode_enabled() -> bool {
     NOTCH_MODE_ENABLED.load(Ordering::Relaxed)
 }
 
+#[cfg(not(target_os = "macos"))]
+pub fn notch_mode_enabled() -> bool {
+    false
+}
+
 #[cfg(target_os = "macos")]
 fn open_notch_logical() -> (f64, f64) {
     (640.0, 190.0)
