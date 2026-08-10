@@ -160,7 +160,7 @@ flowchart LR
 
 ### Screen capture
 
-`screen_capture.rs` captures the display via `rs_peekaboo`, downscales to ≤1920px, and returns a base64 JPEG. `analyze_frame` sends the frame to a vision-capable model with provider precedence: Gemini `gemini-2.0-flash` → OpenAI `gpt-4o` → local Ollama `llava`. A background tokio task captures every N seconds (default 10) while a meeting is active and the overlay is visible, emitting `meeting-overlay-suggestion` and `meeting-overlay-screen-analysis` events.
+`screen_capture.rs` captures the display via `rs_peekaboo`, downscales to ≤1920px, and returns a base64 JPEG. `analyze_frame` sends the frame to a vision-capable model with provider precedence: Gemini `gemini-2.0-flash` → OpenAI `gpt-4o` → local Ollama `llava`. A background tokio task captures every N seconds (default 10) while a meeting is active and the overlay is visible, emitting `meeting-overlay-suggestion` and `meeting-overlay-screen-analysis` events (insights/errors only; raw frames stay in Rust).
 
 ### Audio capture
 
