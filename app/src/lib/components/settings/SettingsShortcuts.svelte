@@ -1,18 +1,10 @@
 <script lang="ts">
   import { Select, Switch } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
-  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
-  }
-
-  function resetSetup() {
-    app.settings = defaultSettings();
-    app.onboarded = false;
-    app.step = 0;
-    saveSettings(app.settings);
+    debouncedSaveSettings(app.settings);
   }
 
   let capturingFor = $state<"record" | "agent" | null>(null);

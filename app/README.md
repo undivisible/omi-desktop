@@ -20,12 +20,11 @@ bun run tauri:dev
 ## Verification
 
 ```sh
-bun run check
-bun run check:contracts
-bun test
-bun run build
-cd src-tauri && cargo check && cargo test
+cd ..
+make preflight
 ```
+
+This runs the frontend check, command contract check, frontend tests, production build, Rust format check, clippy, and Rust tests.
 
 `../../scripts/run-tauri.sh` installs locked dependencies when needed and launches the same development command from the repository root. It leaves an existing Vite process alone; stop the process using port 1420 before launching another instance.
 

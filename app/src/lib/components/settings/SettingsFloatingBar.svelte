@@ -2,6 +2,7 @@
   import { Button, Switch } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
   import { saveSettings, enableNotchMode, disableNotchMode, startCursorJiggleDetection, stopCursorJiggleDetection } from "$lib/tauri";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   async function toggleNotchPreview() {
     try {
@@ -19,8 +20,7 @@
   }
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
+    debouncedSaveSettings(app.settings);
   }
 
 </script>

@@ -1,8 +1,6 @@
 <script lang="ts">
-  import { app, showToast } from "$lib/app.svelte";
-  import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
+  import { app } from "$lib/app.svelte";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   const LANG_NAMES = [
     "English","Spanish","French","German","Portuguese","Japanese","Italian","Dutch","Chinese (Simplified)","Korean",
@@ -27,15 +25,7 @@
   }
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
-  }
-
-  function resetSetup() {
-    app.settings = defaultSettings();
-    app.onboarded = false;
-    app.step = 0;
-    saveSettings(app.settings);
+    debouncedSaveSettings(app.settings);
   }
 </script>
 

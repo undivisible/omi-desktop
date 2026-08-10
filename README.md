@@ -16,13 +16,10 @@ Requirements: Bun, Rust, and the [Tauri prerequisites](https://v2.tauri.app/star
 ## Verification
 
 ```sh
-cd app
-bun run check
-bun run check:contracts
-bun test
-bun run build
-cd src-tauri && cargo check && cargo test
+make preflight
 ```
+
+This runs the frontend check, command contract check, frontend tests, production build, Rust format check, clippy, and Rust tests.
 
 ## Layout
 

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { Input, Select, Switch, Textarea } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
-  import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings, setFirebaseProjectId } from "$lib/tauri";
+  import { setFirebaseProjectId } from "$lib/tauri";
   import { connectedProviders } from "$lib/provider-models";
   import { modelTierNames } from "$lib/provider-model-tiers";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   const providers = $derived(connectedProviders(app.settings, app.providerKeys));
   const tierOptions = modelTierNames.map((value) => ({ value, label: value }));
@@ -18,8 +18,7 @@
   ] as const;
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
+    debouncedSaveSettings(app.settings);
   }
 
   function setModelTier(provider: string, value: string) {
@@ -33,12 +32,6 @@
     debouncedSave();
   }
 
-  function resetSetup() {
-    app.settings = defaultSettings();
-    app.onboarded = false;
-    app.step = 0;
-    saveSettings(app.settings);
-  }
   async function testFirestore(path: string) {
     try {
       const r = await invoke("firestore_get", {

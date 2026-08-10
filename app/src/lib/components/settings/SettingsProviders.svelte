@@ -9,10 +9,10 @@
   import { connectedProviders } from "$lib/provider-models";
   import { selectedChatModel } from "$lib/chat-provider";
   import { refreshProviderModels } from "$lib/provider-model-refresh";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
+    debouncedSaveSettings(app.settings);
   }
 
   const providers = $derived(connectedProviders(app.settings, app.providerKeys));
