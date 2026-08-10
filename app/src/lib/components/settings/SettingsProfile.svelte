@@ -38,10 +38,10 @@
                         <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:8px">
                           <span>Languages</span>
                           <div class="lang-chips">
-                            {#each LANG_NAMES as lang}
+                            {#each LANG_NAMES as lang (lang)}
                               <button type="button" class="lang-chip" class:on={(app.settings.languages || []).includes(lang)} onclick={() => toggleLang(lang)}>{lang}</button>
                             {/each}
-                            {#each (app.settings.languages || []).filter((l) => !LANG_NAMES.includes(l)) as custom}
+                            {#each (app.settings.languages || []).filter((l) => !LANG_NAMES.includes(l)) as custom (custom)}
                               <button type="button" class="lang-chip on" onclick={() => toggleLang(custom)}>{custom} ×</button>
                             {/each}
                           </div>
