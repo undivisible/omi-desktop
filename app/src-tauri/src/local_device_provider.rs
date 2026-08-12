@@ -55,6 +55,7 @@ impl Provider for LocalDeviceProvider {
         system: &Option<String>,
         _model: &str,
         _tools: &[serde_json::Value],
+        _reasoning_effort: Option<&str>,
     ) -> Result<StreamResult, ProviderError> {
         if !crate::local_inference::is_available() {
             return Err(ProviderError::Api(
