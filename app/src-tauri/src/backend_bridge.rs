@@ -362,7 +362,7 @@ pub async fn chat_completion_stream(req: &ChatRequest) -> Result<StreamResult, S
     let (messages, system) = rx4_messages(&req.messages);
     let provider = rx4_provider(req);
     provider
-        .stream(&messages, &system, &req.model, &[])
+        .stream(&messages, &system, &req.model, &[], None)
         .await
         .map_err(|error| error.to_string())
 }
