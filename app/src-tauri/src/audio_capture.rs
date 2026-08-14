@@ -312,6 +312,14 @@ fn pcm_to_mono_i16(bytes: &[u8]) -> Vec<i16> {
         .collect()
 }
 
+fn pcm_i16_to_le_bytes(samples: &[i16]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(samples.len() * 2);
+    for &sample in samples {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    bytes
+}
+
 /// Linear-interpolate `source` (at `source_rate`) to `target_rate`. Mono.
 fn resample_to_target(source: &[i16], source_rate: u32, target_rate: u32) -> Vec<i16> {
     if source.is_empty() || source_rate == 0 {
@@ -960,12 +968,7 @@ async fn run_deepgram_transcription_loop(config: TranscriptionConfig, app: tauri
                 tokio::time::sleep(Duration::from_millis(50)).await;
                 continue;
             }
-            let f32_samples = pcm_i16_to_f32(&samples);
-            let pcm: Vec<i16> = f32_samples
-                .iter()
-                .map(|sample| (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
-                .collect();
-            let bytes: Vec<u8> = pcm.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+            let bytes = pcm_i16_to_le_bytes(&samples);
             if let Err(error) = write.send(Message::Binary(bytes)).await {
                 let _ = send_app.emit("meeting-audio-error", format!("Deepgram send: {error}"));
                 return false;
@@ -1005,13 +1008,21 @@ async fn run_deepgram_transcription_loop(config: TranscriptionConfig, app: tauri
 #[cfg(test)]
 mod tests {
     use super::{
-        append_transcript, current_transcript, has_wav_header, pcm_to_mono_i16, resample_to_target,
-        wav_from_pcm, wav_header, TARGET_SAMPLE_RATE,
+        append_transcript, current_transcript, has_wav_header, pcm_i16_to_le_bytes,
+        pcm_to_mono_i16, resample_to_target, wav_from_pcm, wav_header, TARGET_SAMPLE_RATE,
     };
 
     #[test]
     fn decodes_little_endian_pcm_samples() {
         assert_eq!(pcm_to_mono_i16(&[0, 0, 1, 0, 0, 1]), vec![0, 1, 256]);
+    }
+
+    #[test]
+    fn encodes_i16_samples_as_little_endian_pcm() {
+        assert_eq!(
+            pcm_i16_to_le_bytes(&[-32768, 0, 32767]),
+            vec![0, 128, 0, 0, 255, 127]
+        );
     }
 
     #[test]

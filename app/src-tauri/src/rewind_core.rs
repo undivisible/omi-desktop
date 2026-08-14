@@ -585,25 +585,27 @@ pub fn finish_transcription_observation(observation_id: i64) -> Result<(), Strin
 }
 
 #[tauri::command]
-pub fn get_transcriptions(observation_id: i64) -> Vec<TranscriptionEntry> {
+pub fn get_transcriptions(observation_id: i64) -> Result<Vec<TranscriptionEntry>, String> {
     let conn = db().lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = conn
         .prepare("SELECT id, observation_id, text, speaker_label, confidence, language, created_at FROM transcriptions WHERE observation_id = ?1 ORDER BY id")
-        .unwrap();
-    stmt.query_map(rusqlite::params![observation_id], |row| {
-        Ok(TranscriptionEntry {
-            id: Some(row.get(0)?),
-            observation_id: row.get(1)?,
-            text: row.get(2)?,
-            speaker_label: row.get(3)?,
-            confidence: row.get(4)?,
-            language: row.get(5)?,
-            created_at: row.get(6)?,
+        .map_err(|error| error.to_string())?;
+    let entries = stmt
+        .query_map(rusqlite::params![observation_id], |row| {
+            Ok(TranscriptionEntry {
+                id: Some(row.get(0)?),
+                observation_id: row.get(1)?,
+                text: row.get(2)?,
+                speaker_label: row.get(3)?,
+                confidence: row.get(4)?,
+                language: row.get(5)?,
+                created_at: row.get(6)?,
+            })
         })
-    })
-    .unwrap()
-    .filter_map(|r| r.ok())
-    .collect()
+        .map_err(|error| error.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|error| error.to_string())?;
+    Ok(entries)
 }
 
 #[tauri::command]
@@ -706,28 +708,30 @@ pub fn create_action_item(item: ActionItem) -> Result<i64, String> {
 }
 
 #[tauri::command]
-pub fn list_action_items(completed: Option<bool>) -> Vec<ActionItem> {
+pub fn list_action_items(completed: Option<bool>) -> Result<Vec<ActionItem>, String> {
     let conn = db().lock().unwrap_or_else(|e| e.into_inner());
     let sql = match completed {
         Some(true) => "SELECT id, observation_id, text, completed, priority, source, created_at FROM action_items WHERE completed = 1 ORDER BY created_at DESC",
         Some(false) => "SELECT id, observation_id, text, completed, priority, source, created_at FROM action_items WHERE completed = 0 ORDER BY priority DESC, created_at DESC",
         None => "SELECT id, observation_id, text, completed, priority, source, created_at FROM action_items ORDER BY completed ASC, created_at DESC",
     };
-    let mut stmt = conn.prepare(sql).unwrap();
-    stmt.query_map([], |row| {
-        Ok(ActionItem {
-            id: Some(row.get(0)?),
-            observation_id: row.get(1)?,
-            text: row.get(2)?,
-            completed: row.get::<_, bool>(3)?,
-            priority: row.get(4)?,
-            source: row.get(5)?,
-            created_at: row.get(6)?,
+    let mut stmt = conn.prepare(sql).map_err(|error| error.to_string())?;
+    let items = stmt
+        .query_map([], |row| {
+            Ok(ActionItem {
+                id: Some(row.get(0)?),
+                observation_id: row.get(1)?,
+                text: row.get(2)?,
+                completed: row.get::<_, bool>(3)?,
+                priority: row.get(4)?,
+                source: row.get(5)?,
+                created_at: row.get(6)?,
+            })
         })
-    })
-    .unwrap()
-    .filter_map(|r| r.ok())
-    .collect()
+        .map_err(|error| error.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|error| error.to_string())?;
+    Ok(items)
 }
 
 #[tauri::command]
@@ -758,10 +762,11 @@ pub fn create_meeting_record(observation_id: i64, kind: &str, text: &str) -> Res
 }
 
 #[tauri::command]
-pub fn list_meeting_records(observation_id: i64) -> Vec<MeetingRecord> {
+pub fn list_meeting_records(observation_id: i64) -> Result<Vec<MeetingRecord>, String> {
     let conn = db().lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut statement) = conn.prepare("SELECT id, observation_id, kind, text, created_at FROM meeting_records WHERE observation_id = ?1 ORDER BY id") else { return Vec::new(); };
-    statement
+    let mut statement = conn.prepare("SELECT id, observation_id, kind, text, created_at FROM meeting_records WHERE observation_id = ?1 ORDER BY id")
+        .map_err(|error| error.to_string())?;
+    let records = statement
         .query_map(rusqlite::params![observation_id], |row| {
             Ok(MeetingRecord {
                 id: Some(row.get(0)?),
@@ -771,10 +776,10 @@ pub fn list_meeting_records(observation_id: i64) -> Vec<MeetingRecord> {
                 created_at: row.get(4)?,
             })
         })
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .collect()
+        .map_err(|error| error.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|error| error.to_string())?;
+    Ok(records)
 }
 
 // --- rewind goals ---
@@ -799,26 +804,28 @@ pub fn create_rewind_goal(goal: GoalRecord) -> Result<i64, String> {
 }
 
 #[tauri::command]
-pub fn list_rewind_goals() -> Vec<GoalRecord> {
+pub fn list_rewind_goals() -> Result<Vec<GoalRecord>, String> {
     let conn = db().lock().unwrap_or_else(|e| e.into_inner());
     let mut stmt = conn
         .prepare("SELECT id, name, target, current, unit, deadline, completed, created_at FROM goals ORDER BY completed ASC, created_at DESC")
-        .unwrap();
-    stmt.query_map([], |row| {
-        Ok(GoalRecord {
-            id: Some(row.get(0)?),
-            name: row.get(1)?,
-            target: row.get(2)?,
-            current: row.get(3)?,
-            unit: row.get(4)?,
-            deadline: row.get(5)?,
-            completed: row.get::<_, bool>(6)?,
-            created_at: row.get(7)?,
+        .map_err(|error| error.to_string())?;
+    let goals = stmt
+        .query_map([], |row| {
+            Ok(GoalRecord {
+                id: Some(row.get(0)?),
+                name: row.get(1)?,
+                target: row.get(2)?,
+                current: row.get(3)?,
+                unit: row.get(4)?,
+                deadline: row.get(5)?,
+                completed: row.get::<_, bool>(6)?,
+                created_at: row.get(7)?,
+            })
         })
-    })
-    .unwrap()
-    .filter_map(|r| r.ok())
-    .collect()
+        .map_err(|error| error.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|error| error.to_string())?;
+    Ok(goals)
 }
 
 #[tauri::command]

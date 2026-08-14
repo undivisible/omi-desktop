@@ -1,11 +1,10 @@
 <script lang="ts">
   import { Button, Switch } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
-  import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings, wipeTauriData } from "$lib/tauri";
+  import { saveSettings, setLaunchAtLogin, defaultSettings, wipeTauriData } from "$lib/tauri";
+  import { debouncedSaveSettings } from "$lib/settings-save";
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
+    debouncedSaveSettings(app.settings);
   }
 
   async function resetSetup() {

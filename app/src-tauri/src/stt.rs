@@ -91,6 +91,15 @@ fn should_start_persistence(stop_requested: bool) -> bool {
     !stop_requested
 }
 
+fn f32_samples_to_pcm_le_bytes(samples: &[f32]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(samples.len() * 2);
+    for &sample in samples {
+        let pcm = (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+        bytes.extend_from_slice(&pcm.to_le_bytes());
+    }
+    bytes
+}
+
 fn record_transcript_chunk(transcript: &str, is_final: bool) -> Result<(), String> {
     if is_final {
         if let Ok(mut final_transcript) = FINAL_TRANSCRIPT.lock() {
@@ -270,11 +279,7 @@ pub async fn start_reserved_streaming_with_rate(
             };
             if let Some(samples) = chunk {
                 // Convert f32 samples to i16 PCM
-                let pcm: Vec<i16> = samples
-                    .iter()
-                    .map(|&s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
-                    .collect();
-                let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+                let bytes = f32_samples_to_pcm_le_bytes(&samples);
                 if let Err(e) = write.send(Message::Binary(bytes)).await {
                     eprintln!("stt send error: {e}");
                     return false;
@@ -359,9 +364,10 @@ pub async fn start_reserved_streaming_with_rate(
 #[cfg(test)]
 mod tests {
     use super::{
-        compose_transcript, push_mobile_audio, record_transcript_chunk, reserve_stream,
-        set_active_observation_id, should_buffer_audio, should_start_persistence, stop_streaming,
-        ACTIVE_REWIND_OBSERVATION, FINAL_TRANSCRIPT, INTERIM_TRANSCRIPT, STOP_REQUESTED, STREAMING,
+        compose_transcript, f32_samples_to_pcm_le_bytes, push_mobile_audio,
+        record_transcript_chunk, reserve_stream, set_active_observation_id, should_buffer_audio,
+        should_start_persistence, stop_streaming, ACTIVE_REWIND_OBSERVATION, FINAL_TRANSCRIPT,
+        INTERIM_TRANSCRIPT, STOP_REQUESTED, STREAMING,
     };
     use std::sync::atomic::Ordering;
 
@@ -392,6 +398,14 @@ mod tests {
             "first phrase second phrase"
         );
         assert_eq!(compose_transcript("first phrase", ""), "first phrase");
+    }
+
+    #[test]
+    fn encodes_f32_samples_as_little_endian_pcm() {
+        assert_eq!(
+            f32_samples_to_pcm_le_bytes(&[-2.0, 0.0, 1.0]),
+            vec![1, 128, 0, 0, 255, 127]
+        );
     }
 
     #[test]

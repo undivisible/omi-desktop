@@ -3,19 +3,12 @@
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
   import ViewExport from "$lib/components/ViewExport.svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { defaultSettings, getMemoryPath, getScanRoots, indexFiles, indexWorkspaceEmbeddings, listAssistantResults, listAssistants, saveSettings, setScanRoots, upsertAssistant, type AssistantConfig, type AssistantResult } from "$lib/tauri";
+  import { getMemoryPath, getScanRoots, indexFiles, indexWorkspaceEmbeddings, listAssistantResults, listAssistants, setScanRoots, upsertAssistant, type AssistantConfig, type AssistantResult } from "$lib/tauri";
   import { embeddingProviderConfig } from "$lib/embedding-provider";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
-  }
-
-  function resetSetup() {
-    app.settings = defaultSettings();
-    app.onboarded = false;
-    app.step = 0;
-    saveSettings(app.settings);
+    debouncedSaveSettings(app.settings);
   }
 
   const SOUL_SECTIONS = ["Identity","Goals","Work","Preferences","Routines","Beliefs","Constraints","People","Health","Context"];

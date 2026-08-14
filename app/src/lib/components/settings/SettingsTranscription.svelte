@@ -4,7 +4,6 @@
   import { Input, Select, Switch } from "kumo-svelte";
   import { app } from "$lib/app.svelte";
   import {
-    saveSettings,
     listLocalSttModels,
     downloadLocalSttModel,
     deleteLocalSttModel,
@@ -15,6 +14,7 @@
     restoreAuthSession,
   } from "$lib/tauri";
   import MaterialIcon from "$lib/components/MaterialIcon.svelte";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   const PROVIDERS = [
     { value: "deepgram", label: "Deepgram (cloud, default)" },
@@ -24,8 +24,7 @@
   let managedMimo = $state(false);
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
+    debouncedSaveSettings(app.settings);
   }
 
   const LANG_NAMES = [

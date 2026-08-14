@@ -512,16 +512,21 @@ fn start_xai(hub: std::sync::Arc<OAuthHub>) -> Result<String, String> {
 }
 
 fn xai_discovery() -> Result<(String, String), String> {
-    // use curl to avoid adding reqwest if not present — but we can use ureq-less std + curl
-    let out = Command::new("curl")
-        .args(["-fsSL", XAI_DISCOVERY])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err("xAI OAuth discovery failed".into());
-    }
-    let v: serde_json::Value =
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("discovery json: {e}"))?;
+    tauri::async_runtime::block_on(xai_discovery_async())
+}
+
+async fn xai_discovery_async() -> Result<(String, String), String> {
+    let v = reqwest::Client::new()
+        .get(XAI_DISCOVERY)
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|_| "xAI OAuth discovery failed".to_string())?
+        .error_for_status()
+        .map_err(|_| "xAI OAuth discovery failed".to_string())?
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("discovery json: {e}"))?;
     let auth = v
         .get("authorization_endpoint")
         .and_then(|x| x.as_str())
@@ -539,25 +544,13 @@ fn xai_discovery() -> Result<(String, String), String> {
 }
 
 async fn xai_token_endpoint() -> Result<String, String> {
-    let value = reqwest::Client::new()
-        .get(XAI_DISCOVERY)
-        .header("Accept", "application/json")
-        .send()
+    let (_, endpoint) = xai_discovery_async()
         .await
-        .map_err(|_| "xAI OAuth discovery failed")?
-        .error_for_status()
-        .map_err(|_| "xAI OAuth discovery failed")?
-        .json::<serde_json::Value>()
-        .await
-        .map_err(|_| "xAI OAuth discovery failed")?;
-    let endpoint = value
-        .get("token_endpoint")
-        .and_then(serde_json::Value::as_str)
-        .ok_or("xAI OAuth discovery failed")?;
+        .map_err(|_| "xAI OAuth discovery failed".to_string())?;
     if !endpoint.starts_with("https://auth.x.ai/") {
         return Err("xAI OAuth discovery failed".into());
     }
-    Ok(endpoint.into())
+    Ok(endpoint)
 }
 
 pub async fn fresh_xai_access_token(hub: &OAuthHub) -> Result<String, String> {
@@ -947,37 +940,35 @@ fn exchange_code(
         .cloned()
         .ok_or("missing redirect_uri")?;
 
-    let body = format!(
-        "grant_type=authorization_code&client_id={}&code={}&redirect_uri={}&code_verifier={}",
-        urlencoding_lite(client_id),
-        urlencoding_lite(code),
-        urlencoding_lite(&redirect),
-        urlencoding_lite(&verifier),
-    );
-
-    let out = Command::new("curl")
-        .args([
-            "-fsSL",
-            "-X",
-            "POST",
-            token_url,
-            "-H",
-            "Content-Type: application/x-www-form-urlencoded",
-            "-H",
-            "Accept: application/json",
-            "--data",
-            &body,
-        ])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(format!(
-            "token exchange failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        ));
-    }
-    let v: serde_json::Value =
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("token json: {e}"))?;
+    let v: serde_json::Value = tauri::async_runtime::block_on(async {
+        let response = reqwest::Client::new()
+            .post(token_url)
+            .header("Accept", "application/json")
+            .form(&[
+                ("grant_type", "authorization_code"),
+                ("client_id", client_id),
+                ("code", code),
+                ("redirect_uri", redirect.as_str()),
+                ("code_verifier", verifier.as_str()),
+            ])
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            let detail = if body.trim().is_empty() {
+                status.to_string()
+            } else {
+                body
+            };
+            return Err(format!("token exchange failed: {detail}"));
+        }
+        response
+            .json()
+            .await
+            .map_err(|e| format!("token json: {e}"))
+    })?;
     let access = v
         .get("access_token")
         .and_then(|x| x.as_str())

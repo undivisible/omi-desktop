@@ -3,7 +3,6 @@
   import { Select, Switch } from "kumo-svelte";
   import { app, activeThread, showToast } from "$lib/app.svelte";
   import {
-    saveSettings,
     startBrowserExtensionRelay,
     stopBrowserExtensionRelay,
     browserExtensionRelayStatus,
@@ -12,6 +11,7 @@
     rotaryPrompt,
     rotaryTools,
   } from "$lib/tauri";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   let relayRunning = $state(false);
   let relayLoading = $state(false);
@@ -53,10 +53,7 @@
   });
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) {
-      clearTimeout((window as any).__settingsTimer);
-    }
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
+    debouncedSaveSettings(app.settings);
   }
 
   async function refreshRelay() {

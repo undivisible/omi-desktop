@@ -1,0 +1,33 @@
+name: Cloud API
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/cloud-api/**"
+      - ".github/workflows/cloud-api.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "desktop/cloud-api/**"
+      - ".github/workflows/cloud-api.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-api-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+        working-directory: desktop/cloud-api
+      - run: bun run typecheck
+        working-directory: desktop/cloud-api
+      - run: bun test
+        working-directory: desktop/cloud-api

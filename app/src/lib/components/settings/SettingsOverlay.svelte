@@ -1,7 +1,8 @@
 <script lang="ts">
   import { Button, Select } from "kumo-svelte";
   import { app, showToast } from "$lib/app.svelte";
-  import { saveSettings, moveMeetingOverlayToPreset, showMeetingOverlay, hideMeetingOverlay } from "$lib/tauri";
+  import { moveMeetingOverlayToPreset, showMeetingOverlay, hideMeetingOverlay } from "$lib/tauri";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   let overlayPreviewOpen = $state(false);
 
@@ -19,8 +20,7 @@
   ];
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
+    debouncedSaveSettings(app.settings);
   }
 
   async function applyPreset(value: string) {

@@ -1,8 +1,6 @@
 <script lang="ts">
-  import { app, showToast } from "$lib/app.svelte";
-  import MaterialIcon from "$lib/components/MaterialIcon.svelte";
-  import { invoke } from "@tauri-apps/api/core";
-  import { saveSettings, startOAuth, setLaunchAtLogin, defaultSettings } from "$lib/tauri";
+  import { app } from "$lib/app.svelte";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   const LANG_NAMES = [
     "English","Spanish","French","German","Portuguese","Japanese","Italian","Dutch","Chinese (Simplified)","Korean",
@@ -27,15 +25,7 @@
   }
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
-  }
-
-  function resetSetup() {
-    app.settings = defaultSettings();
-    app.onboarded = false;
-    app.step = 0;
-    saveSettings(app.settings);
+    debouncedSaveSettings(app.settings);
   }
 </script>
 
@@ -48,10 +38,10 @@
                         <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:8px">
                           <span>Languages</span>
                           <div class="lang-chips">
-                            {#each LANG_NAMES as lang}
+                            {#each LANG_NAMES as lang (lang)}
                               <button type="button" class="lang-chip" class:on={(app.settings.languages || []).includes(lang)} onclick={() => toggleLang(lang)}>{lang}</button>
                             {/each}
-                            {#each (app.settings.languages || []).filter((l) => !LANG_NAMES.includes(l)) as custom}
+                            {#each (app.settings.languages || []).filter((l) => !LANG_NAMES.includes(l)) as custom (custom)}
                               <button type="button" class="lang-chip on" onclick={() => toggleLang(custom)}>{custom} ×</button>
                             {/each}
                           </div>

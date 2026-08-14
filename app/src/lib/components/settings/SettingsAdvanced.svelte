@@ -7,11 +7,11 @@
     startBrowserExtensionRelay,
     stopBrowserExtensionRelay,
     browserExtensionRelayStatus,
-    saveSettings,
     computerUseDoctor,
     computerUseScreenshot,
   } from "$lib/tauri";
   import { onMount } from "svelte";
+  import { debouncedSaveSettings } from "$lib/settings-save";
 
   let relayRunning = $state(false);
   let relayStarting = $state(false);
@@ -21,8 +21,7 @@
   let screenshotLoading = $state(false);
 
   function debouncedSave() {
-    if (typeof window !== "undefined" && (window as any).__settingsTimer) clearTimeout((window as any).__settingsTimer);
-    (window as any).__settingsTimer = setTimeout(() => saveSettings(app.settings), 300);
+    debouncedSaveSettings(app.settings);
   }
 
   async function refreshStatus() {
